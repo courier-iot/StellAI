@@ -339,10 +339,104 @@ def run_doctor():
             add("Avatar voice", "ok", st + "…")
         else:
             add("Avatar voice", "ok", "not set up yet: downloads (~90 MB) the first time you open the avatar screen")
+    if os.name != "nt":
+        security_checks(add)
     if DOCTOR["update"]:
         add("Updates", "ok", DOCTOR["update"])
     worst = "fail" if any(c["state"] == "fail" for c in checks) else "warn" if any(c["state"] == "warn" for c in checks) else "ok"
     return {"state": worst, "checks": checks, "time": int(time.time() * 1000)}
+
+
+KEY_FILE_PATH = {"path": ""}    # set in start()
+
+
+def _listening_ports():
+    """TCP ports something listens on for other computers (not only this one), from /proc/net."""
+    ports = set()
+    for name, any_addrs in (("/proc/net/tcp", ("00000000",)), ("/proc/net/tcp6", ("00000000000000000000000000000000",))):
+        try:
+            with open(name) as f:
+                next(f)
+                for line in f:
+                    parts = line.split()
+                    local, state = parts[1], parts[3]
+                    addr, port = local.split(":")
+                    if state == "0A" and addr in any_addrs:
+                        ports.add(int(port, 16))
+        except (OSError, StopIteration, IndexError, ValueError):
+            pass
+    return sorted(ports)
+
+
+def _ssh_passwords_allowed():
+    """True/False when an SSH server is installed (whether it accepts passwords), None when there's none."""
+    import glob
+    files = sorted(glob.glob("/etc/ssh/sshd_config.d/*.conf")) + ["/etc/ssh/sshd_config"]
+    if not os.path.exists("/etc/ssh/sshd_config"):
+        return None
+    for fn in files:            # sshd uses the first value it reads (the .d files come first)
+        try:
+            with open(fn) as f:
+                for line in f:
+                    p = line.split()
+                    if len(p) >= 2 and p[0].lower() == "passwordauthentication":
+                        return p[1].lower() != "no"
+        except OSError:
+            continue
+    return True                 # the default
+
+
+def security_checks(add):
+    """Linux: who Stella runs as, the firewall, what listens on the network, the key file, SSH, wrong keys."""
+    import pwd
+    try:
+        me = pwd.getpwuid(os.getuid())
+    except KeyError:
+        me = None
+    in_ct = any(os.path.exists(p) for p in ("/run/.containerenv", "/.dockerenv", "/run/systemd/container"))
+    if me and me.pw_name == "stellai":
+        add("Stella's account", "ok", "runs as her own account (stellai): she can't open your files or use sudo")
+    elif me:
+        add("Stella's account", "warn", f"runs as {me.pw_name}: code she runs could reach that account's files",
+            "Run the setup again: it moves her to her own account (stellai).")
+    try:
+        ufw = open("/etc/ufw/ufw.conf").read()
+        on = re.search(r"^ENABLED=yes", ufw, re.M) is not None
+        add("Firewall", "ok" if on else "warn", "on (ufw)" if on else "off: every network this computer joins can "
+            "reach Stella's ports (the API key still protects her)",
+            "" if on else "StellAI window: Firewall, or the setup's Extras.")
+    except OSError:
+        if not in_ct:
+            add("Firewall", "warn", "no ufw firewall found", "Install ufw, then: StellAI window, Firewall.")
+    ports = _listening_ports()
+    known = {22, 8092} | set(range(8080, 8100))
+    extra = [p for p in ports if p not in known]
+    add("Open to the network", "ok" if not extra else "warn",
+        "ports " + (", ".join(map(str, ports)) or "none") + (f" (not StellAI's: {', '.join(map(str, extra))})" if extra else ""),
+        "" if not extra else "Other programs listen on those ports; with the firewall on, only your home network and "
+                             "Tailscale devices reach them.")
+    kf = KEY_FILE_PATH["path"]
+    if kf:
+        try:
+            mode = os.stat(kf).st_mode & 0o777
+            add("API key file", "ok" if not mode & 0o007 else "fail", f"permissions {mode:o}" +
+                ("" if not mode & 0o007 else ": readable by every account on this computer"),
+                "" if not mode & 0o007 else f"chmod o-rwx {kf}")
+        except OSError:
+            pass
+    ssh = _ssh_passwords_allowed()
+    if ssh is not None:
+        add("SSH", "warn" if ssh else "ok", "accepts passwords" if ssh else "keys only",
+            "Use SSH keys and set PasswordAuthentication no in /etc/ssh/sshd_config (Tailscale SSH also works)." if ssh else "")
+    blocked = blocked_addresses()
+    day = time.time() - 86400
+    recent = {a: n for a, (n, t) in WRONG_SEEN.items() if t >= day}
+    if blocked or recent:
+        add("Wrong API keys", "warn", "; ".join(f"{a}: {n}" for a, n in sorted(recent.items(), key=lambda x: -x[1])[:5]) +
+            (f"; blocked now: {', '.join(blocked)}" if blocked else ""),
+            "A device you know? Pair it again (Settings → Scan to connect). If not, it was refused.")
+    else:
+        add("Wrong API keys", "ok", "none in the last 24 hours")
 
 
 def doctor_text(report):

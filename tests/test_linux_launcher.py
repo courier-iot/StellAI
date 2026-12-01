@@ -1,4 +1,4 @@
-"""The Linux launcher the setup writes (start-server-network.sh): it saves its output in logs/ with the API key
+"""The Linux launcher (server/linux/start-server-network.sh, as installed with its launcher.conf): it saves its output in logs/ with the API key
 hidden, starts a crashing model again, gives up after 3 quick stops and says why, and stops cleanly on SIGTERM."""
 import os
 import re
@@ -20,7 +20,8 @@ if not bash:
 from helpers import KEY_FOR_LAUNCHER as KEY, linux_launcher_dir as setup_dir
 
 
-env = dict(os.environ, STELLAI_RETRY_DELAY="0")
+env = dict(os.environ, STELLAI_RETRY_DELAY="0", STELLAI_LLAMA_REPO="file:///nonexistent",
+           STELLAI_WHISPER_REPO="file:///nonexistent")
 env.pop("STELLAI_LOG", None)
 
 # 1. a model that crashes at once: tried 3 times, then the launcher stops with a reason, and the log keeps it all
@@ -55,10 +56,16 @@ time.sleep(0.5)
 runs = [f for f in os.listdir(logs) if re.match(r"server-.*\.log$", f)]
 check(len(runs) <= 11, "at most 10 old runs (plus the new one) are kept", sorted(runs))
 
-# 3. a model that runs: SIGTERM (Stop in the StellAI window) stops everything and says "stopped"
+# 3. a model that runs: SIGTERM (Stop in the StellAI window) stops everything and says "stopped"; another program
+# on port 18080 moves the model to 18081
 runs_ok = ('[[ "$1" == --help ]] && { echo "usage"; exit 0; }\n'
-           'echo "llama server listening"\nexec sleep 120\n')
+           'echo "llama server listening: $*"\nexec sleep 120\n')
 tmp = setup_dir(runs_ok)
+import socket
+busy = socket.socket()
+busy.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+busy.bind(("0.0.0.0", 18080))
+busy.listen(1)
 own_log = os.path.join(tmp, "logs", "server-chosen.log")
 proc = subprocess.Popen([os.path.join(tmp, "start-server-network.sh")], stdin=subprocess.DEVNULL,
                         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True,
@@ -70,6 +77,11 @@ check(os.path.exists(own_log) and "llama server listening" in open(own_log).read
       "STELLAI_LOG chooses the log file (the StellAI window does that)")
 check(os.path.realpath(os.path.join(tmp, "logs", "server.log")) == os.path.realpath(own_log),
       "server.log points at the chosen file")
+log = open(own_log).read()
+check("--port 18081" in log and "uses port 18081" in log and open(os.path.join(tmp, "llama-port")).read().strip() ==
+      "18081", "a busy port moves Stella's model to the next free one, and says so", log[-800:])
+check("http://" in log and ":18081" in log, "the addresses shown use the new port")
+busy.close()
 os.kill(proc.pid, signal.SIGTERM)
 try:
     code = proc.wait(timeout=20)
@@ -86,9 +98,41 @@ check(not left, "the hub is stopped with it", left)
 for pid in left:
     os.kill(int(pid), signal.SIGKILL)
 
-# 4. the firewall script parses and does nothing harmful without ufw
+# 4. a new engine on trial (Update engine) that crashes right away: the previous one comes back by itself
+tmp = setup_dir('[[ "$1" == --help ]] && { echo usage; exit 0; }\necho "new engine: illegal instruction"\nexit 132\n')
+prev = os.path.join(tmp, "llama.cpp.previous", "build", "bin")
+os.makedirs(prev)
+with open(os.path.join(prev, "llama-server"), "w") as f:
+    f.write('#!/usr/bin/env bash\n[[ "$1" == --help ]] && { echo usage; exit 0; }\n'
+            '[[ "$1" == --version ]] && { echo "version: 100 (old)"; exit 0; }\necho "old engine listening"\nexec sleep 120\n')
+os.chmod(os.path.join(prev, "llama-server"), 0o755)
+open(os.path.join(tmp, ".engine-trial"), "w").close()
+proc = subprocess.Popen([os.path.join(tmp, "start-server-network.sh")], stdin=subprocess.DEVNULL,
+                        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True, env=env, cwd=tmp)
+log_f = os.path.join(tmp, "logs", "server.log")
+ok = wait = time.time() + 30
+while time.time() < wait and not (os.path.exists(log_f) and "old engine listening" in open(log_f).read()):
+    time.sleep(0.2)
+log = open(log_f).read() if os.path.exists(log_f) else ""
+check("going back to the previous one" in log and "old engine listening" in log,
+      "a new engine that stops at once is swapped back for the previous one", log[-800:])
+check(os.path.isdir(os.path.join(tmp, "llama.cpp.failed")) and not os.path.exists(os.path.join(tmp, ".engine-trial"))
+      and os.path.exists(os.path.join(tmp, "logs", "engine-rollback")), "the failed engine is kept aside and noted")
+check(log.count("Stella's model stopped") == 0 or "try 1 of 3" not in log, "the rollback doesn't count as a crash")
+os.kill(proc.pid, signal.SIGTERM)
+try:
+    proc.wait(timeout=20)
+except subprocess.TimeoutExpired:
+    os.killpg(proc.pid, signal.SIGKILL)
+for pid in subprocess.run(["pgrep", "-f", tmp], capture_output=True, text=True).stdout.split():
+    os.kill(int(pid), signal.SIGKILL)
+
+# 5. the other parts' logs go to logs/ (one per run, newest linked)
+check(not os.path.exists(os.path.join(tmp, "whisper.log")), "no log files left next to the others")
+
+# 6. the firewall script parses and does nothing harmful without ufw
 fw = open(os.path.join(tmp, "stellai-firewall.sh")).read()
-check("18080 8092" in fw and "100.64.0.0/10" in fw, "the firewall script covers both ports and Tailscale")
+check("for P in $PORT 8092" in fw and "100.64.0.0/10" in fw, "the firewall script covers both ports and Tailscale")
 p = subprocess.run([bash, "-n", os.path.join(tmp, "stellai-firewall.sh")], capture_output=True, text=True)
 check(p.returncode == 0, "the firewall script parses", p.stderr)
 done()

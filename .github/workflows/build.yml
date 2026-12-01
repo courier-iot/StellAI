@@ -97,6 +97,14 @@ jobs:
       # Secrets in THIS repo (Settings > Secrets and variables > Actions), the same names as Stellar Disc:
       #   SIGNING_KEYSTORE_BASE64 (or SIGNING_KEY_BASE64), SIGNING_KEY_PASSWORD, SIGNING_KEY_ALIAS,
       #   SIGNING_STORE_PASSWORD (optional: the key password is used when it's missing)
+      # Linux servers update themselves from releases: no release unless the server tests pass too
+      - name: Run server tests (no release if they fail)
+        if: github.event_name == 'push' && github.ref_name == github.event.repository.default_branch
+        run: |
+          python -m pip install --quiet numpy matplotlib playwright
+          python -m playwright install --with-deps chromium >/dev/null
+          python tests/run_tests.py
+
       - name: Build signed release APK
         id: release
         if: github.event_name == 'push' && github.ref_name == github.event.repository.default_branch
@@ -122,6 +130,10 @@ jobs:
           gradle assembleRelease --no-daemon --stacktrace
           ver=$(grep -oP 'versionName\s*=\s*"\K[^"]+' app/build.gradle.kts)
           cp app/build/outputs/apk/release/app-release.apk "stellai-v$ver.apk"
+          # The checksums Linux servers check every downloaded file against (their auto-update, the StellAI window)
+          sha256sum server/stellai_hub.py server/stellai_tune.py server/stellai_panel.py server/stellai-setup.sh \
+            server/linux/*.sh > stellai-server-files.sha256
+          cat stellai-server-files.sha256
           echo "version=$ver" >> "$GITHUB_OUTPUT"
 
       - name: Publish release
@@ -130,13 +142,13 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           VER: ${{ steps.release.outputs.version }}
         run: |
+          # The same version uploaded again: the release moves to this upload (its tag too, so servers download
+          # the files that match its checksum list)
           if gh release view "v$VER" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
-            # same version uploaded again: replace the APK in its release
-            gh release upload "v$VER" "stellai-v$VER.apk" --repo "$GITHUB_REPOSITORY" --clobber
-          else
-            gh release create "v$VER" "stellai-v$VER.apk" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
-              --title "v$VER" --notes ""
+            gh release delete "v$VER" --repo "$GITHUB_REPOSITORY" --cleanup-tag --yes
           fi
+          gh release create "v$VER" "stellai-v$VER.apk" stellai-server-files.sha256 --repo "$GITHUB_REPOSITORY" \
+            --target "$GITHUB_SHA" --title "v$VER" --notes ""
 
       - name: Remove keystore
         if: always()

@@ -6,9 +6,19 @@
 # enables zram, and adds the StellAI window (one menu entry: start and stop Stella, pair phones, logs, tools).
 #
 # Usage:  chmod +x stellai-setup.sh && ./stellai-setup.sh
+#         ./stellai-setup.sh --extras         (add or check extras only: no rebuild, no model questions)
 #         MODEL_CHOICE=2 ./stellai-setup.sh   (skip the question: 1=4B, 2=9B, 3=35B-A3B)
+# Run again later, it detects the hardware again and offers last time's choices (if the hardware is the same).
 
 set -euo pipefail
+MODE=full
+for arg in "$@"; do
+  case $arg in
+    --extras) MODE=extras ;;
+    --fresh) MODE=fresh ;;            # ask everything again, ignoring last time's choices
+    -h|--help) sed -n '2,13p' "$0"; exit 0 ;;
+  esac
+done
 
 # ---- Settings you can change ------------------------------------------------
 LLM_DIR="$HOME/llm"
@@ -20,36 +30,87 @@ PORT=8080
 say() { printf '\n\033[1;32m==> %s\033[0m\n' "$*"; }
 warn() { printf '\n\033[1;33m!!  %s\033[0m\n' "$*"; }
 
-# The hub (stellai_hub.py) and the model catalog (stellai_tune.py) live next to this script in the repo's server
-# folder. From a copy of the repo they're installed as they are; otherwise they're downloaded from GitHub.
+# The hub (stellai_hub.py), the model catalog (stellai_tune.py), the StellAI window and the Linux scripts
+# (server/linux) live next to this script in the repo's server folder. From a copy of the repo they're used as they
+# are; otherwise they come from the newest release on GitHub, each checked against the release's checksum list.
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" 2>/dev/null && pwd || true)"
+SETUP_PATH="$(readlink -f "${BASH_SOURCE[0]:-$0}" 2>/dev/null || true)"
+SETUP_ARGS=("$@")
+TRUST_DIR="$(mktemp -d)"            # checked copies; this script only runs files from here or from the repo
+trap 'rm -rf "$TRUST_DIR"' EXIT
+REL_TAG=""; REL_SUMS=""
+release_info() {   # the newest release and its checksum list (once)
+  [[ -n $REL_TAG ]] && return 0
+  local j url
+  j=$(curl -fsSL "https://api.github.com/repos/$STELLAI_REPO/releases/latest" 2>/dev/null) || return 1
+  REL_TAG=$(python3 -c 'import json, sys; print(json.loads(sys.argv[1])["tag_name"])' "$j" 2>/dev/null) || return 1
+  url=$(python3 -c 'import json, sys
+for a in json.loads(sys.argv[1]).get("assets") or []:
+    if a.get("name") == "stellai-server-files.sha256": print(a["browser_download_url"])' "$j" 2>/dev/null)
+  if [[ -z $url ]] || ! REL_SUMS=$(curl -fsSL "$url" 2>/dev/null); then REL_SUMS=""; fi
+  return 0
+}
+# trusted_copy NAME -> prints the path of a checked copy of server/NAME (from the repo next to this script, or
+# downloaded from the newest release and checked against its checksum)
+trusted_copy() {
+  local name="$1" out="$TRUST_DIR/$1" want got
+  mkdir -p "$(dirname "$out")"
+  if [[ -s $out ]]; then echo "$out"; return 0; fi
+  if [[ -n "$SCRIPT_DIR" && -f "$SCRIPT_DIR/$name" ]]; then
+    cp "$SCRIPT_DIR/$name" "$out"
+  elif release_info && [[ -n $REL_SUMS ]]; then
+    want=$(awk -v p="server/$name" '$2 == p || $2 == "*"p {print $1}' <<< "$REL_SUMS")
+    curl -fsSL -o "$out" "https://raw.githubusercontent.com/$STELLAI_REPO/$REL_TAG/server/$name" || { rm -f "$out"; return 1; }
+    got=$(sha256sum "$out" | cut -d' ' -f1)
+    if [[ -z $want || $got != "$want" ]]; then
+      rm -f "$out"; warn "$name from release $REL_TAG doesn't match its checksum; not using it"; return 1
+    fi
+  else
+    # releases before 0.39.0 have no checksum list: the newest upload, as before
+    curl -fsSL -o "$out" "https://raw.githubusercontent.com/$STELLAI_REPO/HEAD/server/$name" || { rm -f "$out"; return 1; }
+  fi
+  if [[ $name == *.sh ]]; then bash -n "$out" || { rm -f "$out"; return 1; }
+  elif [[ $name == *.py ]]; then
+    python3 -c "import sys; compile(open(sys.argv[1], encoding='utf-8').read(), sys.argv[1], 'exec')" "$out" || { rm -f "$out"; return 1; }
+  fi
+  echo "$out"
+}
+# put_file SRC DEST [MODE]: into Stella's folder, owned by her account (or by you, without one)
+put_file() {
+  local mode=${3:-644}
+  if [[ ${ISOLATE:-0} == 1 && $2 == "$LLM_DIR"/* ]]; then
+    sudo install -o "$STELLA_USER" -g "$STELLA_USER" -m "$mode" "$1" "$2"
+  else
+    mkdir -p "$(dirname "$2")"; install -m "$mode" "$1" "$2"
+  fi
+}
 install_companion() {
-  local name="$1" dest="$2" src="$SCRIPT_DIR/$1" tmp
-  if [[ -n "$SCRIPT_DIR" && -f "$src" && "$src" -ef "$dest" ]]; then
+  local name="$1" dest="$2" src
+  if [[ -n "$SCRIPT_DIR" && -f "$SCRIPT_DIR/$name" && "$SCRIPT_DIR/$name" -ef "$dest" ]]; then
     return 0   # setup was started from the install folder: keep the installed (maybe auto-updated) copy
   fi
-  tmp="$(mktemp)"
-  if [[ -n "$SCRIPT_DIR" && -f "$src" ]]; then
-    cp "$src" "$tmp"
-  elif ! curl -fsSL -o "$tmp" "https://raw.githubusercontent.com/$STELLAI_REPO/HEAD/server/$name"; then
-    rm -f "$tmp"
+  if ! src=$(trusted_copy "$name"); then
+    if [[ -s "$dest" ]]; then warn "Couldn't get $name; keeping the installed copy."; return 0; fi
     warn "Couldn't get $name. Run this script from a copy of the repo (git clone https://github.com/$STELLAI_REPO),"
-    warn "or put $name next to it, then run it again."
+    warn "or check the internet connection, then run it again."
     exit 1
   fi
-  if ! python3 -c "import sys; compile(open(sys.argv[1], encoding='utf-8').read(), sys.argv[1], 'exec')" "$tmp"; then
-    rm -f "$tmp"; warn "$name looks damaged; download it again."; exit 1
-  fi
-  mkdir -p "$(dirname "$dest")"
-  mv -f "$tmp" "$dest"
-  chmod +x "$dest"
+  put_file "$src" "$dest" 755
 }
+# Stella's own account: everything inside her folder runs as her, so files she could change are never run by you
+# or by root. as_stella CMD... runs a command as her (as you, without a separate account).
+ISOLATE=0
+STELLA_USER="$USER"
+as_stella() {   # her files are readable by her group (you), never by others
+  if [[ $ISOLATE == 1 ]]; then (cd / && sudo -u "$STELLA_USER" -H -- bash -c 'umask 027; exec "$@"' _ "$@")
+  else "$@"; fi
+}
+stella_sh() { as_stella bash -c "$1"; }                     # a shell command line, as her
+stella_write() { as_stella tee "$1" >/dev/null; }          # stdin into a file of hers
 
 if [[ $EUID -eq 0 ]]; then
   echo "Run this as your normal user (it will ask for sudo when needed)."; exit 1
 fi
-
-mkdir -p "$LLM_DIR/models"
 
 # 0. Detect hardware and choose a model ----------------------------------------
 RAM_GB=$(awk '/MemTotal/ {printf "%d", $2/1048576 + 0.5}' /proc/meminfo)
@@ -174,6 +235,7 @@ ask_yn() {
       else whiptail --title "StellAI setup" --defaultno --yesno "$q" 14 "$UI_W" && a=y || a=n; fi
     else
       local hint="[y/N]"; [[ $def == y ]] && hint="[Y/n]"
+      [[ -t 0 ]] || printf '%s %s\n' "$q" "$hint"      # (read -p shows its question only on a terminal)
       read -r -p "$q $hint " a || a=""
       a=${a,,}; [[ -z $a ]] && a=$def
       [[ $a == y* ]] && a=y || a=n
@@ -263,8 +325,9 @@ nvidia_userspace_sync() {
   have=$(nvidia-smi --query-gpu=driver_version --format=csv,noheader 2>/dev/null | head -1 || true)
   [[ $have == "$want" ]] && return 0
   say "Installing the NVIDIA driver programs $want to match the Proxmox host${have:+ (found $have)}"
-  run="$LLM_DIR/NVIDIA-Linux-x86_64-$want.run"
-  [[ -s "$run" ]] || curl -fL -o "$run" "https://download.nvidia.com/XFree86/Linux-x86_64/$want/NVIDIA-Linux-x86_64-$want.run" \
+  run="/var/tmp/NVIDIA-Linux-x86_64-$want.run"      # root's own copy: root never runs a file another user could change
+  sudo rm -f "$run"
+  sudo curl -fL -o "$run" "https://download.nvidia.com/XFree86/Linux-x86_64/$want/NVIDIA-Linux-x86_64-$want.run" \
     || { warn "Couldn't download NVIDIA driver $want; the graphics cards won't work in this container"; return 0; }
   pkg_install build >/dev/null 2>&1 || true
   sudo sh "$run" --no-kernel-module --silent --no-x-check --no-nouveau-check --no-questions \
@@ -335,6 +398,7 @@ This computer is slow for running Stella itself (${PHYS_CORES} cores, ${RAM_GB} 
 fi
 [[ $ROLE == server || $ROLE == client ]] || ROLE=both
 if [[ $ROLE == client ]]; then
+    mkdir -p "$LLM_DIR"
     if ! command -v tailscale >/dev/null; then
       if ask_yn tailscale "Install Tailscale? It lets this computer find and reach your StellAI server, at home and away." y; then
         curl -fsSL https://tailscale.com/install.sh | sh && sudo tailscale up || warn "Tailscale didn't finish; run 'sudo tailscale up' later"
@@ -425,12 +489,91 @@ EOF
     exit 0
 fi
 
+# 0b2. Stella's own account ------------------------------------------------------------------------------------
+# The server runs as the user "stellai" in /opt/stellai: code Stella runs (her Python runner, tools) can't read your
+# home folder, can't use sudo, and can't change anything you or root run (the StellAI window and this setup live in
+# your own folder, root's helpers in /usr/local/lib/stellai). SEPARATE_ACCOUNT=0 keeps the old way (~/llm, as you).
+# Inside a Proxmox container the login user is already Stella's own account.
+OWNER_DIR="$HOME/.local/share/stellai"
+mkdir -p "$OWNER_DIR"
+if [[ ${SEPARATE_ACCOUNT:-1} == 1 && $USER != stellai ]]; then
+  ISOLATE=1
+  STELLA_USER=stellai
+  LLM_DIR=${STELLAI_HOME:-/opt/stellai}
+fi
+MOVED_FROM=""
+if [[ $ISOLATE == 1 ]]; then
+  say "Stella's own account: she runs as the user 'stellai' in $LLM_DIR"
+  sudo -v
+  getent group stellai >/dev/null || sudo groupadd --system stellai
+  id stellai >/dev/null 2>&1 || sudo useradd --system --gid stellai --home-dir "$LLM_DIR" --no-create-home \
+    --shell /usr/sbin/nologin --comment "StellAI server (Stella)" stellai
+  for g in video render; do if getent group "$g" >/dev/null; then sudo usermod -aG "$g" stellai; fi; done
+  # You read her logs, key and settings through her group (the StellAI window right away; a file manager after
+  # you next log in). This script carries on with that group, so it can see what's already installed.
+  getent group stellai | cut -d: -f4 | tr ',' '\n' | grep -qx "$USER" || sudo usermod -aG stellai "$USER"
+  if ! id -nG | grep -qw stellai; then
+    if [[ -z ${STELLAI_SG:-} && -n $SETUP_PATH && -f $SETUP_PATH ]] && command -v sg >/dev/null; then
+      export STELLAI_SG=1 ROLE
+      exec sg stellai -c "$(printf '%q ' bash "$SETUP_PATH" "${SETUP_ARGS[@]}")"
+    fi
+    warn "Couldn't switch to the stellai group here; log out and back in, then run the setup again if anything fails."
+  fi
+  # keep sudo's password fresh during long builds (stops when this script ends)
+  ( while kill -0 $$ 2>/dev/null; do sudo -n true 2>/dev/null; sleep 50; done ) &
+  # An install from before 0.39.0 lives in ~/llm and runs as you: it moves (chats, models and settings come along)
+  if [[ -d "$HOME/llm" && ! -L "$HOME/llm" && ! -e "$LLM_DIR/launcher.conf" && -e "$HOME/llm/model.conf" ]]; then
+    say "Moving Stella from ~/llm to $LLM_DIR"
+    pkill -f "$HOME/llm/start-server-network.sh" 2>/dev/null || true
+    sudo systemctl stop stellai 2>/dev/null || true
+    sleep 2
+    pkill -f "$HOME/llm/llama.cpp/build/bin" 2>/dev/null || true
+    if [[ -d $LLM_DIR && -z $(sudo ls -A "$LLM_DIR" 2>/dev/null) ]]; then sudo rmdir "$LLM_DIR"; fi
+    if [[ -e $LLM_DIR ]]; then
+      warn "$LLM_DIR already exists, so ~/llm can't move there. Move or delete one of them, then run this again."
+      exit 1
+    fi
+    sudo mkdir -p "$(dirname "$LLM_DIR")"
+    [[ "$(stat -c %d "$HOME")" == "$(stat -c %d "$(dirname "$LLM_DIR")")" ]] || \
+      warn "~/llm is on another drive than $LLM_DIR: copying it (models are big, this can take a while)"
+    sudo mv "$HOME/llm" "$LLM_DIR"
+    ln -s "$LLM_DIR" "$HOME/llm"          # the old path keeps working for you
+    MOVED_FROM="$HOME/llm"
+  fi
+  sudo mkdir -p "$LLM_DIR"
+  sudo chown -R stellai:stellai "$LLM_DIR"
+  sudo chmod -R g+rX,o-rwx "$LLM_DIR"
+  sudo find "$LLM_DIR" -type d -exec chmod g+s {} + 2>/dev/null || true
+  if [[ -n $MOVED_FROM ]]; then
+    # paths inside settings and the Python environments still name the old folder
+    { sudo find "$LLM_DIR" -maxdepth 1 -name '*.conf' -print0
+      sudo find "$LLM_DIR/3d" "$LLM_DIR/shapegen" -maxdepth 1 -type f \( -name '*.json' -o -name '*.py' \) -print0
+      sudo find "$LLM_DIR/venv" "$LLM_DIR/skidl-venv" "$LLM_DIR/shapegen/venv" \( -path '*/bin/*' -type f -size -64k \) \
+        -print0 -o \( -path '*/site-packages/*' \( -name '*.pth' -o -name '*.egg-link' -o -name direct_url.json \) \) -print0
+    } 2>/dev/null | sudo xargs -0 -r grep -lIZ -e "$MOVED_FROM/" 2>/dev/null \
+      | sudo xargs -0 -r sed -i "s#$MOVED_FROM/#$LLM_DIR/#g" || true
+    # the photo-to-3D model download (~5 GB) comes along instead of being fetched again
+    if [[ -d "$HOME/.cache/huggingface/hub" ]]; then
+      for d in "$HOME"/.cache/huggingface/hub/models--tencent--Hunyuan3D*; do
+        [[ -d $d ]] || continue
+        sudo mkdir -p "$LLM_DIR/.cache/huggingface/hub" && sudo mv "$d" "$LLM_DIR/.cache/huggingface/hub/" || true
+      done
+      sudo chown -R stellai:stellai "$LLM_DIR/.cache" 2>/dev/null || true
+    fi
+    # the old service ran as you; it's replaced at the end
+    say "Moved. Your old ~/llm now points to $LLM_DIR."
+  fi
+fi
+as_stella mkdir -p "$LLM_DIR/models" "$LLM_DIR/logs"
+KEY_FILE="$LLM_DIR/api-key.txt"
+
 # 0c. Plan the install: screens for graphics cards, memory, the model, the helper and extras ------------------
 # The catalog, the ranking for this computer and the exact Hugging Face files come from stellai_tune.py (the
 # same file the Windows app and the hub use). Its speed figures are estimates; step 5c measures the real ones.
 command -v python3 >/dev/null || pkg_install python
-TUNE_PY="$LLM_DIR/stellai_tune.py"
-install_companion stellai_tune.py "$TUNE_PY"
+install_companion stellai_tune.py "$LLM_DIR/stellai_tune.py"     # the hub's copy
+TUNE_PY=$(trusted_copy stellai_tune.py)                            # the copy this script runs
+TUNE_DIR=$(dirname "$TUNE_PY")
 ui_init
 HW_JSON=$(python3 "$TUNE_PY" detect --dir "$LLM_DIR" 2>/dev/null || echo '{"gpus": []}')
 hwq() { python3 -c 'import json, sys; h = json.loads(sys.argv[1]); exec(sys.argv[2])' "$HW_JSON" "$1"; }
@@ -464,10 +607,44 @@ ui_msg "StellAI setup: this computer" "$HW_TEXT
 
 Next: which graphics cards and how much memory Stella may use, then the model, the helper and extras. Nothing is downloaded until you confirm the summary."
 
+# Last time's choices (setup-answers.conf, read as plain values: nothing in it is run). Offered again only when
+# this computer's hardware is the same; --extras always uses them.
+declare -A LAST=()
+HW_PRINT="$RAM_GB GB|$(printf '%s;' "${GPU_ROWS[@]}")"
+if [[ -r "$LLM_DIR/setup-answers.conf" && $MODE != fresh ]]; then
+  while IFS= read -r line; do
+    if [[ $line =~ ^([A-Z_]+)=\"([^\"]*)\"$ ]]; then LAST[${BASH_REMATCH[1]}]=${BASH_REMATCH[2]}; fi
+  done < "$LLM_DIR/setup-answers.conf"
+fi
+REUSE=0
+if [[ -n ${LAST[MODEL_CHOICE]:-}${LAST[CUSTOM_URL]:-} ]]; then
+  if [[ ${LAST[HW]:-} != "$HW_PRINT" ]]; then
+    [[ $MODE == extras ]] || ui_msg "New hardware" "This computer changed since the last setup (${LAST[HW]:-unknown} before, $HW_PRINT now), so every choice is offered again with fresh recommendations."
+  fi
+  if [[ $MODE == extras ]] || { [[ ${LAST[HW]:-} == "$HW_PRINT" ]] && ask_yn reuse "Use the same choices as last time?
+
+Model:        ${LAST[MODEL_LABEL]:-${LAST[MODEL_CHOICE]:-}}
+Conversation: $(( ${LAST[NET_CONTEXT]:-0} / 1024 ))K tokens
+Cards:        ${LAST[LLAMA_GPUS_SEL]:-none (processor)}
+Memory:       ${LAST[RAM_BUDGET_GB]:-?} GB
+Helper:       ${LAST[HELPER_SEL]:-cpu}
+Voice:        ${LAST[WHISPER_NAME]:-?}
+Extras:       ${LAST[X_SEL]:-none}
+
+No: every screen again (models ranked for this computer)." y; }; then
+    REUSE=1
+  fi
+elif [[ $MODE == extras ]]; then
+  warn "No earlier choices found here (setups before 0.39.0 didn't keep them): run the full setup once."
+  exit 1
+fi
+
 # Screen 2: graphics cards for Stella's model
 LLAMA_GPUS_SEL=""
 GPU_IDS_ALL=$(hwq 'print(",".join(str(g["index"]) for g in h.get("gpus", [])))')
-if [[ $GPU_VENDOR == nvidia ]] && (( ${#GPU_ROWS[@]} >= 2 )); then
+if [[ $REUSE == 1 ]]; then
+  LLAMA_GPUS_SEL=${LAST[LLAMA_GPUS_SEL]:-}
+elif [[ $GPU_VENDOR == nvidia ]] && (( ${#GPU_ROWS[@]} >= 2 )); then
   items=()
   for row in "${GPU_ROWS[@]}"; do IFS=$'\t' read -r gi gv gn <<< "$row"; items+=("$gi" "card $gi: $gn ($gv GB)" on); done
   ui_check SEL "Graphics cards" "Which cards may Stella's model use? More cards fit a bigger model, or the same model faster.
@@ -485,13 +662,16 @@ fi
 R_MOST=$(( RAM_GB - (RAM_GB >= 64 ? 6 : RAM_GB >= 24 ? 4 : 3) )); (( R_MOST < 2 )) && R_MOST=2
 R_75=$(( RAM_GB * 3 / 4 )); R_50=$(( RAM_GB / 2 ))
 RAM_PICK_DEF=most
+if [[ $REUSE == 1 && ${LAST[RAM_BUDGET_GB]:-} =~ ^[0-9]+$ ]]; then RAM_PICK=last; else
 ui_menu RAM_PICK "Memory for StellAI" "How much of the ${RAM_GB} GB of RAM may StellAI use? (Graphics memory comes on top.)
 A dedicated server can give almost everything; a PC you also use for other things should keep more free." "$RAM_PICK_DEF" \
   most "$R_MOST GB: nearly all (a dedicated server)" \
   r75 "$R_75 GB: three quarters (a PC you also use)" \
   r50 "$R_50 GB: half (keep plenty free)" \
   custom "Type a number"
+fi
 case $RAM_PICK in
+  last) RAM_BUDGET_GB=${LAST[RAM_BUDGET_GB]} ;;
   r75) RAM_BUDGET_GB=$R_75 ;; r50) RAM_BUDGET_GB=$R_50 ;;
   custom) ui_input RAM_BUDGET_GB "Memory for StellAI" "GB of RAM StellAI may use (1-$RAM_GB)" "$R_MOST"
           [[ $RAM_BUDGET_GB =~ ^[0-9]+$ ]] && (( RAM_BUDGET_GB >= 1 && RAM_BUDGET_GB <= RAM_GB )) || RAM_BUDGET_GB=$R_MOST ;;
@@ -505,6 +685,10 @@ mapfile -t ALL_LINES < <(tune_rank options)
 MODEL_KEY=""; MODEL_QUANT=""; NET_CONTEXT=""; MODEL_HAS_MTP=0; CUSTOM_URL=""
 pick_from_line() { IFS='|' read -r MODEL_KEY MODEL_QUANT NET_CONTEXT MODEL_HAS_MTP <<< "${1%%$'\t'*}"; }
 CHOICE="${MODEL_CHOICE:-}"
+if [[ $REUSE == 1 && -z $CHOICE ]]; then
+  CHOICE=${LAST[MODEL_CHOICE]:-}
+  CUSTOM_URL=${LAST[CUSTOM_URL]:-}
+fi
 case "$CHOICE" in 1) CHOICE=qwen3.5-4b ;; 2) CHOICE=qwen3.5-9b ;; 3) CHOICE=qwen3.6-35b-a3b ;; esac
 if [[ -n $CHOICE ]]; then                         # answered ahead: the best version of that model that fits
   for l in "${PICK_LINES[@]}" "${ALL_LINES[@]}"; do
@@ -542,7 +726,9 @@ StellAI's tools and prompts are tuned for Qwen; other families may answer less r
 done
 
 # Screen 5: conversation length (context window)
-if [[ -z $CUSTOM_URL ]]; then
+if [[ $REUSE == 1 && ${LAST[NET_CONTEXT]:-} =~ ^[0-9]+$ ]]; then
+  NET_CONTEXT=${LAST[NET_CONTEXT]}
+elif [[ -z $CUSTOM_URL ]]; then
   CTX_DEF=$NET_CONTEXT
   items=("$CTX_DEF" "$((CTX_DEF / 1024))K (recommended)")
   for c in 8192 16384 32768 65536 131072; do [[ $c == "$CTX_DEF" ]] || items+=("$c" "$((c / 1024))K"); done
@@ -555,8 +741,8 @@ fi
 CONTEXT=$(( NET_CONTEXT < 16384 ? NET_CONTEXT : 16384 ))   # the local chat launcher
 
 # Screen 6: the helper model for quick background jobs
-HELPER_KEY=""; HELPER_QUANT=""; HELPER_GPU=""
-MAIN_GB=$(PYTHONPATH="$LLM_DIR" python3 -c 'import sys, stellai_tune as t
+HELPER_KEY=""; HELPER_QUANT=""; HELPER_GPU=""; HELPER_SEL=none
+MAIN_GB=$(PYTHONPATH="$TUNE_DIR" python3 -c 'import sys, stellai_tune as t
 k, q = sys.argv[1], sys.argv[2]
 m = t.BY_KEY.get(k)
 print(next((gb for tag, gb in m["quants"] if tag == q), 0) if m else 8)' "$MODEL_KEY" "$MODEL_QUANT" 2>/dev/null || echo 8)
@@ -569,7 +755,10 @@ if [[ -n $HELPER_KEY ]]; then
     [[ ",$LLAMA_GPUS_SEL," == *",$gi,"* ]] || items+=("gpu$gi" "$HELPER_LABEL on card $gi ($gn), which Stella's model doesn't use")
   done
   items+=(none "No helper: the main model does everything")
+  if [[ $REUSE == 1 && -n ${LAST[HELPER_SEL]:-} ]]; then SEL=${LAST[HELPER_SEL]}; else
   ui_menu SEL "Helper model" "A small second model takes quick background jobs (learning memories, checking which mode a message needs), so they don't queue behind Stella's main model." cpu "${items[@]}"
+  fi
+  HELPER_SEL=$SEL
   case $SEL in
     none) HELPER_KEY="" ;;
     small) HELPER_KEY=qwen3.5-0.8b; HELPER_QUANT=Q8_0 ;;
@@ -579,8 +768,10 @@ fi
 
 # Screen 7: extras (each is asked again later only if it isn't answered here)
 TRY_MTP=0
-[[ $MODEL_HAS_MTP == 1 ]] && ask_yn mtp "Speed-up test: download the version of $MODEL_KEY with Multi-Token Prediction and measure whether it writes faster here?
+[[ $REUSE == 1 && -n ${LAST[TRY_MTP]:-} ]] && ANS[mtp]=$([[ ${LAST[TRY_MTP]} == 1 ]] && echo y || echo n)
+[[ $MODEL_HAS_MTP == 1 && $MODE != extras ]] && ask_yn mtp "Speed-up test: download the version of $MODEL_KEY with Multi-Token Prediction and measure whether it writes faster here?
 It's kept only if it's at least 10% faster: on some computers it's slower." y && TRY_MTP=1
+[[ $REUSE == 1 && -z ${WHISPER_NAME:-} && -n ${LAST[WHISPER_NAME]:-} ]] && WHISPER_NAME=${LAST[WHISPER_NAME]}
 if [[ -n ${WHISPER_NAME:-} ]]; then
   WHISPER_SIZE="your choice"            # e.g. WHISPER_NAME=ggml-small.en.bin ./stellai-setup.sh
 else
@@ -592,17 +783,28 @@ else
 fi
 WHISPER_URL="https://huggingface.co/ggerganov/whisper.cpp/resolve/main/$WHISPER_NAME"
 WHISPER_MODEL="$LLM_DIR/models/$WHISPER_NAME"
-x_items=(vision "Photos: Stella understands pictures (~0.6-0.9 GB)" on
-         tailscale "Tailscale: the phone app works away from home" on
+x_items=()
+[[ $MODE == extras ]] || x_items+=(vision "Photos: Stella understands pictures (~0.6-0.9 GB)" on)
+x_items+=(tailscale "Tailscale: the phone app works away from home" on
          searxng "Private web search (SearXNG in Docker, ~300 MB)" on
          blender "3D Modeler: Blender (~1.3 GB)" off)
 [[ $GPU_VENDOR == nvidia && $VRAM_GB -ge 8 ]] && x_items+=(shapegen "Photo-to-3D shapes for the 3D Modeler (~11 GB, uses a graphics card)" off)
-x_items+=(freecad "CAD Designer: FreeCAD" off kicad "PCB Designer: KiCad + circuits as code and autorouting" off
-          test "Test run at the end: measure speed, check the conversation length fits" on)
+x_items+=(freecad "CAD Designer: FreeCAD" off kicad "PCB Designer: KiCad + circuits as code and autorouting" off)
+[[ -n $IN_CT ]] || x_items+=(firewall "Firewall: only your home network and Tailscale devices can reach this computer" on)
+[[ $MODE == extras ]] || x_items+=(test "Test run at the end: measure speed, check the conversation length fits" on)
 if [[ -n $IN_CT || $ROLE == server || -z ${DISPLAY:-}${WAYLAND_DISPLAY:-} ]]; then SVC_DEF=on; else SVC_DEF=off; fi
 x_items+=(service "Start StellAI Server by itself when the computer starts (a background service)" $SVC_DEF)
 grep -qi thinkpad /sys/class/dmi/id/product_version 2>/dev/null && x_items+=(throttled "ThinkPad throttling fix (throttled)" off)
-ui_check X_SEL "Extras" "Space bar switches an item on or off. You can add these later by running the setup again." "${x_items[@]}"
+if [[ $REUSE == 1 && $MODE != extras ]]; then
+  X_SEL=${LAST[X_SEL]:-}
+else
+  if [[ -n ${LAST[X_SEL]+x} ]]; then      # last time's picks are the starting point
+    for ((i = 0; i < ${#x_items[@]}; i += 3)); do
+      [[ " ${LAST[X_SEL]} " == *" ${x_items[$i]} "* ]] && x_items[$((i + 2))]=on || x_items[$((i + 2))]=off
+    done
+  fi
+  ui_check X_SEL "Extras" "Space bar switches an item on or off. Extras that are already installed stay installed when you switch them off here; you can add more later with: stellai-setup.sh --extras (or Extras in the StellAI window)." "${x_items[@]}"
+fi
 for ((i = 0; i < ${#x_items[@]}; i += 3)); do
   k=${x_items[$i]}; env="ANSWER_$k"
   [[ -n ${!env:-} ]] && continue                 # answered ahead
@@ -610,8 +812,16 @@ for ((i = 0; i < ${#x_items[@]}; i += 3)); do
 done
 [[ ${ANS[kicad]:-n} == y ]] && ANS[circuits]=y
 
+if [[ $MODE == extras ]]; then
+  X_TEXT=""; for k in tailscale searxng blender shapegen freecad kicad firewall service throttled; do [[ ${ANS[$k]:-n} == y ]] && X_TEXT+="$k "; done
+  ask_yn go "Check and install these extras now (ones already installed are kept as they are)?
+
+${X_TEXT:-none}
+
+Stella's model, engine and settings aren't touched." y || { echo "Nothing changed."; exit 0; }
+else
 # Exact files and sizes from Hugging Face (needs the internet; falls back to the known files)
-RESOLVED_JSON="$LLM_DIR/.resolved-model.json"
+RESOLVED_JSON="$TRUST_DIR/resolved-model.json"
 MODEL_URLS=""; MODEL_PARTS=""; MMPROJ_URL=""; MMPROJ_NAME=""; MODEL_MTP=0
 if [[ -n $CUSTOM_URL ]]; then
   MODEL_NAME=$(basename "${CUSTOM_URL%%\?*}"); MODEL_LABEL="Custom: ${MODEL_NAME%.gguf}"
@@ -678,6 +888,16 @@ if (( DISK_FREE_GB > 0 && DISK_FREE_GB < NEED_GB )); then
 fi
 ask_yn go "Start installing?" y || { echo "Nothing was installed. Run the setup again any time."; exit 0; }
 echo "    Installing: $MODEL_LABEL ($MODEL_NAME); speech recognition: $WHISPER_NAME"
+fi   # (not in --extras mode)
+
+# Everything up to the extras: packages, the engine, models, Stella's settings and scripts (not in --extras mode)
+if [[ $MODE != extras ]]; then
+
+# Stella stops while her engine and files are rebuilt; she starts again at the end
+if [[ $ISOLATE == 1 ]] && systemctl is-active --quiet stellai 2>/dev/null; then
+  say "Stopping StellAI Server while the setup runs (it starts again at the end)"
+  sudo systemctl stop stellai || true
+fi
 
 # 1. Packages ------------------------------------------------------------------
 say "Installing build tools for $DISTRO"
@@ -718,17 +938,28 @@ sudo sysctl --system >/dev/null || true
 fi
 
 # 3. Build llama.cpp (CPU optimizations, plus CUDA for NVIDIA GPUs) ------------
+# The newest llama.cpp release (its "bNNNN" tags are tested builds), as Stella; the StellAI window's Update engine
+# does the same later, from the build settings saved in launcher.conf.
+LLAMA_TAG=$(git ls-remote --tags --refs https://github.com/ggml-org/llama.cpp 'refs/tags/b*' 2>/dev/null \
+  | sed -n 's#.*refs/tags/b\([0-9]*\)$#\1#p' | sort -n | tail -1)
 if [[ -d "$LLM_DIR/llama.cpp/.git" ]]; then
-  git -C "$LLM_DIR/llama.cpp" pull --ff-only
+  if [[ -n $LLAMA_TAG ]]; then
+    as_stella git -C "$LLM_DIR/llama.cpp" fetch --depth 1 origin tag "b$LLAMA_TAG" &&
+      as_stella git -C "$LLM_DIR/llama.cpp" checkout -q --force "b$LLAMA_TAG"
+  else
+    as_stella git -C "$LLM_DIR/llama.cpp" pull --ff-only
+  fi
 else
-  git clone --depth 1 https://github.com/ggml-org/llama.cpp "$LLM_DIR/llama.cpp"
+  as_stella git clone --depth 1 ${LLAMA_TAG:+--branch "b$LLAMA_TAG"} https://github.com/ggml-org/llama.cpp "$LLM_DIR/llama.cpp"
 fi
-cd "$LLM_DIR/llama.cpp"
+as_stella git -C "$LLM_DIR/llama.cpp" clean -xdfq -e build || true   # nothing left over that wasn't in the release
 
+LLAMA_CMAKE_ARGS=()       # what worked, saved for the engine updater
 build_llama() {
-  rm -rf build
-  cmake -B build -DCMAKE_BUILD_TYPE=Release -DGGML_NATIVE=ON -DLLAMA_CURL=ON "$@" &&
-    cmake --build build --config Release -j"$(nproc)" --target llama-server llama-cli llama-bench
+  stella_sh "cd $(printf %q "$LLM_DIR/llama.cpp") && rm -rf build &&
+    cmake -B build -DCMAKE_BUILD_TYPE=Release -DGGML_NATIVE=ON -DLLAMA_CURL=ON $(printf '%q ' "$@") &&
+    cmake --build build --config Release -j$(nproc) --target llama-server llama-cli llama-bench" &&
+    LLAMA_CMAKE_ARGS=("$@")
 }
 
 BACKEND=cpu
@@ -844,16 +1075,25 @@ say "llama.cpp built with: $BACKEND"
 
 # 3b. Build whisper.cpp (speech-to-text for the phone's voice commands) -------
 say "Building whisper.cpp for voice dictation (~5-10 min)"
+WHISPER_TAG=$(git ls-remote --tags --refs https://github.com/ggml-org/whisper.cpp 'refs/tags/v*' 2>/dev/null \
+  | sed -n 's#.*refs/tags/\(v[0-9][0-9.]*\)$#\1#p' | sort -V | tail -1)
 if [[ -d "$LLM_DIR/whisper.cpp/.git" ]]; then
-  git -C "$LLM_DIR/whisper.cpp" pull --ff-only
+  if [[ -n $WHISPER_TAG ]]; then
+    as_stella git -C "$LLM_DIR/whisper.cpp" fetch --depth 1 origin tag "$WHISPER_TAG" &&
+      as_stella git -C "$LLM_DIR/whisper.cpp" checkout -q --force "$WHISPER_TAG"
+  else
+    as_stella git -C "$LLM_DIR/whisper.cpp" pull --ff-only
+  fi
 else
-  git clone --depth 1 https://github.com/ggml-org/whisper.cpp "$LLM_DIR/whisper.cpp"
+  as_stella git clone --depth 1 ${WHISPER_TAG:+--branch "$WHISPER_TAG"} https://github.com/ggml-org/whisper.cpp "$LLM_DIR/whisper.cpp"
 fi
-cd "$LLM_DIR/whisper.cpp"
+as_stella git -C "$LLM_DIR/whisper.cpp" clean -xdfq -e build || true
+WHISPER_CMAKE_ARGS=()
 build_whisper() {
-  rm -rf build
-  cmake -B build -DCMAKE_BUILD_TYPE=Release -DGGML_NATIVE=ON "$@" &&
-    cmake --build build --config Release -j"$(nproc)" --target whisper-server
+  stella_sh "cd $(printf %q "$LLM_DIR/whisper.cpp") && rm -rf build &&
+    cmake -B build -DCMAKE_BUILD_TYPE=Release -DGGML_NATIVE=ON $(printf '%q ' "$@") &&
+    cmake --build build --config Release -j$(nproc) --target whisper-server" &&
+    WHISPER_CMAKE_ARGS=("$@")
 }
 WHISPER_GPU=0
 if [[ $BACKEND == cuda ]] && build_whisper "${CUDA_ARGS[@]}"; then
@@ -864,10 +1104,12 @@ else
   build_whisper
 fi
 [[ $WHISPER_GPU -eq 1 ]] && say "whisper.cpp uses the GPU (voice commands transcribe much faster)"
+echo "${WHISPER_TAG:-unknown}" | stella_write "$LLM_DIR/whisper.cpp/.stellai-version"
 
 if [[ ! -s "$WHISPER_MODEL" ]]; then
   say "Downloading Whisper speech model $WHISPER_NAME ($WHISPER_SIZE)"
-  curl -L --fail --continue-at - -o "$WHISPER_MODEL" "$WHISPER_URL"
+  as_stella curl -L --fail --continue-at - -o "$WHISPER_MODEL.part" "$WHISPER_URL" &&
+    as_stella mv "$WHISPER_MODEL.part" "$WHISPER_MODEL"
 fi
 
 # 3b2. Search model: meaning-based search in project files and the library (~140 MB, runs on the CPU)
@@ -875,9 +1117,9 @@ EMBED_NAME="nomic-embed-text-v1.5.Q8_0.gguf"
 EMBED_MODEL="$LLM_DIR/models/$EMBED_NAME"
 if [[ ! -s "$EMBED_MODEL" ]]; then
   say "Downloading the search model for project files ($EMBED_NAME, ~140 MB)"
-  if curl -L --fail --continue-at - -o "$EMBED_MODEL.part" \
+  if as_stella curl -L --fail --continue-at - -o "$EMBED_MODEL.part" \
       "https://huggingface.co/nomic-ai/nomic-embed-text-v1.5-GGUF/resolve/main/$EMBED_NAME"; then
-    mv "$EMBED_MODEL.part" "$EMBED_MODEL"
+    as_stella mv "$EMBED_MODEL.part" "$EMBED_MODEL"
   else
     warn "Couldn't download the search model; file search will use keywords only"
   fi
@@ -899,28 +1141,30 @@ elif [[ -z $nv ]] || ! ver_le 18.19 "$nv"; then
     line=$(grep " node-v[0-9.]*-linux-$narch.tar.xz\$" <<< "$sums" | head -1 || true)
     if [[ -n $line ]]; then
       nfile=${line##* }
-      if curl -fsSL -o "/tmp/$nfile" "https://nodejs.org/dist/latest-v22.x/$nfile" &&
-         [[ "$(sha256sum "/tmp/$nfile" | cut -d' ' -f1)" == "${line%% *}" ]]; then
-        rm -rf "$LLM_DIR/node" && mkdir -p "$LLM_DIR/node" &&
-          tar -xJf "/tmp/$nfile" -C "$LLM_DIR/node" --strip-components=1 && NODE_BIN="$LLM_DIR/node/bin"
+      ntmp="$LLM_DIR/.download-$nfile"
+      if as_stella curl -fsSL -o "$ntmp" "https://nodejs.org/dist/latest-v22.x/$nfile" &&
+         [[ "$(sha256sum "$ntmp" | cut -d' ' -f1)" == "${line%% *}" ]]; then
+        as_stella rm -rf "$LLM_DIR/node" && as_stella mkdir -p "$LLM_DIR/node" &&
+          as_stella tar -xJf "$ntmp" -C "$LLM_DIR/node" --strip-components=1 && NODE_BIN="$LLM_DIR/node/bin"
       fi
-      rm -f "/tmp/$nfile"
+      as_stella rm -f "$ntmp"
     fi
     [[ -n $NODE_BIN ]] || warn "Couldn't download Node.js; block diagrams may not work"
   fi
 fi
-NPM=npm
-[[ -n $NODE_BIN ]] && NPM="$NODE_BIN/npm" && export PATH="$NODE_BIN:$PATH"
+NODE_PATH_PREFIX="/usr/local/bin:/usr/bin:/bin"
+[[ -n $NODE_BIN ]] && NODE_PATH_PREFIX="$NODE_BIN:$NODE_PATH_PREFIX"
 if [[ ! -x "$LLM_DIR/venv/bin/python" ]]; then
-  python3 -m venv "$LLM_DIR/venv"
+  as_stella python3 -m venv "$LLM_DIR/venv"
 fi
-"$LLM_DIR/venv/bin/pip" install --upgrade --quiet schemdraw matplotlib ||
+as_stella "$LLM_DIR/venv/bin/python" -m pip install --upgrade --quiet schemdraw matplotlib ||
   warn "Couldn't install schemdraw/matplotlib; schematics and timing diagrams won't work"
 # Project files: PDF datasheets
-"$LLM_DIR/venv/bin/pip" install --upgrade --quiet pypdf || pkg_install poppler ||
+as_stella "$LLM_DIR/venv/bin/python" -m pip install --upgrade --quiet pypdf || pkg_install poppler ||
   warn "Couldn't install a PDF reader; PDF files in projects won't work"
-mkdir -p "$LLM_DIR/mermaid" "$LLM_DIR/diagrams" "$LLM_DIR/images" "$LLM_DIR/wakewords" "$LLM_DIR/projects"
-if ! "$NPM" install --prefix "$LLM_DIR/mermaid" --no-fund --no-audit @mermaid-js/mermaid-cli; then
+as_stella mkdir -p "$LLM_DIR/mermaid" "$LLM_DIR/diagrams" "$LLM_DIR/images" "$LLM_DIR/wakewords" "$LLM_DIR/projects"
+# (as Stella: Mermaid's browser goes into her own cache, where the hub looks for it)
+if ! as_stella env PATH="$NODE_PATH_PREFIX" npm install --prefix "$LLM_DIR/mermaid" --no-fund --no-audit @mermaid-js/mermaid-cli; then
   warn "Couldn't install Mermaid (needs Node.js 18.19 or newer); block diagrams won't work"
 fi
 
@@ -929,15 +1173,18 @@ install_companion stellai_hub.py "$LLM_DIR/stellai_hub.py"
 # Stella's own character and animations: the hub copies them into the avatar bin on its first start (from here when
 # setup runs from a copy of the repo, otherwise it downloads them from GitHub itself)
 if [[ -n "$SCRIPT_DIR" && -d "$SCRIPT_DIR/avatar_defaults" && ! "$SCRIPT_DIR/avatar_defaults" -ef "$LLM_DIR/avatar_defaults" ]]; then
-  rm -rf "$LLM_DIR/avatar_defaults" && cp -r "$SCRIPT_DIR/avatar_defaults" "$LLM_DIR/avatar_defaults"
+  as_stella rm -rf "$LLM_DIR/avatar_defaults"
+  as_stella mkdir -p "$LLM_DIR/avatar_defaults"
+  # (through a pipe: Stella's account can't read your copy of the repo)
+  tar -C "$SCRIPT_DIR/avatar_defaults" -cf - . | as_stella tar -C "$LLM_DIR/avatar_defaults" -xf -
 fi
-rm -f "$LLM_DIR/voice_bridge.py" "$LLM_DIR/laptop_hub.py"   # older versions
+as_stella rm -f "$LLM_DIR/voice_bridge.py" "$LLM_DIR/laptop_hub.py"   # older versions
 
 # 4. Download the model (big models come in several parts) ----------------------
 fetch_model() {   # fetch_model URL DEST LABEL
   if [[ -s "$2" ]]; then echo "    $(basename "$2") already downloaded"; return 0; fi
   say "Downloading $3 - this can take a while"
-  curl -L --fail --continue-at - -o "$2.part" "$1" && mv "$2.part" "$2"
+  as_stella curl -L --fail --continue-at - -o "$2.part" "$1" && as_stella mv "$2.part" "$2"
 }
 read -r -a _URLS <<< "$MODEL_URLS"; read -r -a _PARTS <<< "$MODEL_PARTS"
 for i in "${!_URLS[@]}"; do
@@ -964,10 +1211,10 @@ VISION_ARGS=""
 if [[ ! -s "$MMPROJ_FILE" && -n $MMPROJ_URL ]]; then
   if ask_yn vision "Let Stella understand photos? Downloads the vision add-on (~0.6-0.9 GB)" y; then
     say "Downloading the vision add-on for $MODEL_LABEL"
-    if curl -L --fail --continue-at - -o "$MMPROJ_FILE.part" "$MMPROJ_URL"; then
-      mv "$MMPROJ_FILE.part" "$MMPROJ_FILE"
+    if as_stella curl -L --fail --continue-at - -o "$MMPROJ_FILE.part" "$MMPROJ_URL"; then
+      as_stella mv "$MMPROJ_FILE.part" "$MMPROJ_FILE"
     else
-      rm -f "$MMPROJ_FILE.part"
+      as_stella rm -f "$MMPROJ_FILE.part"
       warn "Couldn't download the vision add-on; photos won't work (everything else will)"
     fi
   fi
@@ -975,9 +1222,9 @@ fi
 if [[ -s "$MMPROJ_FILE" ]]; then VISION_ARGS="--mmproj $MMPROJ_FILE"; fi
 # Remember the model in the library, so the phone app lists it and can switch back to it
 if [[ -s "$RESOLVED_JSON" ]]; then
-  PYTHONPATH="$LLM_DIR" python3 -c 'import json, sys, stellai_tune as t
-t.record_model(sys.argv[1], json.load(open(sys.argv[2])), sys.argv[3])' "$LLM_DIR/models" "$RESOLVED_JSON" \
-    "$([[ -s "$MMPROJ_FILE" ]] && basename "$MMPROJ_FILE")" || true
+  as_stella env PYTHONPATH="$LLM_DIR" python3 -c 'import json, sys, stellai_tune as t
+t.record_model(sys.argv[1], json.load(sys.stdin), sys.argv[2])' "$LLM_DIR/models" \
+    "$([[ -s "$MMPROJ_FILE" ]] && basename "$MMPROJ_FILE")" < "$RESOLVED_JSON" || true
 fi
 # A prompt cache in RAM lets Stella pick up other chats without re-reading them; sized to the memory budget
 SPARE_MB=$(( RAM_BUDGET_GB * 1024 - MODEL_MB - 2048 ))
@@ -1003,23 +1250,9 @@ write_model_conf() {
     fi
     # (an if, not "[[ ]] && ...": with nothing to keep that line "fails", and set -e stopped the whole setup here)
     if [[ -n $keep ]]; then printf '%s\n' "$keep"; fi
-  } > "$LLM_DIR/model.conf"
+  } | stella_write "$LLM_DIR/model.conf"
 }
 write_model_conf
-
-# GPU memory left free by --fit for things it doesn't know about: the vision add-on and GPU Whisper.
-FIT_ARGS=""
-if [[ $BACKEND != cpu ]]; then
-  FIT_MARGIN=1024
-  [[ -n "$VISION_ARGS" ]] && FIT_MARGIN=$((FIT_MARGIN + 1000))
-  [[ ${WHISPER_GPU:-0} -eq 1 ]] && FIT_MARGIN=$((FIT_MARGIN + 700))
-  FIT_ARGS="--fit-target $FIT_MARGIN"
-fi
-
-# Cap thinking so "thinking mode" answers can't spend the whole context on reasoning (--reasoning-budget).
-# (--cache-reuse isn't used: Qwen3.5's hybrid layers can't shift their cache; llama-server's automatic
-#  context checkpoints plus StellAI's unchanging prompt start do that job instead.)
-if [[ ${NET_CONTEXT:-$CONTEXT} -le 8192 ]]; then THINK_BUDGET=1024; else THINK_BUDGET=2048; fi
 
 # Old menu entries and the local-only chat launcher (it used Stella's port, so it clashed with StellAI Server).
 # Everything is in the StellAI window now (below).
@@ -1028,458 +1261,122 @@ for old in local-llm local-llm-network stellai-chat stellai-server stellai-tune 
            stellai-avatar; do
   rm -f "$HOME/.local/share/applications/$old.desktop"
 done
-rm -f "$LLM_DIR/start-chat.sh"
+as_stella rm -f "$LLM_DIR/start-chat.sh"
 
 # 5b. Network launcher (lets the Android app connect over Wi-Fi) --------------
 say "Creating phone/network launcher"
-KEY_FILE="$LLM_DIR/api-key.txt"
 if [[ ! -s "$KEY_FILE" ]]; then
   NEWKEY=$(head -c 64 /dev/urandom | base64 | tr -dc 'A-Za-z0-9')
-  printf '%s' "${NEWKEY:0:32}" > "$KEY_FILE"
-  chmod 600 "$KEY_FILE"
+  printf '%s' "${NEWKEY:0:32}" | stella_write "$KEY_FILE"
 fi
+# only Stella, and you through her group (the StellAI window shows it); nobody else
+as_stella chmod "$([[ $ISOLATE == 1 ]] && echo 640 || echo 600)" "$KEY_FILE"
 
-# Firewall: Stella's two ports are open to your home network and to Tailscale only, never to everyone. Runs as
-# root (sudo from the launcher, or the Firewall button in the StellAI window). Rules from older versions, which
-# allowed any address, are removed.
-cat > "$LLM_DIR/stellai-firewall.sh" <<EOF
-#!/usr/bin/env bash
-command -v ufw >/dev/null || { echo "No ufw firewall on this computer: nothing to change."; exit 0; }
-ufw status 2>/dev/null | grep -q "Status: active" || { echo "The ufw firewall is off: nothing to change."; exit 0; }
-NETS="100.64.0.0/10 \$(ip -o -f inet addr show scope global 2>/dev/null \\
-  | awk '\$2 !~ /^(tailscale|docker|br-|veth|virbr)/ {print \$4}' \\
-  | python3 -c 'import ipaddress, sys
-for line in sys.stdin:
-    try:
-        n = ipaddress.ip_interface(line.strip()).network
-    except ValueError:
-        continue
-    if n.is_private:
-        print(n)' | sort -u | tr '\n' ' ')"
-for P in $PORT 8092; do
-  ufw delete allow \$P/tcp >/dev/null 2>&1 || true
-  for NET in \$NETS; do ufw allow from "\$NET" to any port \$P proto tcp >/dev/null; done
-done
-echo "Firewall: ports $PORT and 8092 are open to \$NETS(home network and Tailscale only)."
+# The Linux scripts (launcher, speed test, health check, new key, restore, engine update) are plain files from the
+# repo's server/linux folder, so the hub's auto-update and the StellAI window's Update can replace them. What they
+# need to know about this computer is in launcher.conf.
+HUB_RUN_PY="$LLM_DIR/venv/bin/python"; [[ -x "$HUB_RUN_PY" ]] || HUB_RUN_PY=python3
+stella_write "$LLM_DIR/launcher.conf" <<EOF
+# Written by stellai-setup.sh for this computer; the scripts in $LLM_DIR read it. Re-running the setup rewrites it.
+PORT="$PORT"
+PHYS_CORES="$PHYS_CORES"
+LOGICAL_CPUS="$LOGICAL_CPUS"
+NET_CONTEXT="$NET_CONTEXT"
+KEY_FILE="$KEY_FILE"
+STELLAI_REPO="$STELLAI_REPO"
+EMBED_MODEL="$EMBED_MODEL"
+WHISPER_MODEL="$WHISPER_MODEL"
+HUB_RUN_PY="$HUB_RUN_PY"
+ISOLATED="$ISOLATE"
+OWNER_USER="$USER"
+BACKEND="$BACKEND"
+LLAMA_CMAKE_ARGS="$(printf '%q ' "${LLAMA_CMAKE_ARGS[@]}")"
+WHISPER_CMAKE_ARGS="$(printf '%q ' "${WHISPER_CMAKE_ARGS[@]}")"
 EOF
-chmod +x "$LLM_DIR/stellai-firewall.sh"
-
-cat > "$LLM_DIR/start-server-network.sh" <<EOF
-#!/usr/bin/env bash
-# Serves the model on your local network so the Android app can use it.
-# Protected by the API key in $KEY_FILE
-# Usually started from the StellAI window (stellai_panel.py); works on its own in a terminal or as a service too.
-THREADS=\${THREADS:-$PHYS_CORES}
-CONTEXT=\${CONTEXT:-$NET_CONTEXT}
-KEY=\$(cat "$KEY_FILE")
-
-# Everything this prints is also saved in $LLM_DIR/logs (API key and QR code left out), so a crash can be read and
-# copied afterwards: the StellAI window shows it, or open logs/server.log (the newest run). The last 10 runs are kept.
-LOG_DIR="$LLM_DIR/logs"
-mkdir -p "\$LOG_DIR"
-STELLAI_LOG=\${STELLAI_LOG:-\$LOG_DIR/server-\$(date +%Y%m%d-%H%M%S)-\$\$.log}
-ln -sfn "\$(basename "\$STELLAI_LOG")" "\$LOG_DIR/server.log"
-ls -1t "\$LOG_DIR"/server-*.log 2>/dev/null | tail -n +11 | xargs -r rm -f
-rm -f "\$LOG_DIR/last-exit"
-IN_TERMINAL=""; [[ -t 1 && -t 0 ]] && IN_TERMINAL=1
-# No terminal (the StellAI window, a service): sudo never waits for a password nobody can type
-SUDO="sudo"; [[ -t 0 ]] || SUDO="sudo -n"
-KEY_RX=\${KEY:-no-key-set}
-exec > >(tee >(sed -u -e "s/\$KEY_RX/[API key hidden]/g" -e '/█\|▀\|▄/d' >> "\$STELLAI_LOG")) 2>&1
-echo "StellAI Server starting \$(date '+%Y-%m-%d %H:%M:%S')   log: \$STELLAI_LOG"
-echo "Computer: \$(hostname), \$(nproc) threads, \$(free -g 2>/dev/null | awk '/^Mem:/ {print \$2}') GB RAM, graphics: \$(nvidia-smi --query-gpu=name,memory.total --format=csv,noheader 2>/dev/null | head -1 | grep . || echo none found by nvidia-smi)"
-
-# Why the model stopped, in words
-exit_reason() {
-  case \$1 in
-    0) echo "it closed (exit code 0)" ;;
-    134) echo "it aborted (exit code 134; the error is usually just above)" ;;
-    137) echo "it was killed (exit code 137; usually the computer ran out of memory)" ;;
-    139) echo "it crashed (exit code 139, segmentation fault)" ;;
-    *) echo "exit code \$1" ;;
-  esac
-}
-# On the way out: stop everything this started, and in a terminal keep the window open after a problem
-on_exit() {
-  local code=\$?
-  [[ -n \${LLAMA_PID:-} ]] && kill \$LLAMA_PID 2>/dev/null
-  [[ -n \${HELPER_PIDS:-} ]] && kill \$HELPER_PIDS 2>/dev/null
-  set_gov powersave || true
-  case \$code in
-    0) echo "ended" > "\$LOG_DIR/last-exit" ;;
-    130|143) echo "stopped" > "\$LOG_DIR/last-exit"; echo "StellAI Server stopped \$(date '+%H:%M:%S')" ;;
-    *) [[ -f "\$LOG_DIR/last-exit" ]] || echo "crashed \$code" > "\$LOG_DIR/last-exit" ;;
-  esac
-  if [[ -n \$IN_TERMINAL && \$code -ne 0 && \$code -ne 130 && \$code -ne 143 ]]; then
-    echo; read -r -p "Press Enter to close this window. " _ < /dev/tty
-  fi
-}
-trap on_exit EXIT
-trap 'exit 143' TERM
-trap 'exit 130' INT
-
-[[ -d "$LLM_DIR/node/bin" ]] && export PATH="$LLM_DIR/node/bin:\$PATH"   # Node.js for Mermaid diagrams
-IP=\$(hostname -I | awk '{print \$1}')
-TS_IP=\$(tailscale ip -4 2>/dev/null | head -1)
-
-# Firewall (Stella's ports open to the home network and Tailscale only)
-if command -v ufw >/dev/null; then
-  \$SUDO "$LLM_DIR/stellai-firewall.sh" 2>/dev/null || echo "Firewall rules not refreshed (that needs your password; last time's rules still apply). StellAI window: Firewall."
-fi
-
-set_gov() { for g in /sys/devices/system/cpu/cpu*/cpufreq/scaling_governor; do [[ -e "\$g" ]] || continue; echo "\$1" | \$SUDO tee "\$g" >/dev/null 2>&1; done; }
-set_gov performance || true
-
-# Moved: Stella lives on another server now ("move yourself to the server"). This computer is a client: only the
-# hub runs, as a signpost that sends phones, browsers and avatar screens to her new address.
-MOVED=""; [[ -f "$LLM_DIR/moved.json" ]] && MOVED=1
-# Hub: chat sync + voice (always), Whisper speech recognition (if installed)
-HAS_WHISPER=""
-HUB_PY="$LLM_DIR/venv/bin/python"
-[[ -x "\$HUB_PY" ]] || HUB_PY=python3
-# Auto-update: the hub checks GitHub every 30 minutes and updates itself when Stella is idle.
-# Turn it off with: touch $LLM_DIR/no-auto-update
-UPDATE_ARGS=()
-[[ -f "$LLM_DIR/no-auto-update" ]] || UPDATE_ARGS=(--update-repo "$STELLAI_REPO")
-[[ -f "$LLM_DIR/github-token.txt" ]] && UPDATE_ARGS+=(--update-token-file "$LLM_DIR/github-token.txt")
-# Meaning-based file search (embedding model on the CPU) and private web search (SearXNG in Docker)
-EXTRA_ARGS=()
-if [[ -z \$MOVED && -s "$EMBED_MODEL" ]]; then
-  "$LLM_DIR/llama.cpp/build/bin/llama-server" -m "$EMBED_MODEL" --embedding --pooling mean -ngl 0 \\
-    -c 8192 -b 2048 -ub 2048 -np 1 -t 2 --host 127.0.0.1 --port 8094 > "$LLM_DIR/embed.log" 2>&1 &
-  EMBED_PID=\$!
-  EXTRA_ARGS+=(--embed http://127.0.0.1:8094)
-fi
-if [[ -f "$LLM_DIR/searxng/settings.yml" ]]; then
-  sudo -n docker start stellai-searxng >/dev/null 2>&1 || docker start stellai-searxng >/dev/null 2>&1 || true
-  EXTRA_ARGS+=(--searxng http://127.0.0.1:8888)
-fi
-# The helper model (quick background jobs) on port 8095: on the processor, or on a card Stella's model doesn't use
-HELPER_FILE=\$(sed -n 's/^HELPER_FILE="\(.*\)"/\1/p' "$LLM_DIR/model.conf")
-HELPER_GPU=\$(sed -n 's/^HELPER_GPU="\(.*\)"/\1/p' "$LLM_DIR/model.conf")
-if [[ -z \$MOVED && -n "\$HELPER_FILE" && -s "\$HELPER_FILE" ]]; then
-  if [[ -n "\$HELPER_GPU" ]]; then H_DEV="CUDA_VISIBLE_DEVICES=\$HELPER_GPU"; H_NGL=99; else H_DEV="CUDA_VISIBLE_DEVICES=-1"; H_NGL=0; fi
-  H_T=2; [[ \$THREADS -ge 8 ]] && H_T=4
-  env \$H_DEV nice -n 4 "$LLM_DIR/llama.cpp/build/bin/llama-server" -m "\$HELPER_FILE" -c 8192 -np 2 -t \$H_T \
-    -ngl \$H_NGL -fa on --cache-type-k q8_0 --cache-type-v q8_0 --jinja --host 127.0.0.1 --port 8095 \
-    > "$LLM_DIR/helper.log" 2>&1 &
-  HELPER_PID=\$!
-  EXTRA_ARGS+=(--helper http://127.0.0.1:8095)
-fi
-hub_loop() {
-  local child code started after_update=0
-  trap 'kill "\$child" 2>/dev/null; exit 0' TERM INT
-  while true; do
-    started=\$(date +%s)
-    "\$HUB_PY" "$LLM_DIR/stellai_hub.py" --key-file "$KEY_FILE" --db "$LLM_DIR/chats.db" \\
-      --diagram-dir "$LLM_DIR/diagrams" --mmdc "$LLM_DIR/mermaid/node_modules/.bin/mmdc" \\
-      --image-dir "$LLM_DIR/images" --wakeword-dir "$LLM_DIR/wakewords" --llama "http://127.0.0.1:$PORT" \\
-      --model-conf "$LLM_DIR/model.conf" --models-dir "$LLM_DIR/models" --llama-pid "$LLM_DIR/llama.pid" \\
-      --avatar-dir "$LLM_DIR/avatar" --slot-dir "$LLM_DIR/slots" "\${UPDATE_ARGS[@]}" "\${EXTRA_ARGS[@]}" &
-    child=\$!
-    wait "\$child"; code=\$?
-    if [[ \$code -eq 75 ]]; then after_update=1; echo "StellAI hub updated, restarting it"; continue; fi
-    [[ \$code -eq 0 ]] && break
-    if [[ \$after_update -eq 1 && \$(( \$(date +%s) - started )) -lt 60 && -f "$LLM_DIR/stellai_hub.py.bak" ]]; then
-      echo "The updated hub failed to start: going back to the previous version"
-      sha256sum "$LLM_DIR/stellai_hub.py" | cut -d' ' -f1 >> "$LLM_DIR/stellai_hub.bad"
-      mv -f "$LLM_DIR/stellai_hub.py.bak" "$LLM_DIR/stellai_hub.py"
-    fi
-    after_update=0
-    sleep 3
-  done
-}
-hub_loop &
-HUB_PID=\$!
-HELPER_PIDS="\$HUB_PID \${EMBED_PID:-} \${HELPER_PID:-}"
-WORKER_PIDS="\${EMBED_PID:-} \${HELPER_PID:-}"
-if [[ -z \$MOVED && -x "$LLM_DIR/whisper.cpp/build/bin/whisper-server" && -s "$WHISPER_MODEL" ]]; then
-  "$LLM_DIR/whisper.cpp/build/bin/whisper-server" -m "$WHISPER_MODEL" -t "\$THREADS" -bo 1 \\
-    --host 127.0.0.1 --port 8093 > "$LLM_DIR/whisper.log" 2>&1 &
-  HELPER_PIDS="\$HELPER_PIDS \$!"
-  WORKER_PIDS="\$WORKER_PIDS \$!"
-  HAS_WHISPER=1
-fi
-# a client after a move: wait as a signpost; if Stella moves back here, start everything again
-run_as_signpost() {
-  kill \$WORKER_PIDS 2>/dev/null || true
-  echo "================================================================"
-  echo "  Stella moved to \$(python3 -c 'import json; print(json.load(open("'"$LLM_DIR/moved.json"'"))["name"])' 2>/dev/null || echo another server)."
-  echo "  This computer is a client now: StellAI Web Chat opens her there."
-  echo "================================================================"
-  set_gov powersave || true
-  wait \$HUB_PID
-  if [[ ! -f "$LLM_DIR/moved.json" ]]; then echo "Stella is moving back here: starting everything"; exec "\$0"; fi
-  exit 0
-}
-[[ -n \$MOVED ]] && run_as_signpost
-
-echo "================================================================"
-echo "  StellAI Server - enter these in the phone app's settings:"
-if [[ -n "\$TS_IP" ]]; then
-echo "  Server:   http://\$TS_IP:$PORT   (Tailscale: works at home and away)"
-echo "            http://\$IP:$PORT   (home Wi-Fi only)"
-else
-echo "  Server:   http://\$IP:$PORT   (same Wi-Fi only; install Tailscale for away)"
-fi
-echo "  API key:  \$KEY"
-if command -v qrencode >/dev/null; then
-echo "  Or in the phone app: Settings → Scan to connect, and scan this:"
-qrencode -t ANSIUTF8 -m 1 "stellai://pair?url=http%3A%2F%2F\${TS_IP:-\$IP}%3A$PORT&key=\$KEY"
-fi
-echo "  Desktop chat (any browser): http://\${TS_IP:-\$IP}:8092   (this PC: Web chat in the StellAI window)"
-if [[ -z "\$HAS_WHISPER" ]]; then
-echo "  (voice commands disabled: Whisper not installed - re-run the setup script)"
-fi
-echo "================================================================"
-
-# Stella's model. model.conf is re-read on every start, so the phone app can switch models: it rewrites
-# model.conf, creates .switch-model and stops llama-server, and this loop starts the new model.
-rm -f "$LLM_DIR/.switch-model" "$LLM_DIR/.pause-model"
-# The hub may pause the model (create .pause-model and stop llama-server) so a 3D shape job gets the graphics
-# card; this loop waits, then loads the model again. The marker tells the hub this launcher can do that.
-touch "$LLM_DIR/.launcher-can-pause"
-# Newer llama-server options are only used when this build lists them (an unknown option would stop it starting).
-LLAMA_HELP=\$("$LLM_DIR/llama.cpp/build/bin/llama-server" --help 2>&1 || true)
-has_opt() { grep -q -- "\$1" <<< "\$LLAMA_HELP"; }
-GPU_MB=\$(nvidia-smi --query-gpu=memory.total --format=csv,noheader,nounits 2>/dev/null | head -1)
-# A model that stops by itself is started again; after 3 quick stops in a row the launcher gives up and says so
-# (the error is in the lines llama-server printed just before). STELLAI_RETRY_DELAY: seconds between tries.
-FAILS=0
-EXIT_CODE=0
-while true; do
-  source "$LLM_DIR/model.conf"
-  CTX=\${NET_CONTEXT:-\$CONTEXT}
-  VIS=""; FIT=""; VIS_GPU=0; IDLE=""
-  if [[ -n "\${MMPROJ_FILE:-}" && -s "\${MMPROJ_FILE:-}" ]]; then
-    VIS="--mmproj \$MMPROJ_FILE"; VIS_GPU=1
-    # Graphics cards under 8 GB: the photo add-on (about 1 GB) runs on the CPU, so that memory holds more of the
-    # model. Photos take a few seconds longer to read. To keep it on the GPU: add VISION_GPU="1" to model.conf
-    if [[ "\$BACKEND" != cpu && "\${VISION_GPU:-0}" != 1 && "\${GPU_MB:-0}" =~ ^[0-9]+\$ && \${GPU_MB:-0} -gt 0 \\
-          && \${GPU_MB:-0} -lt 7800 ]] && has_opt "--no-mmproj-offload"; then
-      VIS="\$VIS --no-mmproj-offload"; VIS_GPU=0
-    fi
-  fi
-  if [[ "\$BACKEND" != cpu ]]; then
-    M=1024; [[ \$VIS_GPU == 1 ]] && M=\$((M + 1000)); [[ "\${WHISPER_GPU:-0}" == 1 ]] && M=\$((M + 700))
-    FIT="--fit-target \$M"
-  fi
-  # The model leaves RAM and GPU memory after 30 quiet minutes and reloads on the next message (a few seconds).
-  # Change it with SLEEP_IDLE_MIN="60" in model.conf; "0" keeps it loaded.
-  SLEEP_MIN=\${SLEEP_IDLE_MIN:-30}
-  if [[ "\$SLEEP_MIN" =~ ^[0-9]+\$ && \$SLEEP_MIN -gt 0 ]] && has_opt "--sleep-idle-seconds"; then
-    IDLE="--sleep-idle-seconds \$((SLEEP_MIN * 60))"
-  fi
-  if [[ \$CTX -le 8192 ]]; then TB=1024; else TB=2048; fi
-  # The speed-up the setup's test chose (MTP), and the RAM prompt cache, when this llama.cpp build has them
-  SPEC=""; [[ -n "\${SPEC_ARGS:-}" ]] && has_opt "draft-mtp" && SPEC="\$SPEC_ARGS"
-  CRAM=""; [[ "\${CACHE_RAM_MB:-}" =~ ^[0-9]+\$ ]] && has_opt "--cache-ram" && CRAM="--cache-ram \$CACHE_RAM_MB"
-  # Saved chat memory: the hub saves the chat being left and restores the one you go back to
-  SLOTS=""; has_opt "--slot-save-path" && { mkdir -p "$LLM_DIR/slots"; SLOTS="--slot-save-path $LLM_DIR/slots"; }
-  # Two or more graphics cards: LLAMA_GPUS="0" in model.conf keeps Stella on card 0, leaving the others free
-  # for 3D shape jobs and other tools. Empty = llama.cpp spreads her over every card.
-  if [[ -n "\${LLAMA_GPUS:-}" ]]; then export CUDA_VISIBLE_DEVICES="\$LLAMA_GPUS"; else unset CUDA_VISIBLE_DEVICES; fi
-  # nice 2: speech recognition and Stella's voice get the processor first while the model is writing
-  KEY=\$(cat "$KEY_FILE")       # re-read: a move that arrives here brings its own key
-  if [[ ! -s "\$MODEL_FILE" ]]; then
-    echo "!! Stella's model file is missing or empty: \$MODEL_FILE"
-    echo "   Run the setup again (it downloads it), or pick another model from the phone app."
-  fi
-  echo "Loading Stella's model: \${MODEL_LABEL:-\$(basename "\$MODEL_FILE")}, conversation \$((CTX / 1024))K, port $PORT"
-  STARTED=\$(date +%s)
-  nice -n 2 "$LLM_DIR/llama.cpp/build/bin/llama-server" -m "\$MODEL_FILE" -c "\$CTX" \\
-    -t "\$THREADS" -tb $LOGICAL_CPUS \$GPU_ARGS \$FIT \$VIS \$IDLE \$SPEC \$CRAM \$SLOTS -fa on \\
-    --reasoning-budget \$TB --reasoning-budget-message "I have thought enough; time to answer." \\
-    --cache-type-k q8_0 --cache-type-v q8_0 --jinja --api-key "\$KEY" --host 0.0.0.0 --port $PORT &
-  LLAMA_PID=\$!
-  echo \$LLAMA_PID > "$LLM_DIR/llama.pid"
-  wait \$LLAMA_PID
-  CODE=\$?
-  LLAMA_PID=""
-  if [[ -f "$LLM_DIR/.switch-model" ]]; then
-    rm -f "$LLM_DIR/.switch-model"; echo "Switching to \$(sed -n 's/^MODEL_LABEL="\(.*\)"/\1/p' "$LLM_DIR/model.conf")..."
-    sleep 2; continue
-  fi
-  if [[ -f "$LLM_DIR/moved.json" ]]; then run_as_signpost; fi
-  if [[ -f "$LLM_DIR/.pause-model" ]]; then
-    echo "Stella's model is paused while a 3D shape is made..."
-    # never stay paused for more than 40 minutes, even if the hub forgets to say it's done
-    while [[ -f "$LLM_DIR/.pause-model" ]] && [[ -z \$(find "$LLM_DIR/.pause-model" -mmin +40 2>/dev/null) ]]; do sleep 2; done
-    rm -f "$LLM_DIR/.pause-model"; echo "Loading Stella's model again"; continue
-  fi
-  RAN=\$(( \$(date +%s) - STARTED ))
-  [[ \$RAN -ge 120 ]] && FAILS=0
-  FAILS=\$((FAILS + 1))
-  echo
-  echo "!! Stella's model stopped after \${RAN} s: \$(exit_reason \$CODE)."
-  if [[ \$FAILS -lt 3 ]]; then
-    echo "   Starting it again in \${STELLAI_RETRY_DELAY:-5} s (try \$FAILS of 3)..."
-    sleep "\${STELLAI_RETRY_DELAY:-5}"; continue
-  fi
-  echo "!! It stopped 3 times in a row, so StellAI Server is stopping."
-  echo "   The lines llama-server printed above say why. Copy them from the StellAI window (Copy log),"
-  echo "   or open $LLM_DIR/logs/server.log"
-  echo "crashed \$CODE" > "\$LOG_DIR/last-exit"
-  EXIT_CODE=1
-  break
+for script in stellai-firewall.sh start-server-network.sh stellai-tune.sh stellai-doctor.sh stellai-new-key.sh \
+         stellai-restore.sh stellai-engine.sh; do
+  install_companion "linux/$script" "$LLM_DIR/$script"
 done
-exit \$EXIT_CODE
-EOF
-chmod +x "$LLM_DIR/start-server-network.sh"
+as_stella rm -f "$LLM_DIR/stellai-setup.sh" "$LLM_DIR/stellai_panel.py" "$LLM_DIR/panel.json"   # they live in your folder now
+# what the engine was built from, for the StellAI window's engine update
+as_stella "$LLM_DIR/stellai-engine.sh" status >/dev/null 2>&1 || true
 
 # 5c. Test run: the real speed, whether the conversation length fits, and the MTP speed-up only if it helps -----
-cat > "$LLM_DIR/stellai-tune.sh" <<EOF
-#!/usr/bin/env bash
-# Measures Stella's model on this computer and updates model.conf: the longest conversation window that loads
-# (halving down to 8K if needed) and the MTP speed-up, kept only if it's at least 10% faster. Close StellAI Server
-# first (the test needs the graphics cards to itself).
-CONF="$LLM_DIR/model.conf"
-source "\$CONF"
-if pgrep -x llama-server >/dev/null; then echo "StellAI Server is running: close it first (as a service: sudo systemctl stop stellai), then run this again."; exit 1; fi
-[[ -n "\${LLAMA_GPUS:-}" ]] && export CUDA_VISIBLE_DEVICES="\$LLAMA_GPUS"
-ARGS="-fa on --cache-type-k q8_0 --cache-type-v q8_0 --jinja -t $PHYS_CORES -tb $LOGICAL_CPUS \${GPU_ARGS:-}"
-if [[ "\${BACKEND:-cpu}" != cpu ]]; then
-  M=1024; [[ -n "\${MMPROJ_FILE:-}" ]] && M=\$((M + 1000)); [[ "\${WHISPER_GPU:-0}" == 1 ]] && M=\$((M + 700))
-  ARGS="\$ARGS --fit-target \$M"
-fi
-MTP=""
-PYTHONPATH="$LLM_DIR" python3 -c 'import sys, stellai_tune as t
-m = t.read_manifest(sys.argv[1]).get(sys.argv[2], {})
-sys.exit(0 if m.get("mtp") else 1)' "$LLM_DIR/models" "\${MODEL_KEY:-}" && MTP="--mtp"
-echo "Testing \$MODEL_LABEL (this loads the model a few times; big models take a few minutes each)..."
-OUT=\$(python3 "$LLM_DIR/stellai_tune.py" bench --server "$LLM_DIR/llama.cpp/build/bin/llama-server" --model "\$MODEL_FILE" \\
-  --ctx "\${NET_CONTEXT:-16384}" --args "\$ARGS" \$MTP --out "$LLM_DIR/speed-tune.json") || { echo "The test couldn't run."; exit 1; }
-eval "\$OUT"
-if [[ -n "\$TUNED_ERROR" ]]; then echo "The model didn't load: \$TUNED_ERROR"; exit 1; fi
-SPEC=""; [[ "\$TUNED_MTP" == 1 ]] && SPEC="--spec-type draft-mtp --spec-draft-n-max 2"
-sed -i -e "s/^NET_CONTEXT=.*/NET_CONTEXT=\"\$TUNED_CONTEXT\"/" -e "/^SPEC_ARGS=/d" "\$CONF"
-echo "SPEC_ARGS=\"\$SPEC\"" >> "\$CONF"
-PYTHONPATH="$LLM_DIR" python3 -c 'import json, sys, stellai_tune as t
-d = t.read_manifest(sys.argv[1]); e = d.get(sys.argv[2])
-if e:
-    r = json.load(open(sys.argv[3])); e["tuned"] = {"context": r.get("context"), "mtp": r.get("mtp"), "tok_s": r.get("gen_tps")}
-    t.write_manifest(sys.argv[1], d)' "$LLM_DIR/models" "\${MODEL_KEY:-}" "$LLM_DIR/speed-tune.json" 2>/dev/null || true
-echo
-echo "  Writes:        \$TUNED_TPS tokens/s"
-echo "  Reads prompts: \$TUNED_PROMPT_TPS tokens/s"
-echo "  Conversation:  \$((TUNED_CONTEXT / 1024))K tokens"
-if [[ -n "\$MTP" ]]; then
-  if [[ "\$TUNED_MTP" == 1 ]]; then echo "  MTP speed-up:  ON (\$TUNED_MTP_TPS tokens/s with it)"
-  else echo "  MTP speed-up:  off (\${TUNED_MTP_TPS:-0} tokens/s with it: not faster here)"; fi
-fi
-EOF
-chmod +x "$LLM_DIR/stellai-tune.sh"
 if [[ ${ANS[test]:-y} == y ]]; then
   if pgrep -x llama-server >/dev/null; then
     warn "StellAI Server is running, so the test would share the graphics cards. Stop it, then: StellAI window, Speed test"
   else
     say "Test run: measuring Stella's model on this computer"
-    if "$LLM_DIR/stellai-tune.sh" 2>&1 | tee "$LLM_DIR/speed-tune.log"; then
-      ui_msg "Test results" "$(tail -n 6 "$LLM_DIR/speed-tune.log")
+    TUNE_LOG="$TRUST_DIR/speed-tune.log"
+    if as_stella "$LLM_DIR/stellai-tune.sh" 2>&1 | tee "$TUNE_LOG"; then
+      ui_msg "Test results" "$(tail -n 6 "$TUNE_LOG")
 
 Saved in model.conf. Run it again any time: StellAI window, Speed test."
     else
-      warn "The test didn't finish; StellAI uses the planned settings. Try again later: $LLM_DIR/stellai-tune.sh"
+      warn "The test didn't finish; StellAI uses the planned settings. Try again later: StellAI window, Speed test"
     fi
   fi
 fi
 
-# Health check and restore helpers
-HUB_RUN_PY="$LLM_DIR/venv/bin/python"; [[ -x "$HUB_RUN_PY" ]] || HUB_RUN_PY=python3
-cat > "$LLM_DIR/stellai-doctor.sh" <<EOF
-#!/usr/bin/env bash
-# Checks every part of StellAI and says what to do about problems.
-KEY=\$(cat "$KEY_FILE")
-if ! curl -fsS -m 60 -H "Authorization: Bearer \$KEY" "http://127.0.0.1:8092/doctor?format=text"; then
-  echo "StellAI Server isn't running (nothing answers on port 8092)."
-  echo "  -> Open StellAI from the menu and press Start. If it stops again, its Log says why"
-  echo "     (also saved in $LLM_DIR/logs/server.log)."
-fi
-echo
-read -r -p "Press Enter to close. " _
-EOF
-chmod +x "$LLM_DIR/stellai-doctor.sh"
-cat > "$LLM_DIR/stellai-new-key.sh" <<EOF
-#!/usr/bin/env bash
-# Replaces Stella's API key. Every phone, tablet and browser has to be paired again afterwards, so use it when a
-# device is lost or the key may have been seen by someone else. (The StellAI window has a button for it.)
-set -e
-if curl -fsS -m 3 http://127.0.0.1:8092/health >/dev/null 2>&1; then
-  echo "Stop Stella first (StellAI window: Stop), then run this again."; exit 1
-fi
-read -r -p "Replace the API key? Every device must be paired again. [y/N] " ans
-[[ "\${ans,,}" == "y" ]] || { echo "Nothing changed."; exit 0; }
-NEWKEY=\$(head -c 64 /dev/urandom | base64 | tr -dc 'A-Za-z0-9')
-( umask 077; printf '%s' "\${NEWKEY:0:32}" > "$KEY_FILE.new" )
-mv -f "$KEY_FILE.new" "$KEY_FILE"
-chmod 600 "$KEY_FILE"
-echo "Done. Start Stella again: the StellAI window shows the new key and a new QR code."
-echo "On each phone: Settings, then Scan to connect. In a browser: Web chat in the StellAI window."
-EOF
-chmod +x "$LLM_DIR/stellai-new-key.sh"
-cat > "$LLM_DIR/stellai-restore.sh" <<EOF
-#!/usr/bin/env bash
-# Puts a backup back: ./stellai-restore.sh [backup.zip]   (stop Stella first; the StellAI window does both)
-set -e
-ZIP="\${1:-}"
-if [[ -z "\$ZIP" ]]; then
-  echo "Recent backups:"; ls -1t "$LLM_DIR/backups"/stellai-backup-*.zip 2>/dev/null | head -10
-  read -r -p "Backup to restore (Enter = newest): " ZIP
-  ZIP="\${ZIP:-\$(ls -1t "$LLM_DIR/backups"/stellai-backup-*.zip | head -1)}"
-fi
-if curl -fsS -m 3 http://127.0.0.1:8092/health >/dev/null 2>&1; then
-  echo "Stop Stella first (StellAI window: Stop), then run this again."; exit 1
-fi
-"$HUB_RUN_PY" "$LLM_DIR/stellai_hub.py" --restore "\$ZIP" --key-file "$KEY_FILE" --db "$LLM_DIR/chats.db" \\
-  --diagram-dir "$LLM_DIR/diagrams" --image-dir "$LLM_DIR/images" --wakeword-dir "$LLM_DIR/wakewords"
-echo "Done. Start Stella again; your phones re-sync automatically."
-EOF
-chmod +x "$LLM_DIR/stellai-restore.sh"
+# The StellAI window, the setup's own copy and the chat/avatar shortcuts live in YOUR folder ($OWNER_DIR):
+# you run them, so Stella's account must not be able to change them.
+install -m 755 "$(trusted_copy stellai_panel.py)" "$OWNER_DIR/stellai_panel.py"
+SETUP_COPY=$(trusted_copy stellai-setup.sh)
+[[ -n $SETUP_PATH && $SETUP_PATH -ef "$OWNER_DIR/stellai-setup.sh" ]] || install -m 755 "$SETUP_COPY" "$OWNER_DIR/stellai-setup.sh"
+mkdir -p "$HOME/.config/stellai"
+python3 - "$HOME/.config/stellai/panel.json" "$PORT" "$ROLE" "$LLM_DIR" "$ISOLATE" <<'PANELEOF' || warn "Couldn't write panel.json"
+import json, sys
+f, port, role, d, iso = sys.argv[1], int(sys.argv[2]), sys.argv[3], sys.argv[4], sys.argv[5] == "1"
+try:
+    cfg = json.load(open(f))
+except (OSError, ValueError):
+    cfg = {}
+cfg.update(port=port, role=role, dir=d, isolated=iso)
+json.dump(cfg, open(f, "w"), indent=1)
+PANELEOF
 
-
-# Desktop web chat: same chats as the phone, in any browser
-cat > "$LLM_DIR/open-web-chat.sh" <<EOF
+# Desktop web chat and the avatar screen. The browser gets a one-time code, not the API key (so the key never
+# lands in the browser's history); older servers without codes get the key as before.
+cat > "$OWNER_DIR/open-web-chat.sh" <<EOF
 #!/usr/bin/env bash
-# Opens the StellAI desktop chat (start Stella first). The key stays in the link on this PC.
-xdg-open "http://127.0.0.1:8092/#key=\$(cat "$KEY_FILE")"
+# Opens the StellAI desktop chat (start Stella first).
+KEY=\$(cat "$KEY_FILE" 2>/dev/null) || { echo "Can't read Stella's key: log out and back in once (new group)."; exit 1; }
+CODE=\$(curl -fsS -m 5 -X POST -H "Authorization: Bearer \$KEY" http://127.0.0.1:8092/pair/code 2>/dev/null \\
+  | python3 -c 'import json, sys; print(json.load(sys.stdin)["code"])' 2>/dev/null)
+xdg-open "http://127.0.0.1:8092/#\${CODE:+code=\$CODE}\${CODE:-key=\$KEY}"
 EOF
-chmod +x "$LLM_DIR/open-web-chat.sh"
-
-# Avatar screen: Stella full screen with a voice (orb or your 3D character)
-cat > "$LLM_DIR/open-avatar.sh" <<EOF
+cat > "$OWNER_DIR/open-avatar.sh" <<EOF
 #!/usr/bin/env bash
 # Opens Stella's avatar screen full screen (start Stella first). Esc or F11 leaves full screen.
-URL="http://127.0.0.1:8092/avatar#key=\$(cat "$KEY_FILE")"
+KEY=\$(cat "$KEY_FILE" 2>/dev/null) || { echo "Can't read Stella's key: log out and back in once (new group)."; exit 1; }
+CODE=\$(curl -fsS -m 5 -X POST -H "Authorization: Bearer \$KEY" http://127.0.0.1:8092/pair/code 2>/dev/null \\
+  | python3 -c 'import json, sys; print(json.load(sys.stdin)["code"])' 2>/dev/null)
+URL="http://127.0.0.1:8092/avatar#\${CODE:+code=\$CODE}\${CODE:-key=\$KEY}"
 for b in chromium chromium-browser google-chrome google-chrome-stable brave-browser; do
   if command -v "\$b" >/dev/null; then
     exec "\$b" --app="\$URL" --start-fullscreen --autoplay-policy=no-user-gesture-required \\
-      --user-data-dir="$LLM_DIR/avatar-browser" --no-first-run
+      --user-data-dir="$OWNER_DIR/avatar-browser" --no-first-run
   fi
 done
 exec xdg-open "\$URL"   # other browsers: tap the screen once so Stella can talk
 EOF
-chmod +x "$LLM_DIR/open-avatar.sh"
-# The avatar's shared folder ("bin"): drop characters (.vrm) and animations (.vrma/.fbx) here
-mkdir -p "$LLM_DIR/avatar/bin/characters" "$LLM_DIR/avatar/bin/animations"
+chmod +x "$OWNER_DIR/open-web-chat.sh" "$OWNER_DIR/open-avatar.sh"
+as_stella rm -f "$LLM_DIR/open-web-chat.sh" "$LLM_DIR/open-avatar.sh"
+# The avatar's shared folder ("bin"): drop characters (.vrm) and animations (.vrma/.fbx) here. Her group (you) may
+# add files; new files belong to her group, so she can read them.
+as_stella mkdir -p "$LLM_DIR/avatar/bin/characters" "$LLM_DIR/avatar/bin/animations"
+[[ $ISOLATE == 1 ]] && as_stella chmod 2770 "$LLM_DIR/avatar" "$LLM_DIR/avatar/bin" "$LLM_DIR/avatar/bin/characters" \
+  "$LLM_DIR/avatar/bin/animations"
 [[ -e "$HOME/StellAI Avatar Files" ]] || ln -s "$LLM_DIR/avatar/bin" "$HOME/StellAI Avatar Files"
 
-# The StellAI window: start and stop Stella, pair phones, open the chat and avatar, tools, and every log
-install_companion stellai_panel.py "$LLM_DIR/stellai_panel.py"
-python3 - "$LLM_DIR/panel.json" "$PORT" "$ROLE" <<'PANELEOF' || warn "Couldn't write panel.json"
-import json, sys
-f, port, role = sys.argv[1], int(sys.argv[2]), sys.argv[3]
-try:
-    d = json.load(open(f))
-except (OSError, ValueError):
-    d = {}
-d.update(port=port, role=role)
-json.dump(d, open(f, "w"), indent=1)
-PANELEOF
+# The menu entry. With Stella's own account it opens with her group, so it can read her logs and key right away.
+PANEL_EXEC="python3 $OWNER_DIR/stellai_panel.py"
+[[ $ISOLATE == 1 ]] && PANEL_EXEC="sg stellai -c \"python3 $OWNER_DIR/stellai_panel.py\""
 cat > "$HOME/.local/share/applications/stellai.desktop" <<EOF
 [Desktop Entry]
 Name=StellAI
 Comment=Start and stop Stella, pair phones, open the chat and avatar, read the logs
-Exec=python3 "$LLM_DIR/stellai_panel.py"
+Exec=$PANEL_EXEC
 Icon=network-server
 Terminal=false
 Type=Application
@@ -1488,6 +1385,8 @@ StartupWMClass=StellAI
 EOF
 update-desktop-database "$HOME/.local/share/applications" >/dev/null 2>&1 || true
 
+fi   # (not in --extras mode)
+
 # 5c. Optional: Tailscale (use the phone app away from home) ------------------
 echo
 if command -v tailscale >/dev/null; then
@@ -1495,9 +1394,12 @@ if command -v tailscale >/dev/null; then
 else
   if ask_yn tailscale "Install Tailscale so the phone app works away from home?" y; then
     say "Installing Tailscale"
-    curl -fsSL https://tailscale.com/install.sh | sh
-    say "Sign in to Tailscale (a browser link will appear)"
-    sudo tailscale up || warn "Tailscale sign-in didn't finish; run 'sudo tailscale up' later"
+    if curl -fsSL https://tailscale.com/install.sh | sh; then
+      say "Sign in to Tailscale (a browser link will appear)"
+      sudo tailscale up || warn "Tailscale sign-in didn't finish; run 'sudo tailscale up' later"
+    else
+      warn "Couldn't install Tailscale (no connection to tailscale.com?); add it later: Extras in the StellAI window"
+    fi
   fi
 fi
 
@@ -1505,13 +1407,19 @@ fi
 echo
 if [[ -f "$LLM_DIR/searxng/settings.yml" ]]; then
   say "Web search (SearXNG) already set up"
+  # after a move from ~/llm the container still points at the old folder
+  if [[ -n $MOVED_FROM ]] && sudo docker inspect stellai-searxng >/dev/null 2>&1; then
+    sudo docker rm -f stellai-searxng >/dev/null 2>&1 || true
+    sudo docker run -d --name stellai-searxng --restart unless-stopped -p 127.0.0.1:8888:8080 \
+      -v "$LLM_DIR/searxng:/etc/searxng" searxng/searxng:latest >/dev/null || warn "SearXNG didn't restart"
+  fi
 else
   if ask_yn searxng "Install private web search for Stella (SearXNG in Docker, ~300 MB)? Without it she uses DuckDuckGo." y; then
     say "Installing SearXNG"
     if ! command -v docker >/dev/null; then pkg_install docker || warn "Couldn't install Docker"; fi
     sudo systemctl enable --now docker >/dev/null 2>&1 || true
-    mkdir -p "$LLM_DIR/searxng"
-    cat > "$LLM_DIR/searxng/settings.yml" <<EOF
+    as_stella mkdir -p "$LLM_DIR/searxng"
+    stella_write "$LLM_DIR/searxng/settings.yml" <<EOF
 use_default_settings: true
 server:
   secret_key: "$(head -c 32 /dev/urandom | base64 | tr -dc 'A-Za-z0-9')"
@@ -1528,8 +1436,8 @@ EOF
         -v "$LLM_DIR/searxng:/etc/searxng" searxng/searxng:latest; then
       say "SearXNG is running on this PC only (127.0.0.1:8888) and starts with the computer"
     else
-      warn "SearXNG didn't start; Stella will use DuckDuckGo. Retry by re-running this script."
-      rm -f "$LLM_DIR/searxng/settings.yml"
+      warn "SearXNG didn't start; Stella will use DuckDuckGo. Retry: stellai-setup.sh --extras"
+      as_stella rm -f "$LLM_DIR/searxng/settings.yml"
     fi
   fi
 fi
@@ -1553,15 +1461,15 @@ else
         if [[ -n "$file" ]]; then BL_URL="https://download.blender.org/release/Blender$series/$file"; break; fi
       done
     fi
-    if [[ -n "$BL_URL" ]] && curl -fL --retry 3 -o "$LLM_DIR/blender.tar.xz" "$BL_URL"; then
-      rm -rf "$LLM_DIR/blender" && mkdir -p "$LLM_DIR/blender"
-      if tar -xJf "$LLM_DIR/blender.tar.xz" -C "$LLM_DIR/blender" --strip-components=1; then
+    if [[ -n "$BL_URL" ]] && as_stella curl -fL --retry 3 -o "$LLM_DIR/blender.tar.xz" "$BL_URL"; then
+      as_stella rm -rf "$LLM_DIR/blender" && as_stella mkdir -p "$LLM_DIR/blender"
+      if as_stella tar -xJf "$LLM_DIR/blender.tar.xz" -C "$LLM_DIR/blender" --strip-components=1; then
         say "Blender installed in $LLM_DIR/blender"
       else
-        warn "Couldn't unpack Blender; re-run this script to try again"
-        rm -rf "$LLM_DIR/blender"
+        warn "Couldn't unpack Blender; try again: stellai-setup.sh --extras"
+        as_stella rm -rf "$LLM_DIR/blender"
       fi
-      rm -f "$LLM_DIR/blender.tar.xz"
+      as_stella rm -f "$LLM_DIR/blender.tar.xz"
     else
       warn "Couldn't download Blender from blender.org; trying the system package instead"
       pkg_install blender || warn "Blender isn't installed; the 3D Modeler mode will say so until it is"
@@ -1570,8 +1478,8 @@ else
     [[ -x "$BL_EXE" ]] || BL_EXE=$(command -v blender || true)
     if [[ -n "$BL_EXE" ]]; then
       if ask_yn vrm "Also add the VRM add-on (opens and saves VRoid/VRM characters properly)?" y; then
-        "$BL_EXE" -b --online-mode -c extension sync >/dev/null 2>&1 && \
-          "$BL_EXE" -b --online-mode -c extension install --enable vrm >/dev/null 2>&1 && \
+        as_stella "$BL_EXE" -b --online-mode -c extension sync >/dev/null 2>&1 && \
+          as_stella "$BL_EXE" -b --online-mode -c extension install --enable vrm >/dev/null 2>&1 && \
           say "VRM add-on installed" || \
           warn "Couldn't add the VRM add-on automatically. Open $BL_EXE once, then Edit > Preferences > Get Extensions > search 'VRM' > Install. Without it, VRM files come in as plain glTF."
       fi
@@ -1587,27 +1495,28 @@ SG="$LLM_DIR/shapegen"
 if [[ -x "$SG/venv/bin/python" && -f "$SG/ok" ]]; then
   say "Photo-to-3D generator already installed"
 elif [[ $GPU_VENDOR == nvidia && ${VRAM_GB:-0} -ge 8 ]]; then
+  HUB_PY_SETUP="$LLM_DIR/venv/bin/python"; [[ -x $HUB_PY_SETUP ]] || HUB_PY_SETUP=python3
   echo
   if ask_yn shapegen "Install the photo-to-3D generator for the 3D Modeler mode (~11 GB download, NVIDIA 8 GB+)?" n; then
     say "Installing the photo-to-3D generator (this takes a while)"
     pkg_install git python3-venv || true
     # PyTorch's default build needs a driver for CUDA 12; older drivers get the CUDA 11.8 build
     TORCH_INDEX=""; [[ -n "$NV_CUDA" && ${NV_CUDA%%.*} -lt 12 ]] && TORCH_INDEX="--index-url https://download.pytorch.org/whl/cu118"
-    mkdir -p "$SG"
-    if [[ -d "$SG/Hunyuan3D-2/.git" ]]; then git -C "$SG/Hunyuan3D-2" pull --ff-only || true
-    else git clone --depth 1 https://github.com/Tencent-Hunyuan/Hunyuan3D-2 "$SG/Hunyuan3D-2"; fi
-    if [[ -d "$SG/Hunyuan3D-2" ]] && python3 -m venv "$SG/venv" && \
-       "$SG/venv/bin/pip" install --upgrade --quiet pip wheel && \
-       "$SG/venv/bin/pip" install --quiet torch torchvision $TORCH_INDEX && \
-       "$SG/venv/bin/pip" install --quiet -r "$SG/Hunyuan3D-2/requirements.txt" && \
-       "$SG/venv/bin/pip" install --quiet -e "$SG/Hunyuan3D-2"; then
-      mkdir -p "$LLM_DIR/3d"
-      printf '{"python": "%s", "gpu": "auto"}\n' "$SG/venv/bin/python" > "$LLM_DIR/3d/generator.json"
-      "$LLM_DIR/venv/bin/python" "$LLM_DIR/stellai_hub.py" --write-shape-script "$SG/stellai_shape.py" >/dev/null 2>&1 || \
-        python3 "$LLM_DIR/stellai_hub.py" --write-shape-script "$SG/stellai_shape.py" >/dev/null
+    as_stella mkdir -p "$SG"
+    if [[ -d "$SG/Hunyuan3D-2/.git" ]]; then as_stella git -C "$SG/Hunyuan3D-2" pull --ff-only || true
+    else as_stella git clone --depth 1 https://github.com/Tencent-Hunyuan/Hunyuan3D-2 "$SG/Hunyuan3D-2"; fi
+    SGPY="$SG/venv/bin/python"
+    if [[ -d "$SG/Hunyuan3D-2" ]] && as_stella python3 -m venv "$SG/venv" && \
+       as_stella "$SGPY" -m pip install --upgrade --quiet pip wheel && \
+       as_stella "$SGPY" -m pip install --quiet torch torchvision $TORCH_INDEX && \
+       as_stella "$SGPY" -m pip install --quiet -r "$SG/Hunyuan3D-2/requirements.txt" && \
+       as_stella "$SGPY" -m pip install --quiet -e "$SG/Hunyuan3D-2"; then
+      as_stella mkdir -p "$LLM_DIR/3d"
+      printf '{"python": "%s", "gpu": "auto"}\n' "$SGPY" | stella_write "$LLM_DIR/3d/generator.json"
+      as_stella "$HUB_PY_SETUP" "$LLM_DIR/stellai_hub.py" --write-shape-script "$SG/stellai_shape.py" >/dev/null
       say "Testing it (downloads the model the first time; a few minutes)"
-      if (cd "$SG" && "$SG/venv/bin/python" "$SG/stellai_shape.py" --selftest 2>&1 | grep '@@SHAPE@@' | tail -n1 | grep -q '"ok": true'); then
-        touch "$SG/ok"; say "Photo-to-3D generator works"
+      if stella_sh "cd $(printf %q "$SG") && venv/bin/python stellai_shape.py --selftest 2>&1" | grep '@@SHAPE@@' | tail -n1 | grep -q '"ok": true'; then
+        as_stella touch "$SG/ok"; say "Photo-to-3D generator works"
       else
         warn "The photo-to-3D test failed. Run: cd $SG && venv/bin/python stellai_shape.py --selftest   to see why."
       fi
@@ -1647,8 +1556,8 @@ if command -v kicad-cli >/dev/null 2>&1; then
     echo
     if ask_yn circuits "Let Stella design circuits and route boards by herself (SKiDL + Freerouting autorouter, needs Java, ~150 MB)?" y; then
       if [[ ! -x "$LLM_DIR/skidl-venv/bin/python3" ]]; then
-        python3 -m venv "$LLM_DIR/skidl-venv" && "$LLM_DIR/skidl-venv/bin/pip" install -q --upgrade pip >/dev/null 2>&1
-        "$LLM_DIR/skidl-venv/bin/pip" install -q skidl && say "SKiDL installed" || warn "Couldn't install SKiDL (pip install skidl)"
+        as_stella python3 -m venv "$LLM_DIR/skidl-venv" && as_stella "$LLM_DIR/skidl-venv/bin/python3" -m pip install -q --upgrade pip >/dev/null 2>&1
+        as_stella "$LLM_DIR/skidl-venv/bin/python3" -m pip install -q skidl && say "SKiDL installed" || warn "Couldn't install SKiDL (pip install skidl)"
       fi
       if ! command -v java >/dev/null 2>&1; then
         case $PKG in
@@ -1660,10 +1569,10 @@ if command -v kicad-cli >/dev/null 2>&1; then
         command -v java >/dev/null 2>&1 && say "Java installed" || warn "Couldn't install Java 21; the autorouter needs it"
       fi
       if ! ls "$LLM_DIR"/freerouting/freerouting*.jar >/dev/null 2>&1; then
-        mkdir -p "$LLM_DIR/freerouting"
+        as_stella mkdir -p "$LLM_DIR/freerouting"
         FR_URL=$(curl -fsSL https://api.github.com/repos/freerouting/freerouting/releases/latest 2>/dev/null \
           | grep -o '"browser_download_url": *"[^"]*\.jar"' | grep -v -i 'source' | head -n1 | sed 's/.*"\(http[^"]*\)"/\1/')
-        if [[ -n "$FR_URL" ]] && curl -fsSL -o "$LLM_DIR/freerouting/$(basename "$FR_URL")" "$FR_URL"; then
+        if [[ -n "$FR_URL" ]] && as_stella curl -fsSL -o "$LLM_DIR/freerouting/$(basename "$FR_URL")" "$FR_URL"; then
           say "Freerouting installed ($(basename "$FR_URL"))"
         else
           warn "Couldn't download Freerouting; put freerouting-X.jar from github.com/freerouting/freerouting/releases in $LLM_DIR/freerouting/"
@@ -1688,16 +1597,128 @@ if [[ "${ans,,}" == "y" ]]; then
   else
     warn "Install throttled's build dependencies for $DISTRO as listed in its README first"
   fi
-  if [[ ! -d "$LLM_DIR/throttled" ]]; then
-    git clone https://github.com/erpalma/throttled "$LLM_DIR/throttled"
+  # root runs its installer, so it lives in root's own folder (never in Stella's)
+  if [[ ! -d /usr/local/src/throttled ]]; then
+    sudo git clone https://github.com/erpalma/throttled /usr/local/src/throttled
   fi
-  sudo "$LLM_DIR/throttled/install.sh" || warn "throttled install failed (see its GitHub README; Secure Boot can block it)"
+  sudo /usr/local/src/throttled/install.sh || warn "throttled install failed (see its GitHub README; Secure Boot can block it)"
 fi
 
-# 7. Optional: start StellAI Server at boot (servers, containers, no desktop) ------------------------------
-if [[ ${ANS[service]:-n} == y ]]; then
+# 7. Services: StellAI Server and its tools as systemd services -----------------------------------------------
+UNITS=/etc/systemd/system
+HUB_RUN_PY="$LLM_DIR/venv/bin/python"; [[ -x "$HUB_RUN_PY" ]] || HUB_RUN_PY=python3
+if [[ $ISOLATE == 1 ]]; then
+  say "Setting up StellAI's services (Stella's own account, start/stop from the StellAI window)"
+  # Root's helper: its own copy, owned by root (it never reads or runs Stella's files)
+  sudo install -d -o root -g root -m 755 /usr/local/lib/stellai
+  sudo install -o root -g root -m 755 "$(trusted_copy linux/stellai-root.sh)" /usr/local/lib/stellai/stellai-root.sh
+  HW_GROUPS=""; for g in video render; do getent group "$g" >/dev/null && HW_GROUPS+="$g "; done
+  # Stella's server. ProtectHome hides every home folder from her; she can't use sudo (NoNewPrivileges).
+  sudo tee "$UNITS/stellai.service" >/dev/null <<EOF
+[Unit]
+Description=StellAI Server (Stella's model, chat sync, voice and tools)
+After=network-online.target
+Wants=network-online.target stellai-awake.service
+StartLimitIntervalSec=900
+StartLimitBurst=3
+
+[Service]
+User=stellai
+Group=stellai
+SupplementaryGroups=$HW_GROUPS
+UMask=0027
+WorkingDirectory=$LLM_DIR
+Environment=HOME=$LLM_DIR STELLAI_SERVICE=1
+ExecStartPre=+/usr/local/lib/stellai/stellai-root.sh start
+ExecStart=$LLM_DIR/start-server-network.sh
+ExecStopPost=+/usr/local/lib/stellai/stellai-root.sh stop
+Restart=on-failure
+RestartSec=20
+# (Stop ends the launcher with 143: that's a normal stop, not a failure)
+SuccessExitStatus=143 130
+KillMode=control-group
+TimeoutStopSec=60
+NoNewPrivileges=yes
+ProtectHome=yes
+ProtectSystem=full
+PrivateTmp=yes
+
+[Install]
+WantedBy=multi-user.target
+EOF
+  # The computer doesn't go to sleep while Stella runs (your phone would lose her)
+  sudo tee "$UNITS/stellai-awake.service" >/dev/null <<'EOF'
+[Unit]
+Description=Keep the computer awake while StellAI Server runs
+BindsTo=stellai.service
+After=stellai.service
+
+[Service]
+ExecStart=/usr/bin/systemd-inhibit --what=sleep:idle --who=StellAI --why="Stella is serving your phones and computers" --mode=block sleep infinity
+EOF
+  # Tools the StellAI window starts: they run as Stella, and write to her tools log
+  tool_unit() {   # tool_unit NAME DESCRIPTION EXEC [conflicts-with-server]
+    sudo tee "$UNITS/$1.service" >/dev/null <<EOF
+[Unit]
+Description=$2
+$([[ ${4:-} == stop ]] && echo "Conflicts=stellai.service")
+
+[Service]
+Type=oneshot
+User=stellai
+Group=stellai
+SupplementaryGroups=$HW_GROUPS
+UMask=0027
+WorkingDirectory=$LLM_DIR
+Environment=HOME=$LLM_DIR STELLAI_SERVICE=1
+ExecStart=$3
+StandardOutput=append:$LLM_DIR/logs/tools.log
+StandardError=append:$LLM_DIR/logs/tools.log
+NoNewPrivileges=yes
+ProtectHome=yes
+PrivateTmp=yes
+EOF
+  }
+  TOKEN_ARG=""; [[ -f "$LLM_DIR/github-token.txt" ]] && TOKEN_ARG="--update-token-file $LLM_DIR/github-token.txt"
+  tool_unit stellai-tune "StellAI speed test" "$LLM_DIR/stellai-tune.sh" stop
+  tool_unit stellai-newkey "StellAI: new API key" "$LLM_DIR/stellai-new-key.sh --yes" stop
+  tool_unit "stellai-restore@" "StellAI: restore backup %I" "$LLM_DIR/stellai-restore.sh $LLM_DIR/backups/%I" stop
+  tool_unit stellai-update "StellAI: update from the newest release" \
+    "$HUB_RUN_PY $LLM_DIR/stellai_hub.py --update-once --update-repo $STELLAI_REPO $TOKEN_ARG"
+  tool_unit stellai-engine "StellAI: update the engine (llama.cpp, whisper.cpp)" "$LLM_DIR/stellai-engine.sh update"
+  sudo sed -i 's/^ExecStart=\(.*stellai-engine.sh.*\)$/ExecStart=\1\nNice=15\nIOSchedulingClass=idle/' "$UNITS/stellai-engine.service"
+  # You may start and stop these without a password (and nobody else may)
+  sudo tee /etc/polkit-1/rules.d/50-stellai.rules >/dev/null <<EOF
+// StellAI: $USER may start, stop and restart StellAI's own services (from the StellAI window) without a password.
+polkit.addRule(function(action, subject) {
+  if (action.id == "org.freedesktop.systemd1.manage-units" && subject.user == "$USER") {
+    var unit = action.lookup("unit");
+    var verb = action.lookup("verb");
+    if (unit && /^stellai(-[a-z]+)?(@[A-Za-z0-9._\\\\-]+)?\.service\$/.test(unit) &&
+        (verb == "start" || verb == "stop" || verb == "restart")) {
+      return polkit.Result.YES;
+    }
+  }
+});
+EOF
+  sudo systemctl daemon-reload
+  if [[ ${ANS[service]:-n} == y ]]; then
+    sudo systemctl enable stellai.service >/dev/null 2>&1 && say "StellAI Server starts by itself when the computer starts"
+  else
+    sudo systemctl disable stellai.service >/dev/null 2>&1 || true
+  fi
+  # Everything in her folder: hers, readable by her group (you), nobody else
+  sudo find "$LLM_DIR" \( ! -perm -g+r -o -perm /o+rwx \) -exec chmod g+rX,o-rwx {} + 2>/dev/null || true
+  if sudo systemctl start stellai.service; then
+    say "StellAI Server is running (as Stella's own account)"
+  else
+    warn "StellAI Server didn't start; the StellAI window's Log says why"
+  fi
+  SVC_NOTE="  Stella's account: the server runs as the user 'stellai' in $LLM_DIR (your ~/llm points there).
+                   Log out and back in once so your file manager can open her folders too."
+elif [[ ${ANS[service]:-n} == y ]]; then
   say "Setting up the StellAI service (starts by itself at boot)"
-  sudo tee /etc/systemd/system/stellai.service >/dev/null <<EOF
+  sudo tee "$UNITS/stellai.service" >/dev/null <<EOF
 [Unit]
 Description=StellAI Server (Stella's model, chat sync, voice and tools)
 After=network-online.target
@@ -1718,27 +1739,48 @@ EOF
   sudo systemctl daemon-reload
   sudo systemctl enable --now stellai.service && say "StellAI Server is running as a service" \
     || warn "The service didn't start; see: journalctl -u stellai -e"
-  SVC_NOTE="  Service:         StellAI Server starts at boot. Status: systemctl status stellai
-                   Pairing QR code / API key: journalctl -u stellai -e   (or cat $LLM_DIR/api-key.txt)
-                   The StellAI window controls the service too (Start/Stop ask for your password)"
+  SVC_NOTE="  Service:         StellAI Server starts at boot. Status: systemctl status stellai"
 fi
+
+# 8. Firewall: only your home network and your Tailscale devices can reach this computer ----------------------
+if [[ -z $IN_CT && ${ANS[firewall]:-n} == y ]]; then
+  say "Turning on the firewall (your Tailscale devices, and Stella's ports and SSH from your home network)"
+  pkg_install ufw >/dev/null 2>&1 || true
+  if [[ $ISOLATE == 1 ]]; then
+    sudo /usr/local/lib/stellai/stellai-root.sh enable-firewall || warn "The firewall didn't turn on; try again: stellai-setup.sh --extras"
+  else
+    sudo bash "$(trusted_copy linux/stellai-root.sh)" enable-firewall || warn "The firewall didn't turn on"
+  fi
+fi
+
+# Your choices, offered again next time (plain values; nothing in this file is run)
+if [[ $MODE != extras ]]; then
+  LAST[HW]=$HW_PRINT
+  LAST[LLAMA_GPUS_SEL]=$LLAMA_GPUS_SEL
+  LAST[RAM_BUDGET_GB]=$RAM_BUDGET_GB
+  if [[ -n $CUSTOM_URL ]]; then LAST[CUSTOM_URL]=$CUSTOM_URL; LAST[MODEL_CHOICE]=""
+  else LAST[MODEL_CHOICE]="$MODEL_KEY|$MODEL_QUANT"; LAST[CUSTOM_URL]=""; fi
+  LAST[MODEL_LABEL]=$MODEL_LABEL
+  LAST[NET_CONTEXT]=$NET_CONTEXT
+  LAST[HELPER_SEL]=$HELPER_SEL
+  LAST[WHISPER_NAME]=$WHISPER_NAME
+  LAST[TRY_MTP]=$TRY_MTP
+fi
+LAST[X_SEL]=$X_SEL
+for k in "${!LAST[@]}"; do printf '%s="%s"\n' "$k" "${LAST[$k]//\"/}"; done | sort | stella_write "$LLM_DIR/setup-answers.conf"
 
 say "Done!"
 [[ -n ${SVC_NOTE:-} ]] && echo "$SVC_NOTE"
 cat <<EOF
 
-  Start Stella:    open "StellAI" from your menu and press Start
-                   (it shows the phone pairing code, opens the chat and avatar, and has every log).
-                   Without a desktop: $LLM_DIR/start-server-network.sh
-                   or: python3 $LLM_DIR/stellai_panel.py --start | --stop | --status
+  StellAI:         open "StellAI" from your menu: start and stop Stella, the phone pairing code, web chat,
+                   avatar, health check, speed test, updates (also the engine), extras and every log.
+  Without a desktop: python3 $OWNER_DIR/stellai_panel.py --start | --stop | --status | --update
   Logs:            $LLM_DIR/logs (server.log is the newest run; the last 10 runs are kept)
   Desktop chat:    Web chat in the StellAI window, or http://THIS-PC:8092 from any computer
-  Health check:    StellAI window, Health check (or $LLM_DIR/stellai-doctor.sh)
-  Speed test:      StellAI window, Speed test (or $LLM_DIR/stellai-tune.sh with Stella stopped)
+  Extras later:    Extras in the StellAI window, or: bash $OWNER_DIR/stellai-setup.sh --extras
   Backups:         nightly into $LLM_DIR/backups (14 kept); restore in the StellAI window
 
   Custom wake words: put trained .onnx files (e.g. hey_stella.onnx) in
                    $LLM_DIR/wakewords - they appear in the app's wake word list.
-
-  Tip: close your browser tabs/other apps before chatting to free RAM.
 EOF

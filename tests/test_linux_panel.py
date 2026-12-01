@@ -4,6 +4,7 @@ background, sees it running, follows its log, notices a crash and why, stops it 
 import os
 import shutil
 import subprocess
+import tempfile
 import sys
 import time
 
@@ -13,6 +14,9 @@ if not shutil.which("bash"):
     print("no bash: skipped")
     done()
     sys.exit(0)
+
+
+os.environ["HOME"] = tempfile.mkdtemp(prefix="stellai-home-")      # the window's own settings and log go here
 
 
 def load_panel(llm_dir):
@@ -70,6 +74,12 @@ check(r[1].startswith("line ") and r[1].endswith("line 199999\n") and len(r[1]) 
 # settings
 sp.save_settings(start_on_open=False)
 check(sp.settings()["start_on_open"] is False and sp.settings()["port"] == 8080, "window options are saved")
+check(os.path.exists(os.path.join(os.environ["HOME"], ".config", "stellai", "panel.json")),
+      "in your own settings folder (not Stella's)")
+check(not sp.isolated() and sp.llama_port() == 8080, "without launcher.conf's ISOLATED, the window runs the launcher itself")
+open(sp.path("llama-port"), "w").write("8083\n")
+check(sp.llama_port() == 8083, "the model's port comes from llama-port when it moved")
+os.remove(sp.path("llama-port"))
 
 # ---- a model that keeps crashing: the window's start, then the crash and its reason
 os.environ["STELLAI_RETRY_DELAY"] = "0"

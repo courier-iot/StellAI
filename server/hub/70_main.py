@@ -51,6 +51,7 @@ def start(cfg):
         cfg.key = f.read().strip()
     if not cfg.key:
         raise SystemExit("API key file is empty")
+    KEY_FILE_PATH["path"] = os.path.abspath(cfg.key_file)
 
     chats = ChatDB(cfg.db)
     global DIAGRAM_DIR, PY_FOR_DIAGRAMS, MMDC, CHATS, LLAMA_URL, API_KEY, IMAGE_DIR, WAKEWORD_DIR, PROJECT_DIR
@@ -144,6 +145,13 @@ def main():
             f.write(SHAPE_PY)
         print(out)
         return
+    if "--update-once" in sys.argv:   # the stellai-update service (the StellAI window's Update now), then exit
+        p = argparse.ArgumentParser()
+        p.add_argument("--update-once", action="store_true")
+        p.add_argument("--update-repo", required=True)
+        p.add_argument("--update-token-file", default="")
+        a, _ = p.parse_known_args()
+        sys.exit(update_once(a.update_repo, a.update_token_file))
     cfg = parse_args()
     if cfg.restore:
         with open(cfg.key_file) as f:

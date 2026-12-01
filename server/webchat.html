@@ -303,8 +303,21 @@ const nextTs = () => { const n = Date.now(); lastTs = n > lastTs ? n : lastTs + 
 const store = { get(k, d) { try { const v = localStorage.getItem("stellai." + k); return v === null ? d : JSON.parse(v); } catch { return d; } },
                 set(k, v) { try { localStorage.setItem("stellai." + k, JSON.stringify(v)); } catch {} } };
 
-// Key from the link the server app opens (#key=...), or saved earlier
+// Key from the link the server app opens: a one-time code (#code=..., swapped for the key here, so the key never
+// lands in the browser's history), or the key itself (#key=..., older servers and Stella moving), or saved earlier
 (function () {
+  const c = location.hash.match(/code=([A-Za-z0-9]+)/);
+  if (c) {
+    try {   // synchronous on purpose: everything below needs the key
+      const x = new XMLHttpRequest();
+      x.open("POST", "/pair/redeem", false);
+      x.setRequestHeader("Content-Type", "application/json");
+      x.send(JSON.stringify({ code: c[1] }));
+      if (x.status === 200) { const k = JSON.parse(x.responseText).key; if (k) store.set("key", k); }
+    } catch {}
+    history.replaceState(null, "", location.pathname + location.search);
+    return;
+  }
   const m = location.hash.match(/key=([^&]+)/);
   if (m) { store.set("key", decodeURIComponent(m[1])); history.replaceState(null, "", location.pathname + location.search); }
 })();

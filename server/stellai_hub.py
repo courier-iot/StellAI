@@ -23,6 +23,7 @@ import argparse
 import hmac
 import io
 import json
+import os
 import re
 import socket
 import base64
@@ -1021,20 +1022,77 @@ def clean_transcript(text: str) -> str:
 
 
 _WRONG_KEYS = {}   # address -> [count since last log line, time of last log line]
+_WRONG_TIMES = {}  # address -> times of recent wrong keys (for blocking)
+_BLOCKED = {}      # address -> blocked until (time)
+WRONG_LIMIT = int(os.environ.get("STELLAI_WRONG_LIMIT", "20"))   # wrong keys in WRONG_WINDOW seconds ...
+WRONG_WINDOW = 600
+BLOCK_FOR = int(os.environ.get("STELLAI_BLOCK_FOR", "900"))     # ... block that address for this long
+WRONG_SEEN = {}    # address -> [total wrong keys, last time] (for the health check)
 
 
 def note_wrong_key(addr):
     """Someone used a wrong API key: say so in the activity log (at most once a minute per address), so a
-    stranger knocking, or a phone still holding an old key, doesn't go unnoticed."""
+    stranger knocking, or a phone still holding an old key, doesn't go unnoticed. After WRONG_LIMIT wrong keys in
+    10 minutes the address is blocked for 15 minutes (this computer itself never is)."""
     now = time.time()
     entry = _WRONG_KEYS.setdefault(addr, [0, 0.0])
     entry[0] += 1
+    seen = WRONG_SEEN.setdefault(addr, [0, 0.0])
+    seen[0] += 1
+    seen[1] = now
     if now - entry[1] >= 60:
         log(f"wrong API key from {addr}" + (f" ({entry[0]} tries)" if entry[0] > 1 else "")
             + ": if that's one of your devices, pair it again (Settings → Scan to connect)")
         entry[0], entry[1] = 0, now
+    times = [t for t in _WRONG_TIMES.get(addr, []) if now - t < WRONG_WINDOW] + [now]
+    _WRONG_TIMES[addr] = times
+    if len(times) >= WRONG_LIMIT and not is_local_address(addr) and not is_blocked(addr):
+        _BLOCKED[addr] = now + BLOCK_FOR
+        log(f"blocked {addr} for {BLOCK_FOR // 60} minutes after {len(times)} wrong API keys")
     if len(_WRONG_KEYS) > 500:
         _WRONG_KEYS.clear()
+        _WRONG_TIMES.clear()
+    if len(WRONG_SEEN) > 200:
+        for a in sorted(WRONG_SEEN, key=lambda a: WRONG_SEEN[a][1])[:100]:
+            WRONG_SEEN.pop(a, None)
+
+
+def is_local_address(addr):
+    return addr in ("127.0.0.1", "::1", "localhost") or str(addr).startswith("127.")
+
+
+def is_blocked(addr):
+    until = _BLOCKED.get(addr)
+    if until and until > time.time():
+        return True
+    _BLOCKED.pop(addr, None)
+    return False
+
+
+def blocked_addresses():
+    return {a: int(u - time.time()) for a, u in list(_BLOCKED.items()) if u > time.time()}
+
+
+# One-time pairing codes: the StellAI window and the desktop shortcuts open the web chat with a code instead of
+# the API key, so the key never lands in the browser's history. A code works once, for two minutes.
+_PAIR_CODES = {}   # code -> expires
+PAIR_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
+
+
+def new_pair_code():
+    import secrets
+    now = time.time()
+    for c, exp in list(_PAIR_CODES.items()):
+        if exp < now:
+            _PAIR_CODES.pop(c, None)
+    code = "".join(secrets.choice(PAIR_ALPHABET) for _ in range(12))
+    _PAIR_CODES[code] = now + 120
+    return code
+
+
+def redeem_pair_code(code):
+    exp = _PAIR_CODES.pop(str(code or "").upper(), None)
+    return bool(exp and exp > time.time())
 
 
 def key_ok(given: str, expected: str) -> bool:
@@ -4816,10 +4874,104 @@ def run_doctor():
             add("Avatar voice", "ok", st + "…")
         else:
             add("Avatar voice", "ok", "not set up yet: downloads (~90 MB) the first time you open the avatar screen")
+    if os.name != "nt":
+        security_checks(add)
     if DOCTOR["update"]:
         add("Updates", "ok", DOCTOR["update"])
     worst = "fail" if any(c["state"] == "fail" for c in checks) else "warn" if any(c["state"] == "warn" for c in checks) else "ok"
     return {"state": worst, "checks": checks, "time": int(time.time() * 1000)}
+
+
+KEY_FILE_PATH = {"path": ""}    # set in start()
+
+
+def _listening_ports():
+    """TCP ports something listens on for other computers (not only this one), from /proc/net."""
+    ports = set()
+    for name, any_addrs in (("/proc/net/tcp", ("00000000",)), ("/proc/net/tcp6", ("00000000000000000000000000000000",))):
+        try:
+            with open(name) as f:
+                next(f)
+                for line in f:
+                    parts = line.split()
+                    local, state = parts[1], parts[3]
+                    addr, port = local.split(":")
+                    if state == "0A" and addr in any_addrs:
+                        ports.add(int(port, 16))
+        except (OSError, StopIteration, IndexError, ValueError):
+            pass
+    return sorted(ports)
+
+
+def _ssh_passwords_allowed():
+    """True/False when an SSH server is installed (whether it accepts passwords), None when there's none."""
+    import glob
+    files = sorted(glob.glob("/etc/ssh/sshd_config.d/*.conf")) + ["/etc/ssh/sshd_config"]
+    if not os.path.exists("/etc/ssh/sshd_config"):
+        return None
+    for fn in files:            # sshd uses the first value it reads (the .d files come first)
+        try:
+            with open(fn) as f:
+                for line in f:
+                    p = line.split()
+                    if len(p) >= 2 and p[0].lower() == "passwordauthentication":
+                        return p[1].lower() != "no"
+        except OSError:
+            continue
+    return True                 # the default
+
+
+def security_checks(add):
+    """Linux: who Stella runs as, the firewall, what listens on the network, the key file, SSH, wrong keys."""
+    import pwd
+    try:
+        me = pwd.getpwuid(os.getuid())
+    except KeyError:
+        me = None
+    in_ct = any(os.path.exists(p) for p in ("/run/.containerenv", "/.dockerenv", "/run/systemd/container"))
+    if me and me.pw_name == "stellai":
+        add("Stella's account", "ok", "runs as her own account (stellai): she can't open your files or use sudo")
+    elif me:
+        add("Stella's account", "warn", f"runs as {me.pw_name}: code she runs could reach that account's files",
+            "Run the setup again: it moves her to her own account (stellai).")
+    try:
+        ufw = open("/etc/ufw/ufw.conf").read()
+        on = re.search(r"^ENABLED=yes", ufw, re.M) is not None
+        add("Firewall", "ok" if on else "warn", "on (ufw)" if on else "off: every network this computer joins can "
+            "reach Stella's ports (the API key still protects her)",
+            "" if on else "StellAI window: Firewall, or the setup's Extras.")
+    except OSError:
+        if not in_ct:
+            add("Firewall", "warn", "no ufw firewall found", "Install ufw, then: StellAI window, Firewall.")
+    ports = _listening_ports()
+    known = {22, 8092} | set(range(8080, 8100))
+    extra = [p for p in ports if p not in known]
+    add("Open to the network", "ok" if not extra else "warn",
+        "ports " + (", ".join(map(str, ports)) or "none") + (f" (not StellAI's: {', '.join(map(str, extra))})" if extra else ""),
+        "" if not extra else "Other programs listen on those ports; with the firewall on, only your home network and "
+                             "Tailscale devices reach them.")
+    kf = KEY_FILE_PATH["path"]
+    if kf:
+        try:
+            mode = os.stat(kf).st_mode & 0o777
+            add("API key file", "ok" if not mode & 0o007 else "fail", f"permissions {mode:o}" +
+                ("" if not mode & 0o007 else ": readable by every account on this computer"),
+                "" if not mode & 0o007 else f"chmod o-rwx {kf}")
+        except OSError:
+            pass
+    ssh = _ssh_passwords_allowed()
+    if ssh is not None:
+        add("SSH", "warn" if ssh else "ok", "accepts passwords" if ssh else "keys only",
+            "Use SSH keys and set PasswordAuthentication no in /etc/ssh/sshd_config (Tailscale SSH also works)." if ssh else "")
+    blocked = blocked_addresses()
+    day = time.time() - 86400
+    recent = {a: n for a, (n, t) in WRONG_SEEN.items() if t >= day}
+    if blocked or recent:
+        add("Wrong API keys", "warn", "; ".join(f"{a}: {n}" for a, n in sorted(recent.items(), key=lambda x: -x[1])[:5]) +
+            (f"; blocked now: {', '.join(blocked)}" if blocked else ""),
+            "A device you know? Pair it again (Settings → Scan to connect). If not, it was refused.")
+    else:
+        add("Wrong API keys", "ok", "none in the last 24 hours")
 
 
 def doctor_text(report):
@@ -9339,10 +9491,10 @@ def wait_until_idle(max_wait=6 * 3600, quiet=120):
 
 
 def _fetch(url, token="", timeout=60):
-    headers = {"User-Agent": "StellAI-updater"}
-    if token:
-        headers["Authorization"] = f"Bearer {token}"
-    with urllib.request.urlopen(urllib.request.Request(url, headers=headers), timeout=timeout) as r:
+    req = urllib.request.Request(url, headers={"User-Agent": "StellAI-updater"})
+    if token:      # not passed on to the download servers GitHub redirects to
+        req.add_unredirected_header("Authorization", f"Bearer {token}")
+    with urllib.request.urlopen(req, timeout=timeout) as r:
         return r.read()
 
 
@@ -9417,15 +9569,49 @@ def self_test():
 
 
 RAW_BASE = os.environ.get("STELLAI_UPDATE_BASE", "https://raw.githubusercontent.com")
+API_BASE = os.environ.get("STELLAI_UPDATE_API", "https://api.github.com")
+MANIFEST_NAME = "stellai-server-files.sha256"
 
 
-def check_for_update(repo, token="", path="server/stellai_hub.py"):
-    """Downloads the hub from GitHub; if it differs from this file and passes its self-test, installs it.
+# Updates come only from finished releases (GitHub builds one after a successful upload to main), never from the
+# newest upload, so a server can't pick up half an upload. Each release carries stellai-server-files.sha256 (made
+# by build.yml); every file is checked against it before it's used.
+def latest_release(repo, token=""):
+    """(tag, {path: sha256}) of the newest release. Raises when it has no file list (releases before 0.39.0)."""
+    info = json.loads(_fetch(f"{API_BASE}/repos/{repo}/releases/latest", token))
+    tag = info["tag_name"]
+    url = next((a.get("browser_download_url") for a in info.get("assets") or [] if a.get("name") == MANIFEST_NAME), "")
+    if not url:
+        raise RuntimeError(f"release {tag} has no {MANIFEST_NAME} (made before 0.39.0); waiting for a newer release")
+    sums = {}
+    for line in _fetch(url, token).decode("utf-8", "replace").splitlines():
+        parts = line.split()
+        if len(parts) == 2 and re.fullmatch(r"[0-9a-f]{64}", parts[0]):
+            sums[parts[1].lstrip("*")] = parts[0]
+    return tag, sums
+
+
+def fetch_verified(repo, tag, sums, path, token=""):
+    """A file of that release, checked against its checksum."""
+    import hashlib
+    want = sums.get(path)
+    if not want:
+        raise RuntimeError(f"{path} isn't in release {tag}'s file list")
+    data = _fetch(f"{RAW_BASE}/{repo}/{tag}/{path}", token)
+    if hashlib.sha256(data).hexdigest() != want:
+        raise RuntimeError(f"{path} doesn't match release {tag}'s checksum; not using it")
+    return data
+
+
+def check_for_update(repo, token="", path="server/stellai_hub.py", tag=None, sums=None):
+    """Downloads the hub of the newest release; if it differs from this file and passes its self-test, installs it.
 
     Returns True when a new version was installed (the caller restarts)."""
     import hashlib
     me = os.path.abspath(sys.argv[0] if sys.argv[0].endswith(".py") else __file__)
-    new = _fetch(f"{RAW_BASE}/{repo}/HEAD/{path}", token)
+    if tag is None:
+        tag, sums = latest_release(repo, token)
+    new = fetch_verified(repo, tag, sums, path, token)
     with open(me, "rb") as f:
         cur = f.read()
     digest = hashlib.sha256(new).hexdigest()
@@ -9446,7 +9632,7 @@ def check_for_update(repo, token="", path="server/stellai_hub.py"):
         os.remove(staged)
         detail = (p.stderr or p.stdout).strip().splitlines()[-1:] or ["no output"]
         raise RuntimeError(f"the new version failed its self-test ({detail[0][:200]}); keeping this one")
-    log("update downloaded and checked; installing when Stella is idle")
+    log(f"update to {tag} downloaded and checked; installing when Stella is idle")
     if not wait_until_idle(quiet=IDLE_QUIET):
         os.remove(staged)
         return False
@@ -9456,28 +9642,97 @@ def check_for_update(repo, token="", path="server/stellai_hub.py"):
     return True
 
 
-def update_companions(repo, token=""):
-    """Files that live next to the hub and update with it: the model catalog (stellai_tune.py). Best effort."""
-    if getattr(sys, "frozen", False):
+# Linux installs from 0.39.0 on (they have launcher.conf): the scripts in server/linux update together with the
+# hub; running scripts keep their old copy until they're started again. The StellAI window and the setup's copy live
+# in the owner's own folder and update themselves there (the hub mustn't change what the owner runs); root's helper
+# only changes with the setup.
+LINUX_COMPANIONS = ("linux/start-server-network.sh", "linux/stellai-firewall.sh", "linux/stellai-tune.sh",
+                    "linux/stellai-doctor.sh", "linux/stellai-new-key.sh", "linux/stellai-restore.sh",
+                    "linux/stellai-engine.sh")
+
+
+def companion_ok(name, data):
+    """A downloaded companion must at least parse: Python compiles, shell scripts pass bash -n."""
+    if name.endswith(".py"):
+        compile(data, name, "exec")
         return
+    import shutil
+    import tempfile
+    bash = shutil.which("bash")
+    if not bash:
+        raise RuntimeError("no bash to check it with")
+    with tempfile.NamedTemporaryFile(suffix=".sh", delete=False) as t:
+        t.write(data)
+    try:
+        p = subprocess.run([bash, "-n", t.name], capture_output=True, text=True, timeout=30)
+    finally:
+        os.remove(t.name)
+    if p.returncode != 0:
+        raise RuntimeError(f"it doesn't parse: {p.stderr.strip()[:200]}")
+
+
+def update_companions(repo, token="", tag=None, sums=None):
+    """Files that live next to the hub and update with it: the model catalog (stellai_tune.py), and on Linux
+    installs the StellAI window, the setup and the launcher scripts. Best effort; returns the names updated."""
+    if getattr(sys, "frozen", False):
+        return []
+    if tag is None:
+        tag, sums = latest_release(repo, token)
     here = os.path.dirname(os.path.abspath(sys.argv[0] if sys.argv[0].endswith(".py") else __file__))
-    for name in ("stellai_tune.py",):
+    names = ["stellai_tune.py"]
+    if os.path.exists(os.path.join(here, "launcher.conf")):
+        names += LINUX_COMPANIONS
+    updated = []
+    for name in names:
         try:
-            new = _fetch(f"{RAW_BASE}/{repo}/HEAD/server/{name}", token)
-            compile(new, name, "exec")
-            dest = os.path.join(here, name)
+            new = fetch_verified(repo, tag, sums, f"server/{name}", token)
+            dest = os.path.join(here, os.path.basename(name))
             try:
                 with open(dest, "rb") as f:
                     if f.read() == new:
                         continue
             except OSError:
                 pass
+            companion_ok(name, new)
             with open(dest + ".tmp", "wb") as f:
                 f.write(new)
+            if name.endswith(".sh") or name == "stellai_panel.py":
+                os.chmod(dest + ".tmp", 0o755)
             os.replace(dest + ".tmp", dest)
-            log(f"updated {name}")
+            updated.append(os.path.basename(name))
+            log(f"updated {os.path.basename(name)}")
         except Exception as e:
             log(f"couldn't update {name}: {e}")
+    return updated
+
+
+def update_once(repo, token_file=""):
+    """One check and install, for the stellai-update service; the running hub (if any) uses it after a restart."""
+    token = ""
+    if token_file:
+        try:
+            with open(token_file) as f:
+                token = f.read().strip()
+        except OSError:
+            pass
+    print(f"=== Update  {time.strftime('%Y-%m-%d %H:%M:%S')} ===", flush=True)
+    try:
+        tag, sums = latest_release(repo, token)
+    except Exception as e:
+        print(f"Couldn't check github.com/{repo}: {e}")
+        return 1
+    print(f"Newest release: {tag}")
+    ACTIVITY["last"] = 0          # nothing else runs in this process: no waiting for a quiet moment
+    names = update_companions(repo, token, tag, sums)
+    try:
+        hub = check_for_update(repo, token, tag=tag, sums=sums)
+    except Exception as e:
+        print(f"The hub wasn't updated: {e}")
+        hub = False
+    if hub:
+        names.append("stellai_hub.py")
+    print(("Updated: " + ", ".join(names) + ". Restart Stella to use them.") if names else "Everything is up to date.")
+    return 0
 
 
 UPDATE_INTERVAL = int(os.environ.get("STELLAI_UPDATE_INTERVAL", "1800"))   # 30 minutes
@@ -9485,7 +9740,7 @@ IDLE_QUIET = int(os.environ.get("STELLAI_IDLE_QUIET", "120"))             # no r
 
 
 # The update check runs every UPDATE_INTERVAL; "Check for updates" in the apps (POST /server/update) wakes it early.
-UPDATER = {"repo": "", "last_check": 0, "last_result": ""}
+UPDATER = {"repo": "", "last_check": 0, "last_result": "", "release": ""}
 UPDATE_WAKE = threading.Event()
 
 
@@ -9507,9 +9762,11 @@ def updater_loop(repo, token="", interval=None):
         UPDATE_WAKE.clear()
         UPDATER["last_check"] = int(time.time() * 1000)
         try:
-            update_companions(repo, token)
-            UPDATER["last_result"] = "up to date"
-            if check_for_update(repo, token):
+            tag, sums = latest_release(repo, token)
+            UPDATER["release"] = tag
+            update_companions(repo, token, tag, sums)
+            UPDATER["last_result"] = f"up to date ({tag})"
+            if check_for_update(repo, token, tag=tag, sums=sums):
                 log("installed an update from GitHub; restarting the hub (chats and settings are kept)")
                 global EXIT_CODE
                 EXIT_CODE = RESTART_CODE
@@ -11898,8 +12155,21 @@ const nextTs = () => { const n = Date.now(); lastTs = n > lastTs ? n : lastTs + 
 const store = { get(k, d) { try { const v = localStorage.getItem("stellai." + k); return v === null ? d : JSON.parse(v); } catch { return d; } },
                 set(k, v) { try { localStorage.setItem("stellai." + k, JSON.stringify(v)); } catch {} } };
 
-// Key from the link the server app opens (#key=...), or saved earlier
+// Key from the link the server app opens: a one-time code (#code=..., swapped for the key here, so the key never
+// lands in the browser's history), or the key itself (#key=..., older servers and Stella moving), or saved earlier
 (function () {
+  const c = location.hash.match(/code=([A-Za-z0-9]+)/);
+  if (c) {
+    try {   // synchronous on purpose: everything below needs the key
+      const x = new XMLHttpRequest();
+      x.open("POST", "/pair/redeem", false);
+      x.setRequestHeader("Content-Type", "application/json");
+      x.send(JSON.stringify({ code: c[1] }));
+      if (x.status === 200) { const k = JSON.parse(x.responseText).key; if (k) store.set("key", k); }
+    } catch {}
+    history.replaceState(null, "", location.pathname + location.search);
+    return;
+  }
   const m = location.hash.match(/key=([^&]+)/);
   if (m) { store.set("key", decodeURIComponent(m[1])); history.replaceState(null, "", location.pathname + location.search); }
 })();
@@ -16950,6 +17220,25 @@ def make_http_handler(cfg, chats):
         # llama_port: where the model listens on this computer, so phones follow it if it had to move off a busy port
         return self.send_json(200, {"ok": True, "llama_port": llama_port()})
 
+    # One-time pairing codes (the StellAI window, desktop shortcuts): asked for on this computer with the key,
+    # swapped once for the key by the web chat page
+    @routes.add("POST", "/pair/code")
+    def post_pair_code(self, path, m):
+        if not is_local_address(self.client_address[0]):
+            return self.send_json(403, {"error": "pairing codes are only made for this computer's own browser"})
+        return self.send_json(200, {"code": new_pair_code(), "expires_in": 120})
+
+    @routes.add("POST", "/pair/redeem", access="open")
+    def post_pair_redeem(self, path, m):
+        try:
+            code = json.loads(self.read_body(2000) or b"{}").get("code", "")
+        except ValueError:
+            code = ""
+        if not redeem_pair_code(code):
+            note_wrong_key(self.client_address[0])
+            return self.send_json(403, {"error": "that code is wrong or used up; open the chat again from StellAI"})
+        return self.send_json(200, {"key": cfg.key})
+
     @routes.add("GET", "/move/hello", access="first")
     def get_move_hello(self, path, m):
         return self.send_json(200, move_hello())
@@ -17440,6 +17729,8 @@ def make_http_handler(cfg, chats):
 
         def dispatch(self, method):
             path = urlparse(self.path).path
+            if is_blocked(self.client_address[0]):     # too many wrong keys from there lately
+                return self.send_json(429, {"error": "too many wrong API keys from this address; try again later"})
             fn, m = routes.find(method, path, "first")
             if fn:
                 return fn(self, path, m)
@@ -17525,6 +17816,7 @@ def start(cfg):
         cfg.key = f.read().strip()
     if not cfg.key:
         raise SystemExit("API key file is empty")
+    KEY_FILE_PATH["path"] = os.path.abspath(cfg.key_file)
 
     chats = ChatDB(cfg.db)
     global DIAGRAM_DIR, PY_FOR_DIAGRAMS, MMDC, CHATS, LLAMA_URL, API_KEY, IMAGE_DIR, WAKEWORD_DIR, PROJECT_DIR
@@ -17618,6 +17910,13 @@ def main():
             f.write(SHAPE_PY)
         print(out)
         return
+    if "--update-once" in sys.argv:   # the stellai-update service (the StellAI window's Update now), then exit
+        p = argparse.ArgumentParser()
+        p.add_argument("--update-once", action="store_true")
+        p.add_argument("--update-repo", required=True)
+        p.add_argument("--update-token-file", default="")
+        a, _ = p.parse_known_args()
+        sys.exit(update_once(a.update_repo, a.update_token_file))
     cfg = parse_args()
     if cfg.restore:
         with open(cfg.key_file) as f:

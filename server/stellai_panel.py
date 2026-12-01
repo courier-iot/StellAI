@@ -1,17 +1,23 @@
 #!/usr/bin/env python3
 """StellAI for Linux: one window to start and stop Stella, pair phones, open the chat and avatar, run the health
-check and speed test, and read every log. Installed by stellai-setup.sh as ~/llm/stellai_panel.py; the menu entry
-"StellAI" opens it.
+check and speed test, update StellAI and its engine, add extras, change the model, and read every log.
+
+Installed by stellai-setup.sh in your own folder (~/.local/share/stellai/stellai_panel.py); the menu entry "StellAI"
+opens it. With Stella's own account (the setup's default since 0.39.0) the server runs as the user "stellai" in
+/opt/stellai as a systemd service: this window starts and stops it and its tools through systemctl (allowed without
+a password for you by /etc/polkit-1/rules.d/50-stellai.rules), and only reads her files. It never runs anything
+from her folder, because her account could change those files.
 
     python3 stellai_panel.py             the window
-    python3 stellai_panel.py --start     start StellAI Server in the background and exit (used at login)
+    python3 stellai_panel.py --start     start StellAI Server (in the background) and exit
     python3 stellai_panel.py --stop      stop it
     python3 stellai_panel.py --status    print what is running
+    python3 stellai_panel.py --update    install the newest release's files (no rebuild, no questions)
 
-The server itself is still start-server-network.sh (written by the setup). The window starts it in its own
-session, so closing the window leaves Stella running, and reads its output from logs/server.log, which the
-launcher writes with the API key and QR code left out. When the model crashes the window stays open with the
-error in view, ready to copy.
+Without Stella's own account (older installs, SEPARATE_ACCOUNT=0, a Proxmox container) the window runs the
+launcher (start-server-network.sh) itself, in its own session, so closing the window leaves Stella running.
+Either way the launcher writes logs/server.log (API key and QR code left out); when the model crashes the window
+stays open with the error in view, ready to copy.
 """
 import json
 import os
@@ -27,22 +33,21 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
-VERSION = "0.38.0"
-LLM_DIR = os.path.abspath(os.environ.get("STELLAI_DIR") or os.path.dirname(os.path.abspath(__file__)))
+VERSION = "0.39.0"
 HUB_PORT = 8092
 LAUNCHER = "start-server-network.sh"
 SERVICE_FILE = "/etc/systemd/system/stellai.service"
+ROOT_HELPER = "/usr/local/lib/stellai/stellai-root.sh"
+OWNER_DIR = os.path.expanduser("~/.local/share/stellai")       # this window and the setup's copy: yours
+CONFIG = os.path.expanduser("~/.config/stellai/panel.json")    # this window's settings
+WINDOW_LOG = os.path.expanduser("~/.local/state/stellai/window.log")
 AUTOSTART = os.path.expanduser("~/.config/autostart/stellai-server.desktop")
+HERE = os.path.dirname(os.path.abspath(__file__))
 
 BG, PANEL, LINE, TEXT, MUTED = "#070B1A", "#0E1530", "#1E2A55", "#E6ECFF", "#8A96C0"
 ACCENT, GREEN, AMBER, RED = "#5CE1FF", "#4ADE80", "#FBBF24", "#F87171"
 
 
-def path(*parts):
-    return os.path.join(LLM_DIR, *parts)
-
-
-# ---------------------------------------------------------------------------------------------- settings and files
 def read_json(f, default):
     try:
         with open(f, encoding="utf-8") as fh:
@@ -52,27 +57,53 @@ def read_json(f, default):
         return default
 
 
+def _find_dir():
+    """Stella's folder: STELLAI_DIR, the setup's note in ~/.config/stellai/panel.json, next to this file (older
+    installs), /opt/stellai, ~/llm."""
+    if os.environ.get("STELLAI_DIR"):
+        return os.path.abspath(os.environ["STELLAI_DIR"])
+    d = read_json(CONFIG, {}).get("dir")
+    if d and os.path.isdir(d):
+        return d
+    if any(os.path.exists(os.path.join(HERE, n)) for n in ("launcher.conf", "model.conf", LAUNCHER)):
+        return HERE
+    for d in ("/opt/stellai", os.path.expanduser("~/llm")):
+        if os.path.isdir(d):
+            return d
+    return HERE
+
+
+LLM_DIR = _find_dir()
+
+
+def path(*parts):
+    return os.path.join(LLM_DIR, *parts)
+
+
+# ---------------------------------------------------------------------------------------------- settings and files
 def settings():
-    """panel.json, written by the setup (port, role) and by this window (its options)."""
+    """This window's settings (~/.config/stellai/panel.json, written by the setup and by this window); older
+    installs kept them next to the window."""
     d = {"port": 8080, "role": "both", "start_on_open": True}
     d.update(read_json(path("panel.json"), {}))
+    d.update(read_json(CONFIG, {}))
     return d
 
 
 def save_settings(**kw):
-    d = read_json(path("panel.json"), {})
+    d = read_json(CONFIG, {})
     d.update(kw)
-    tmp = path("panel.json.tmp")
-    with open(tmp, "w", encoding="utf-8") as f:
+    os.makedirs(os.path.dirname(CONFIG), exist_ok=True)
+    with open(CONFIG + ".tmp", "w", encoding="utf-8") as f:
         json.dump(d, f, indent=1)
-    os.replace(tmp, path("panel.json"))
+    os.replace(CONFIG + ".tmp", CONFIG)
 
 
-def model_conf():
-    """model.conf as a dict (lines like KEY="value")."""
+def conf_file(name):
+    """KEY="value" lines as a dict (model.conf, launcher.conf). Read as plain values: nothing in them is run."""
     out = {}
     try:
-        with open(path("model.conf"), encoding="utf-8") as f:
+        with open(path(name), encoding="utf-8") as f:
             for line in f:
                 m = re.match(r'\s*([A-Za-z_][A-Za-z0-9_]*)=(.*)$', line)
                 if m:
@@ -85,12 +116,42 @@ def model_conf():
     return out
 
 
+def model_conf():
+    return conf_file("model.conf")
+
+
+def launcher_conf():
+    return conf_file("launcher.conf")
+
+
 def api_key():
     try:
         with open(path("api-key.txt"), encoding="utf-8") as f:
             return f.read().strip()
     except OSError:
         return ""
+
+
+def isolated():
+    """Stella runs as her own account (the stellai service): this window controls her through systemctl."""
+    return bool(settings().get("isolated")) or launcher_conf().get("ISOLATED") == "1"
+
+
+def llama_port():
+    """The port Stella's model listens on (the launcher moves it up from 8080 when another program has it)."""
+    try:
+        p = int(open(path("llama-port")).read().strip())
+        if 1 <= p <= 65535:
+            return p
+    except (OSError, ValueError):
+        pass
+    return int(settings().get("port") or 8080)
+
+
+def log_file(name):
+    """logs/<name>.log, or the older place next to the other files."""
+    new = path("logs", name + ".log")
+    return new if os.path.exists(new) or not os.path.exists(path(name + ".log")) else path(name + ".log")
 
 
 # ---------------------------------------------------------------------------------------------- log text
@@ -200,6 +261,70 @@ def read_whole(f):
 
 
 # ---------------------------------------------------------------------------------------------- the server
+# With Stella's own account: the stellai systemd service (and its tool services). systemctl works without a
+# password for you (polkit rule from the setup); pkexec asks for it otherwise.
+def systemctl(*args, timeout=None):
+    try:
+        return subprocess.run(["systemctl", *args], capture_output=True, text=True, timeout=timeout)
+    except (OSError, subprocess.SubprocessError) as e:
+        return subprocess.CompletedProcess(args, 1, "", str(e))
+
+
+def svc_state(unit="stellai"):
+    """(ActiveState, SubState): ('active', 'running'), ('activating', 'auto-restart'), ('failed', ...), ..."""
+    p = systemctl("show", "-p", "ActiveState", "-p", "SubState", unit, timeout=10)
+    d = dict(line.split("=", 1) for line in p.stdout.splitlines() if "=" in line)
+    return d.get("ActiveState", "inactive"), d.get("SubState", "")
+
+
+def svc_run(verb, unit, block=True):
+    """systemctl VERB UNIT; asks for your password (pkexec) only if the setup's polkit rule doesn't cover it.
+    -> (ok, message)"""
+    args = [verb] + ([] if block else ["--no-block"]) + [unit]
+    p = systemctl(*args)
+    if p.returncode == 0:
+        return True, ""
+    err = (p.stderr or p.stdout).strip()
+    if ("authentication" in err.lower() or "access denied" in err.lower()) and shutil.which("pkexec"):
+        p = subprocess.run(["pkexec", "systemctl", *args], capture_output=True, text=True)
+        if p.returncode == 0:
+            return True, ""
+        err = (p.stderr or p.stdout).strip()
+    return False, err[:300]
+
+
+def svc_main_pid(unit="stellai"):
+    p = systemctl("show", "-p", "MainPID", "--value", unit, timeout=10)
+    try:
+        pid = int(p.stdout.strip() or 0)
+    except ValueError:
+        pid = 0
+    return pid or None
+
+
+def service_installed():
+    return os.path.exists(SERVICE_FILE)
+
+
+def service_active():
+    if not service_installed() or not shutil.which("systemctl"):
+        return False
+    return svc_state()[0] in ("active", "activating", "reloading")
+
+
+def boot_enabled():
+    return systemctl("is-enabled", "stellai", timeout=10).stdout.strip() == "enabled"
+
+
+def set_boot_enabled(on):
+    """Start Stella when the computer starts (asks for your password: it changes the system's start-up)."""
+    tool = shutil.which("pkexec")
+    cmd = ([tool] if tool else ["sudo", "-n"]) + ["systemctl", "enable" if on else "disable", "stellai"]
+    p = subprocess.run(cmd, capture_output=True, text=True)
+    return p.returncode == 0, (p.stderr or p.stdout).strip()[:200]
+
+
+# Without Stella's own account: the launcher itself, started in its own session
 def _cmdline(pid):
     try:
         with open(f"/proc/{pid}/cmdline", "rb") as f:
@@ -232,23 +357,11 @@ def server_pids():
 
 def server_pid():
     """The launcher itself (not one of its forks), or None."""
+    if isolated():
+        return svc_main_pid()
     pids = server_pids()
     top = [p for p in pids if _ppid(p) not in pids]
     return min(top) if top else None
-
-
-def service_installed():
-    return os.path.exists(SERVICE_FILE)
-
-
-def service_active():
-    if not service_installed() or not shutil.which("systemctl"):
-        return False
-    try:
-        return subprocess.run(["systemctl", "is-active", "stellai"], capture_output=True, text=True,
-                              timeout=5).stdout.strip() == "active"
-    except (OSError, subprocess.SubprocessError):
-        return False
 
 
 def start_server():
@@ -280,6 +393,8 @@ def _alive(pid):
 
 def stop_server(timeout=25):
     """SIGTERM to the launcher: it stops the model, the hub and the rest itself. Forced after `timeout` s."""
+    if isolated():
+        return svc_run("stop", "stellai")[0]
     pid = server_pid()
     if not pid:
         return True
@@ -303,6 +418,12 @@ def stop_server(timeout=25):
         except OSError:
             pass
     return not _alive(pid)
+
+
+def server_running():
+    if isolated() or service_installed():
+        return service_active()
+    return bool(server_pid())
 
 
 def probe(url, timeout=1.5):
@@ -376,6 +497,235 @@ def set_autostart(on):
             pass
 
 
+# ---------------------------------------------------------------------------------------------- updates
+# The quick update: the files of the newest release (the hub, the model catalog, the Linux scripts, this window and
+# the setup's copy), each checked against the release's checksum list. Nothing is rebuilt and nothing is asked; the
+# engine has its own update (stellai-engine.sh), extras the setup. With Stella's own account this window installs
+# only its own files (the window, the setup copy) and starts the stellai-update service for hers.
+RAW_BASE = os.environ.get("STELLAI_UPDATE_BASE", "https://raw.githubusercontent.com")
+API_BASE = os.environ.get("STELLAI_UPDATE_API", "https://api.github.com")
+MANIFEST_NAME = "stellai-server-files.sha256"
+OWNER_FILES = ("stellai_panel.py", "stellai-setup.sh")
+SERVER_FILES = ("stellai_hub.py", "stellai_tune.py", "linux/start-server-network.sh", "linux/stellai-firewall.sh",
+                "linux/stellai-tune.sh", "linux/stellai-doctor.sh", "linux/stellai-new-key.sh",
+                "linux/stellai-restore.sh", "linux/stellai-engine.sh")
+UPDATE_FILES = OWNER_FILES + SERVER_FILES
+
+
+def update_repo():
+    return launcher_conf().get("STELLAI_REPO") or os.environ.get("STELLAI_REPO") or "courier-iot/StellAI"
+
+
+def _get(url, timeout=60):
+    req = urllib.request.Request(url, headers={"User-Agent": "StellAI-window"})
+    try:
+        tok = open(path("github-token.txt"), encoding="utf-8").read().strip()
+        if tok:
+            req.add_unredirected_header("Authorization", "Bearer " + tok)
+    except OSError:
+        pass
+    with urllib.request.urlopen(req, timeout=timeout) as r:
+        return r.read()
+
+
+def latest_release():
+    """(tag, {path: sha256}) of the newest release, from the checksum list GitHub publishes with it."""
+    info = json.loads(_get(f"{API_BASE}/repos/{update_repo()}/releases/latest"))
+    tag = info["tag_name"]
+    url = next((a.get("browser_download_url") for a in info.get("assets") or [] if a.get("name") == MANIFEST_NAME), "")
+    if not url:
+        raise RuntimeError(f"release {tag} has no checksum list yet")
+    sums = {}
+    for line in _get(url).decode("utf-8", "replace").splitlines():
+        parts = line.split()
+        if len(parts) == 2 and re.fullmatch(r"[0-9a-f]{64}", parts[0]):
+            sums[parts[1].lstrip("*")] = parts[0]
+    return tag, sums
+
+
+def _sha256(f):
+    import hashlib
+    h = hashlib.sha256()
+    try:
+        with open(f, "rb") as fh:
+            for chunk in iter(lambda: fh.read(1 << 20), b""):
+                h.update(chunk)
+    except OSError:
+        return ""
+    return h.hexdigest()
+
+
+def update_dest(name):
+    """Where a file of the release lives on this computer."""
+    base = os.path.basename(name)
+    if name in OWNER_FILES:
+        return os.path.join(HERE, base) if base == "stellai_panel.py" else os.path.join(OWNER_DIR, base)
+    return path(base)
+
+
+def check_updates():
+    """-> (plan {tag, sums, names}, newest version, note). Nothing is downloaded yet. Installs from before 0.39.0
+    (no launcher.conf) skip the Linux scripts until the full setup has run once."""
+    tag, sums = latest_release()
+    note = ""
+    names = list(UPDATE_FILES)
+    if not os.path.exists(path("launcher.conf")):
+        names = [n for n in names if not n.startswith("linux/")]
+        note = "This install is from before 0.39.0: run Full setup once so everything can update."
+    changed = [n for n in names if f"server/{n}" in sums and _sha256(update_dest(n)) != sums[f"server/{n}"]]
+    return {"tag": tag, "sums": sums, "names": changed}, tag.lstrip("v"), note
+
+
+def _check_file(name, data):
+    if name.endswith(".py"):
+        compile(data, name, "exec")
+        return
+    import tempfile
+    with tempfile.NamedTemporaryFile(suffix=".sh", delete=False) as t:
+        t.write(data)
+    try:
+        p = subprocess.run(["bash", "-n", t.name], capture_output=True, text=True, timeout=30)
+    finally:
+        os.remove(t.name)
+    if p.returncode != 0:
+        raise RuntimeError(f"{name} doesn't parse: {p.stderr.strip()[:200]}")
+
+
+def install_updates(plan, say=print, only=None):
+    """Downloads the files check_updates found (only those in `only`, if given), checks each one (checksum,
+    parses, the hub's self-test) and puts it in place. -> names installed."""
+    import hashlib
+    done_names = []
+    tag, sums = plan["tag"], plan["sums"]
+    for name in plan["names"]:
+        if only is not None and name not in only:
+            continue
+        base = os.path.basename(name)
+        dest = update_dest(name)
+        try:
+            data = _get(f"{RAW_BASE}/{update_repo()}/{tag}/server/{name}")
+            if hashlib.sha256(data).hexdigest() != sums.get(f"server/{name}"):
+                raise RuntimeError(f"it doesn't match release {tag}'s checksum")
+            _check_file(name, data)
+            os.makedirs(os.path.dirname(dest), exist_ok=True)
+            staged = dest + ".new"
+            with open(staged, "wb") as f:
+                f.write(data)
+            if base == "stellai_hub.py":
+                py = path("venv", "bin", "python")
+                py = py if os.access(py, os.X_OK) else sys.executable
+                p = subprocess.run([py, staged, "--self-test"], capture_output=True, text=True, timeout=300)
+                if "self-test ok" not in p.stdout:
+                    os.remove(staged)
+                    raise RuntimeError("the new hub failed its self-test; keeping this one")
+                if os.path.exists(dest):
+                    shutil.copy2(dest, dest + ".bak")       # the launcher goes back to it if the new one won't start
+            if name.endswith(".sh") or base == "stellai_panel.py":
+                os.chmod(staged, 0o755)
+            os.replace(staged, dest)
+            done_names.append(base)
+            say(f"Updated {base} ({tag})")
+        except Exception as e:
+            say(f"Couldn't update {base}: {e}")
+    return done_names
+
+
+def auto_update_on():
+    return not os.path.exists(path("no-auto-update"))
+
+
+def set_auto_update(on):
+    if on:
+        try:
+            os.remove(path("no-auto-update"))
+        except OSError:
+            pass
+    else:
+        open(path("no-auto-update"), "w").close()
+
+
+def proc_start_time(pid):
+    """When a process started (seconds since the epoch), or 0."""
+    try:
+        with open(f"/proc/{pid}/stat", encoding="utf-8") as f:
+            ticks = int(f.read().rsplit(")", 1)[1].split()[19])
+        with open("/proc/stat", encoding="utf-8") as f:
+            btime = next(int(x.split()[1]) for x in f if x.startswith("btime"))
+        return btime + ticks / os.sysconf("SC_CLK_TCK")
+    except (OSError, ValueError, IndexError, StopIteration):
+        return 0
+
+
+def launcher_newer_than(pid):
+    """True when start-server-network.sh was updated after this server started (Restart uses the new one)."""
+    start = proc_start_time(pid)
+    try:
+        return bool(start) and os.path.getmtime(path(LAUNCHER)) > start + 2
+    except OSError:
+        return False
+
+
+# The engine (llama.cpp): what's built (logs/engine-status.json, written by stellai-engine.sh as Stella) and the
+# newest release on GitHub
+def engine_status():
+    return read_json(path("logs", "engine-status.json"), {})
+
+
+def engine_latest():
+    try:
+        tag = json.loads(_get(f"{API_BASE}/repos/ggml-org/llama.cpp/releases/latest", timeout=20))["tag_name"]
+        return int(tag.lstrip("b"))
+    except Exception:
+        return None
+
+
+TERMINALS = (("x-terminal-emulator", ["-e"]), ("gnome-terminal", ["--"]), ("mate-terminal", ["--"]),
+             ("xfce4-terminal", ["-x"]), ("konsole", ["-e"]), ("kgx", ["--"]), ("xterm", ["-e"]))
+
+
+def open_in_terminal(command):
+    """Runs a shell command in a new terminal window that stays open at the end. -> True if one opened."""
+    cmd = command + '; echo; read -r -p "Press Enter to close this window. " _'
+    for term, flag in TERMINALS:
+        if shutil.which(term):
+            subprocess.Popen([term] + flag + ["bash", "-c", cmd], start_new_session=True,
+                             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            return True
+    return False
+
+
+def ufw_enabled():
+    try:
+        return re.search(r"^ENABLED=yes", open("/etc/ufw/ufw.conf").read(), re.M) is not None
+    except OSError:
+        return None
+
+
+def pair_code():
+    """A one-time code for this computer's browser (the hub swaps it for the key), or "" on older hubs."""
+    try:
+        return json.loads(hub_request("POST", "/pair/code", timeout=5)).get("code", "")
+    except Exception:
+        return ""
+
+
+def browser_url(avatar=False):
+    code = pair_code()
+    frag = f"code={code}" if code else f"key={urllib.parse.quote(api_key())}"
+    return f"http://127.0.0.1:{HUB_PORT}/{'avatar' if avatar else ''}#{frag}"
+
+
+def open_avatar_screen():
+    url = browser_url(avatar=True)
+    for b in ("chromium", "chromium-browser", "google-chrome", "google-chrome-stable", "brave-browser"):
+        if shutil.which(b):
+            subprocess.Popen([b, f"--app={url}", "--start-fullscreen", "--autoplay-policy=no-user-gesture-required",
+                              f"--user-data-dir={os.path.join(OWNER_DIR, 'avatar-browser')}", "--no-first-run"],
+                             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+            return
+    subprocess.Popen(["xdg-open", url], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+
+
 # ---------------------------------------------------------------------------------------------- one window only
 SOCK_NAME = f"\0stellai-panel-{os.getuid()}"
 
@@ -402,20 +752,27 @@ class Panel:
         self.tk, self.ttk = tk, ttk
         self.q = queue.Queue()
         self.cfg = settings()
-        self.port = int(self.cfg.get("port") or 8080)
+        self.iso = isolated()
         self.key = api_key()
-        self.proc = None                 # the launcher, when this window started it
+        self.proc = None                 # the launcher, when this window started it (without Stella's own account)
         self.was_running = None
+        self.running = False
+        self.svc = ("inactive", "")
+        self.states = {}
+        self.flash = None
         self.busy = False                # a stop/start/tool is under way
         self.qr_img = None
         self.tails = {}
+        self.pending = {}
+        self.engine_new = None
+        self.model_win = None
 
         self.root = tk.Tk(className="StellAI")
         self.root.title("StellAI")
         self.root.configure(bg=BG)
-        h = min(880, max(600, self.root.winfo_screenheight() - 90))
-        self.root.geometry(f"900x{h}")
-        self.root.minsize(700, 600)
+        h = min(900, max(600, self.root.winfo_screenheight() - 90))
+        self.root.geometry(f"920x{h}")
+        self.root.minsize(720, 600)
         fams = set(tkfont.families())
         self.sans = next((f for f in ("Ubuntu", "Noto Sans", "Cantarell", "DejaVu Sans") if f in fams), "TkDefaultFont")
         self.mono = next((f for f in ("Ubuntu Mono", "DejaVu Sans Mono", "Noto Sans Mono", "Liberation Mono")
@@ -435,7 +792,8 @@ class Panel:
         threading.Thread(target=self._status_loop, daemon=True).start()
         self.root.after(100, self._pump)
         self.root.after(200, self._tail_tick)
-        if self.cfg.get("start_on_open", True) and not server_pid() and not service_installed():
+        self.root.after(5000, self._update_tick)
+        if self.cfg.get("start_on_open", True) and not server_running():
             self.root.after(400, self.start)
 
     # ---------------------------------------------------------------- look
@@ -455,6 +813,9 @@ class Panel:
         self.root.option_add("*TCombobox*Listbox.background", PANEL)
         self.root.option_add("*TCombobox*Listbox.foreground", TEXT)
         s.configure("Vertical.TScrollbar", background=PANEL, troughcolor=BG, bordercolor=LINE, arrowcolor=MUTED)
+        s.configure("Treeview", background=BG, fieldbackground=BG, foreground=TEXT, bordercolor=LINE, rowheight=24)
+        s.configure("Treeview.Heading", background=PANEL, foreground=ACCENT)
+        s.map("Treeview", background=[("selected", LINE)])
 
     def _icon(self):
         try:      # Stella's star as the window icon
@@ -478,7 +839,8 @@ class Panel:
                             width=1.6, joinstyle="round")
         mark.pack(side="left", padx=(0, 6))
         tk.Label(h, text="STELLAI", bg=BG, fg=ACCENT, font=(self.sans, 18, "bold")).pack(side="left")
-        tk.Label(h, text=f"  server for Linux · {VERSION}", bg=BG, fg=MUTED, font=(self.sans, 10)).pack(
+        mode = "Stella's own account" if self.iso else "runs as you"
+        tk.Label(h, text=f"  server for Linux · {VERSION} · {mode}", bg=BG, fg=MUTED, font=(self.sans, 10)).pack(
             side="left", pady=(6, 0))
 
     def panel(self, parent, title, expand=False):
@@ -519,10 +881,10 @@ class Panel:
         btns.pack(fill="x", pady=(8, 0))
         self.start_btn = self.button(btns, "Start", self.toggle, accent=True)
         self.restart_btn = self.button(btns, "Restart", self.restart)
-        mc = model_conf()
-        self.model_label = self.label(btns, mc.get("MODEL_LABEL", ""), fg=MUTED, size=9)
+        self.button(btns, "Change model…", self.change_model)
+        self.model_label = self.label(btns, model_conf().get("MODEL_LABEL", ""), fg=MUTED, size=9)
         self.model_label.pack(side="left", padx=6)
-        self.state_label = self.label(p, "Checking…", fg=MUTED, size=10, wraplength=820)
+        self.state_label = self.label(p, "Checking…", fg=MUTED, size=10, wraplength=840)
         self.state_label.pack(anchor="w", pady=(8, 0))
 
     def _connect_panel(self, parent):
@@ -535,7 +897,7 @@ class Panel:
         self.qr_label = tk.Label(grid, bg=PANEL, fg=MUTED, font=(self.sans, 9))
         self.qr_label.pack(side="right", padx=(10, 0))
         self.label(left, "In the StellAI app: Settings, then Scan to connect, and scan this code. Or type the "
-                         "address and key.", fg=MUTED, size=9, wraplength=520).pack(anchor="w")
+                         "address and key.", fg=MUTED, size=9, wraplength=540).pack(anchor="w")
         arow = tk.Frame(left, bg=PANEL)
         arow.pack(anchor="w", pady=(8, 2))
         self.label(arow, "Address:").pack(side="left")
@@ -553,6 +915,10 @@ class Panel:
         self.button(krow, "Show", self.toggle_key)
         self.button(krow, "Copy", lambda: self.copy(self.key, "API key copied"))
         self.button(krow, "Copy address", lambda: self.copy(self.current_url(), "Address copied"))
+        if not self.key:
+            self.label(left, "Can't read Stella's key yet: run the setup, or open this window from the menu (it "
+                             "opens with her group).", fg=AMBER, size=9, wraplength=540).pack(anchor="w", pady=(4, 0))
+        self.port_shown = llama_port()
         self.refresh_addresses()
 
     def _tools_panel(self, parent):
@@ -560,9 +926,10 @@ class Panel:
         p = self.panel(parent, "Open and tools")
         r1 = tk.Frame(p, bg=PANEL)
         r1.pack(fill="x")
+        self.hub_btns = []
         if self.cfg.get("role") != "server":
-            self.button(r1, "Web chat", lambda: self.run_detached(path("open-web-chat.sh")))
-            self.button(r1, "Avatar screen", lambda: self.run_detached(path("open-avatar.sh")))
+            self.hub_btns += [self.button(r1, "Web chat", self.open_chat),
+                              self.button(r1, "Avatar screen", self.open_avatar)]
         self.button(r1, "Avatar files", lambda: self.open_folder(path("avatar", "bin")))
         self.button(r1, "Data folder", lambda: self.open_folder(LLM_DIR))
         self.button(r1, "Logs folder", lambda: self.open_folder(path("logs")))
@@ -576,18 +943,39 @@ class Panel:
             self.button(r2, "New API key…", self.new_key),
             self.button(r2, "Firewall", self.firewall),
         ]
+        r4 = tk.Frame(p, bg=PANEL)
+        r4.pack(fill="x", pady=(8, 0))
+        self.check_btn = self.button(r4, "Check for updates", lambda: self.check_for_updates(quiet=False))
+        self.update_btn = self.button(r4, "Update now", self.update_now)
+        self.update_btn.state(["disabled"])
+        self.button(r4, "Extras…", self.extras)
+        self.button(r4, "Full setup…", self.full_setup)
+        self.update_label = self.label(r4, f"Version {VERSION}", fg=MUTED, size=9, wraplength=420)
+        self.update_label.pack(side="left", padx=6)
+        r5 = tk.Frame(p, bg=PANEL)
+        r5.pack(fill="x", pady=(6, 0))
+        self.engine_btn = self.button(r5, "Update engine", self.update_engine)
+        self.engine_label = self.label(r5, "Engine: checking…", fg=MUTED, size=9, wraplength=640)
+        self.engine_label.pack(side="left", padx=6)
         r3 = tk.Frame(p, bg=PANEL)
         r3.pack(fill="x", pady=(6, 0))
         self.open_var = tk.BooleanVar(value=bool(self.cfg.get("start_on_open", True)))
         ttk.Checkbutton(r3, text="Start Stella when this window opens", variable=self.open_var,
                         command=lambda: save_settings(start_on_open=self.open_var.get())).pack(side="left")
-        self.login_var = tk.BooleanVar(value=os.path.exists(AUTOSTART))
-        cb = ttk.Checkbutton(r3, text="Start Stella when I log in", variable=self.login_var,
-                             command=lambda: set_autostart(self.login_var.get()))
-        cb.pack(side="left", padx=(16, 0))
         if service_installed():
-            cb.state(["disabled"])
-            self.label(r3, "(the StellAI service already starts her at boot)", fg=MUTED, size=9).pack(side="left")
+            self.boot_var = tk.BooleanVar(value=boot_enabled())
+            ttk.Checkbutton(r3, text="Start Stella when the computer starts", variable=self.boot_var,
+                            command=self.toggle_boot).pack(side="left", padx=(16, 0))
+        else:
+            self.login_var = tk.BooleanVar(value=os.path.exists(AUTOSTART))
+            ttk.Checkbutton(r3, text="Start Stella when I log in", variable=self.login_var,
+                            command=lambda: set_autostart(self.login_var.get())).pack(side="left", padx=(16, 0))
+        self.auto_var = tk.BooleanVar(value=auto_update_on())
+        cb = ttk.Checkbutton(r3, text="Install updates automatically", variable=self.auto_var,
+                             command=lambda: set_auto_update(self.auto_var.get()))
+        cb.pack(side="left", padx=(16, 0))
+        if self.iso:
+            cb.state(["disabled"])     # a file in her folder: the setup's Extras changes it (or touch no-auto-update)
 
     def _log_panel(self, parent):
         tk, ttk = self.tk, self.ttk
@@ -595,11 +983,16 @@ class Panel:
         top = tk.Frame(p, bg=PANEL)
         top.pack(fill="x", pady=(0, 6))
         self.sources = {"Server (Stella's model and the hub)": path("logs", "server.log"),
-                        "Tools (health check, speed test, ...)": path("logs", "tools.log"),
-                        "Voice (Whisper)": path("whisper.log"), "Helper model": path("helper.log"),
-                        "File search": path("embed.log")}
+                        "Stella's tools (updates, engine, speed test)": path("logs", "tools.log"),
+                        "This window (health check, backups)": WINDOW_LOG,
+                        "Voice (Whisper)": log_file("whisper"), "Helper model": log_file("helper"),
+                        "File search": log_file("embed")}
+        if not self.iso:      # everything runs as you: one tools log
+            self.sources.pop("Stella's tools (updates, engine, speed test)")
+            self.sources["This window (tools, updates, health check)"] = self.sources.pop(
+                "This window (health check, backups)")
         self.source_var = tk.StringVar(value=next(iter(self.sources)))
-        box = ttk.Combobox(top, textvariable=self.source_var, values=list(self.sources), state="readonly", width=36)
+        box = ttk.Combobox(top, textvariable=self.source_var, values=list(self.sources), state="readonly", width=38)
         box.pack(side="left")
         box.bind("<<ComboboxSelected>>", lambda e: self.show_source(self.source_var.get()))
         self.follow_var = tk.BooleanVar(value=True)
@@ -630,6 +1023,9 @@ class Panel:
         menu.add_command(label="Copy the whole log", command=self.copy_log)
         self.text.bind("<Button-3>", lambda e: menu.tk_popup(e.x_root, e.y_root))
         self.show_source(self.source_var.get())
+
+    def source_named(self, start):
+        return next(n for n in self.sources if n.startswith(start))
 
     # ---------------------------------------------------------------- log view
     def _text_key(self, e):
@@ -705,7 +1101,7 @@ class Panel:
 
     # ---------------------------------------------------------------- connect
     def refresh_addresses(self):
-        opts = [f"{u}   ({n})" for u, n in addresses(self.port)]
+        opts = [f"{u}   ({n})" for u, n in addresses(llama_port())]
         self.addr_box.config(values=opts)
         if self.addr_var.get() not in opts:
             self.addr_var.set(opts[0])
@@ -722,9 +1118,10 @@ class Panel:
         if not shutil.which("qrencode"):
             self.qr_label.config(text="No QR code:\ninstall qrencode", image="")
             return
-        tmp = path("logs", ".pair-qr.png")
+        import tempfile
+        fd, tmp = tempfile.mkstemp(suffix=".png")
+        os.close(fd)
         try:
-            os.makedirs(path("logs"), exist_ok=True)
             subprocess.run(["qrencode", "-t", "PNG", "-s", "4", "-m", "2", "-o", tmp,
                             pair_link(self.current_url(), self.key)], check=True, timeout=10)
             self.qr_img = self.tk.PhotoImage(file=tmp)
@@ -749,8 +1146,13 @@ class Panel:
     def start(self, then=None):
         if self.busy:
             return
-        if service_installed():
-            return self._bg("Starting the StellAI service…", lambda: self._systemctl("start"), then)
+        if self.iso or service_installed():
+            def go():
+                ok, err = svc_run("start", "stellai", block=False)
+                if not ok:
+                    raise RuntimeError(err or "systemctl start stellai didn't work")
+                self.q.put(lambda: self.show_source(self.source_named("Server")))
+            return self._bg("Starting Stella…", go, then)
         if not os.path.exists(path(LAUNCHER)):
             return self.note(f"{path(LAUNCHER)} is missing: run the setup again.", RED)
 
@@ -759,24 +1161,30 @@ class Panel:
             if proc:
                 self.proc = proc
                 threading.Thread(target=proc.wait, daemon=True).start()     # no zombie when it ends
-            self.q.put(lambda: self.show_source(next(iter(self.sources))))
+            self.q.put(lambda: self.show_source(self.source_named("Server")))
         self._bg("Starting Stella…", go, then)
 
     def stop(self, then=None):
-        if service_active():
-            return self._bg("Stopping the StellAI service…", lambda: self._systemctl("stop"), then)
-        self._bg("Stopping Stella…", stop_server, then)
+        def go():
+            if self.iso or service_installed():
+                ok, err = svc_run("stop", "stellai")
+                if not ok:
+                    raise RuntimeError(err or "systemctl stop stellai didn't work")
+            else:
+                stop_server()
+        self._bg("Stopping Stella…", go, then)
 
     def restart(self):
         self.stop(then=self.start)
 
-    def _systemctl(self, what):
-        tool = shutil.which("pkexec")
-        cmd = ([tool] if tool else ["sudo", "-n"]) + ["systemctl", what, "stellai"]
-        p = subprocess.run(cmd, capture_output=True, text=True)
-        if p.returncode != 0:
-            self.q.put(lambda: self.note(f"systemctl {what} stellai didn't work: {(p.stderr or p.stdout).strip()[:200]}",
-                                         RED))
+    def toggle_boot(self):
+        want = self.boot_var.get()
+
+        def go():
+            ok, err = set_boot_enabled(want)
+            if not ok:
+                self.q.put(lambda: (self.boot_var.set(not want), self.note(f"Not changed: {err}", AMBER)))
+        self._bg("Changing start-up…", go)
 
     def _bg(self, msg, fn, then=None):
         """Runs fn off the window's thread, with the buttons disabled; then `then` (on the window's thread)."""
@@ -788,7 +1196,8 @@ class Panel:
             try:
                 fn()
             except Exception as e:
-                self.q.put(lambda err=e: self.note(f"{msg.rstrip('…')} failed: {err}", RED))
+                what = msg.rstrip("\u2026")
+                self.q.put(lambda err=e: self.note(f"{what} didn't work: {err}", RED))
             self.q.put(self._done_bg)
             if then:
                 self.q.put(lambda: self.root.after(600, then))
@@ -796,15 +1205,12 @@ class Panel:
 
     def _done_bg(self):
         self.busy = False
-        self.flash = None
+        if self.flash and self.flash[1] != RED:
+            self.flash = None
         self._buttons()
         self._status_now()
 
     # ---------------------------------------------------------------- status
-    running = False
-    states = {}
-    flash = None
-
     def _status_loop(self):
         while True:
             self._status_work()
@@ -812,44 +1218,65 @@ class Panel:
 
     def _status_work(self):
         try:
-            svc = service_active()
-            running = bool(server_pid()) or svc
-            st = part_states(self.port, running)
-            self.q.put(lambda: self._apply_status(running, svc, st))
+            svc = svc_state() if (self.iso or service_installed()) else ("", "")
+            running = svc[0] in ("active", "activating", "reloading") if svc[0] else bool(server_pid())
+            st = part_states(llama_port(), running)
+            eng = svc_state("stellai-engine")[0] if self.iso else ""
+            self.q.put(lambda: self._apply_status(running, svc, st, eng))
         except Exception as e:
             print("StellAI window: status:", e, file=sys.stderr)
 
     def _status_now(self):
         threading.Thread(target=self._status_work, daemon=True).start()
 
-    def _apply_status(self, running, svc, st):
-        crashed_now = self.was_running and not running
-        self.running, self.service, self.states = running, svc, st
+    def _apply_status(self, running, svc, st, eng=""):
+        stopped_now = self.was_running and not running
+        self.running, self.svc, self.states = running, svc, st
         self.was_running = running
+        self.engine_running = eng in ("active", "activating")
         colors = {"on": GREEN, "loading": AMBER, "starting": AMBER, "off": MUTED}
         for name, (dot, lab, text) in self.dots.items():
             s = st.get(name, "off")
             dot.config(fg=colors[s])
             lab.config(text=f"{text}: {s}")
-        mc = model_conf()
-        self.model_label.config(text=mc.get("MODEL_LABEL", ""))
-        if crashed_now:
-            ex = last_exit()
-            if ex and ex[0] == "crashed":
-                # stay in view: show the server log at the error, come to the front
-                self.show_source(next(iter(self.sources)))
+        self.model_label.config(text=model_conf().get("MODEL_LABEL", ""))
+        if llama_port() != self.port_shown:            # the model moved to another port
+            self.port_shown = llama_port()
+            self.refresh_addresses()
+        if not self.key:
+            self.key = api_key()
+        crashed = (svc[0] == "failed") or (svc[1] == "auto-restart")
+        ex = last_exit()
+        if (stopped_now or crashed) and ((ex and ex[0] == "crashed") or crashed) and not self.busy:
+            if not getattr(self, "_told_crash", False):
+                self._told_crash = True       # stay in view: the server log at the error, come to the front
+                self.show_source(self.source_named("Server"))
                 self.root.deiconify()
                 self.root.lift()
                 self.root.bell()
+        elif running and st.get("model") == "on":
+            self._told_crash = False
         self._buttons()
         self._show_state()
+        self._show_engine()
 
     def _show_state(self):
-        if self.flash and time.time() - self.flash[2] < 6:
+        if self.flash and time.time() - self.flash[2] < (12 if self.flash[1] == RED else 6):
             return self.state_label.config(text=self.flash[0], fg=self.flash[1])
+        svc = self.svc
+        if svc[1] == "auto-restart":
+            return self.state_label.config(text="Stella stopped and starts again in a moment (the log below shows "
+                                                "why she stopped).", fg=AMBER)
         if self.running:
-            where = "as the StellAI system service (starts at boot)" if getattr(self, "service", False) else \
-                "in the background: closing this window leaves Stella running"
+            if self.iso:
+                where = "as Stella's own account (closing this window leaves her running)"
+            elif service_installed():
+                where = "as the StellAI service"
+            else:
+                where = "in the background: closing this window leaves Stella running"
+            pid = server_pid()
+            if pid and launcher_newer_than(pid):
+                where += ". A newer launcher is installed: Restart to use it"
             m = self.states.get("model")
             if m == "on":
                 txt, fg = f"Running {where}.", GREEN
@@ -859,8 +1286,11 @@ class Panel:
                 txt, fg = f"Starting… (running {where})", AMBER
             return self.state_label.config(text=txt, fg=fg)
         ex = last_exit()
+        if svc[0] == "failed" or (ex and ex[0] == "crashed"):
+            word, code = (ex[0], ex[1]) if ex else ("crashed", "?")
+            return self.state_label.config(text=describe_exit("crashed", code), fg=RED)
         if ex:
-            return self.state_label.config(text=describe_exit(ex[0], ex[1]), fg=RED if ex[0] == "crashed" else MUTED)
+            return self.state_label.config(text=describe_exit(ex[0], ex[1]), fg=MUTED)
         self.state_label.config(text="Stopped. Press Start.", fg=MUTED)
 
     def _buttons(self):
@@ -870,21 +1300,28 @@ class Panel:
         self.restart_btn.state(["disabled"] if self.busy or not self.running else ["!disabled"])
         for b in self.tool_btns:
             b.state(state)
+        hub_on = self.states.get("hub") == "on"
+        for b in self.hub_btns:                 # nothing to open while she's stopped
+            b.state(["!disabled"] if hub_on else ["disabled"])
 
     # ---------------------------------------------------------------- tools
     def tool_log(self, text):
-        os.makedirs(path("logs"), exist_ok=True)
-        with open(path("logs", "tools.log"), "a", encoding="utf-8") as f:
+        os.makedirs(os.path.dirname(WINDOW_LOG), exist_ok=True)
+        with open(WINDOW_LOG, "a", encoding="utf-8") as f:
             f.write(clean_text(text, self.key))
 
-    def _tool_start(self, title):
-        self.tool_log(f"\n=== {title}  {time.strftime('%Y-%m-%d %H:%M:%S')} ===\n")
-        name = [n for n in self.sources if n.startswith("Tools")][0]
+    def _tool_start(self, title, stellas=False):
+        """A tool's heading in the window's log, and that log in view (Stella's tools log for her services)."""
+        if stellas and self.iso:
+            name = self.source_named("Stella's tools")
+        else:
+            self.tool_log(f"\n=== {title}  {time.strftime('%Y-%m-%d %H:%M:%S')} ===\n")
+            name = self.source_named("This window")
         if self.source_var.get() != name:
             self.show_source(name)
 
     def run_tool(self, argv, stdin_text=None):
-        """Runs a program and puts its output in the Tools log as it comes. -> exit code (call off the UI thread)."""
+        """Runs a program and puts its output in the window's log as it comes. -> exit code (off the UI thread)."""
         try:
             p = subprocess.Popen(argv, cwd=LLM_DIR, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                                  stderr=subprocess.STDOUT, text=True, bufsize=1)
@@ -900,16 +1337,29 @@ class Panel:
         self.tool_log(f"(finished: {'OK' if code == 0 else 'exit code ' + str(code)})\n")
         return code
 
+    def run_stella_tool(self, unit, legacy_argv, stdin_text=None):
+        """A tool of Stella's: her service (output in her tools log), or, without her own account, the script."""
+        if self.iso:
+            ok, err = svc_run("start", unit)
+            if not ok:
+                self.tool_log(f"{unit} didn't run: {err}\n")
+                self.q.put(lambda: self.show_source(self.source_named("This window")))
+            return 0 if ok else 1
+        return self.run_tool(legacy_argv, stdin_text)
+
     def _while_stopped(self, title, fn):
         """Stops Stella if she runs, does fn, and starts her again if she was running."""
         was = self.running
 
         def work():
             if was:
-                self.tool_log("Stopping Stella first…\n")
-                stop_server() if not service_active() else self._systemctl("stop")
+                if self.iso or service_installed():
+                    svc_run("stop", "stellai")
+                else:
+                    self.tool_log("Stopping Stella first…\n")
+                    stop_server()
             fn()
-        self._tool_start(title)
+        self._tool_start(title, stellas=True)
         self._bg(f"{title}…", work, self.start if was else None)
 
     def health_check(self):
@@ -940,7 +1390,8 @@ class Panel:
                                               "settings (a few minutes). Stella is stopped meanwhile and started "
                                               "again afterwards.\n\nRun it now?"):
             return
-        self._while_stopped("Speed test", lambda: self.run_tool(["bash", path("stellai-tune.sh")]))
+        self._while_stopped("Speed test", lambda: self.run_stella_tool("stellai-tune",
+                                                                       ["bash", path("stellai-tune.sh")]))
 
     def new_key(self):
         from tkinter import messagebox
@@ -950,7 +1401,7 @@ class Panel:
             return
 
         def work():
-            self.run_tool(["bash", path("stellai-new-key.sh")], "y\n")
+            self.run_stella_tool("stellai-newkey", ["bash", path("stellai-new-key.sh"), "--yes"])
             self.key = api_key()
             self.q.put(lambda: (self.key_var.set(self.key if self.key_shown else "•" * 12), self.refresh_qr()))
         self._while_stopped("New API key", work)
@@ -959,31 +1410,325 @@ class Panel:
         from tkinter import filedialog, messagebox
         f = filedialog.askopenfilename(title="Backup to restore", initialdir=path("backups"),
                                        filetypes=[("StellAI backups", "stellai-backup-*.zip"), ("Zip files", "*.zip")])
-        if not f or not messagebox.askyesno("StellAI", f"Put this backup back?\n\n{os.path.basename(f)}\n\n"
-                                                       "Chats and memories go back to how they were then."):
+        if not f:
             return
-        self._while_stopped("Restore backup", lambda: self.run_tool(["bash", path("stellai-restore.sh"), f]))
+        if self.iso and os.path.dirname(os.path.abspath(f)) != os.path.abspath(path("backups")):
+            return messagebox.showinfo("StellAI", f"Pick a backup in {path('backups')} (Stella's account can only "
+                                                  "read her own folder). Copy other backups there first.")
+        if not messagebox.askyesno("StellAI", f"Put this backup back?\n\n{os.path.basename(f)}\n\n"
+                                              "Chats and memories go back to how they were then."):
+            return
+        if self.iso:
+            unit = subprocess.run(["systemd-escape", "--template=stellai-restore@.service", os.path.basename(f)],
+                                  capture_output=True, text=True).stdout.strip()
+            self._while_stopped("Restore backup", lambda: self.run_stella_tool(unit, []))
+        else:
+            self._while_stopped("Restore backup", lambda: self.run_tool(["bash", path("stellai-restore.sh"), f]))
 
     def firewall(self):
-        self._tool_start("Firewall")
+        from tkinter import messagebox
         tool = shutil.which("pkexec")
+        on = ufw_enabled()
+        enable = on is False and messagebox.askyesno(
+            "StellAI", "The firewall is off: every network this computer joins can reach Stella's ports (the API key "
+                       "still protects her).\n\nTurn it on? Only your Tailscale devices, and Stella's ports and SSH "
+                       "from your home network, can then reach this computer. (Asks for your password.)")
+        self._tool_start("Firewall")
 
         def work():
-            if tool:
-                self.tool_log("Asking for your password to update the firewall…\n")
+            if not tool:
+                self.tool_log("pkexec isn't installed. In a terminal: sudo " +
+                              (ROOT_HELPER + " firewall" if os.path.exists(ROOT_HELPER) else path("stellai-firewall.sh")) + "\n")
+                return
+            self.tool_log("Asking for your password to update the firewall…\n")
+            if os.path.exists(ROOT_HELPER):           # root's own copy (never a file in Stella's folder)
+                self.run_tool([tool, ROOT_HELPER, "enable-firewall" if enable else "firewall"])
+            elif not self.iso:
                 self.run_tool([tool, path("stellai-firewall.sh")])
             else:
-                self.tool_log(f"pkexec isn't installed. In a terminal: sudo {path('stellai-firewall.sh')}\n")
+                self.tool_log("Root's helper is missing: run the full setup once.\n")
         self._bg("Updating the firewall…", work)
 
-    def run_detached(self, script):
-        if not os.path.exists(script):
-            return self.note(f"{script} is missing: run the setup again.", RED)
-        subprocess.Popen(["bash", script], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
-                         stderr=subprocess.DEVNULL, start_new_session=True)
+    # ---------------------------------------------------------------- change model
+    def change_model(self):
+        tk, ttk = self.tk, self.ttk
+        if self.model_win is not None and self.model_win.winfo_exists():
+            return self.model_win.lift()
+        if self.states.get("hub") != "on":
+            return self.note("Start Stella first: the model list comes from her.", AMBER)
+        w = self.model_win = tk.Toplevel(self.root, bg=BG)
+        w.title("Stella's model")
+        w.geometry("820x480")
+        info = self.label(w, "Models that fit this computer (the same list as the phone app's Server screen). "
+                             "Switching takes about a minute; chats are kept.", fg=MUTED, size=9, wraplength=780)
+        info.configure(bg=BG)
+        info.pack(anchor="w", padx=12, pady=(10, 6))
+        cols = ("model", "size", "state")
+        tree = ttk.Treeview(w, columns=cols, show="headings", selectmode="browse", height=12)
+        for c, t, wd in (("model", "Model", 470), ("size", "Size", 80), ("state", "", 220)):
+            tree.heading(c, text=t)
+            tree.column(c, width=wd, anchor="w")
+        tree.pack(fill="both", expand=True, padx=12)
+        about = self.label(w, "", fg=MUTED, size=9, wraplength=780)
+        about.configure(bg=BG)
+        about.pack(anchor="w", padx=12, pady=(6, 0))
+        row = tk.Frame(w, bg=BG)
+        row.pack(fill="x", padx=12, pady=10)
+        rows = {}
+
+        def act(kind):
+            sel = tree.selection()
+            if not sel:
+                return
+            key = sel[0]
+
+            def go():
+                try:
+                    r = json.loads(self._hub_post("/server/model" if kind == "switch" else "/server/download",
+                                                  {"key": key}))
+                    msg = r.get("message") or r.get("error") or ""
+                except Exception as e:
+                    msg = str(e)
+                self.q.put(lambda: about.config(text=msg))
+            threading.Thread(target=go, daemon=True).start()
+        sw = self.button(row, "Switch to it", lambda: act("switch"), accent=True)
+        dl = self.button(row, "Download", lambda: act("download"))
+        self.button(row, "Close", w.destroy)
+
+        def on_select(_=None):
+            sel = tree.selection()
+            m = rows.get(sel[0]) if sel else None
+            if not m:
+                return
+            about.config(text=m.get("about", ""))
+            sw.state(["!disabled"] if m.get("installed") and not m.get("current") else ["disabled"])
+            dl.state(["!disabled"] if not m.get("installed") and not (m.get("download") or {}).get("state") ==
+                     "downloading" else ["disabled"])
+        tree.bind("<<TreeviewSelect>>", on_select)
+
+        def refresh():
+            if not w.winfo_exists():
+                return
+
+            def get():
+                try:
+                    st = json.loads(hub_request("GET", "/server", timeout=20))
+                except Exception as e:
+                    st = {"error": str(e), "models": []}
+                self.q.put(lambda: show(st))
+            threading.Thread(target=get, daemon=True).start()
+            w.after(3000, refresh)
+
+        def show(st):
+            if not w.winfo_exists():
+                return
+            sel = tree.selection()
+            for m in st.get("models") or []:
+                d = m.get("download") or {}
+                if m.get("current"):
+                    state = "in use"
+                elif d.get("state") == "downloading":
+                    state = f"downloading {int(100 * d.get('done', 0) / max(1, d.get('total', 0) or 1))}%"
+                elif d.get("state") == "failed" or d.get("error"):
+                    state = "download failed"
+                elif m.get("installed"):
+                    state = "downloaded"
+                else:
+                    state = ""
+                vals = (m.get("label", m["key"]), f"{m.get('size_gb', 0):g} GB", state)
+                rows[m["key"]] = m
+                if tree.exists(m["key"]):
+                    tree.item(m["key"], values=vals)
+                else:
+                    tree.insert("", "end", iid=m["key"], values=vals)
+            if st.get("error") and not rows:
+                about.config(text="Couldn't get the list: " + st["error"])
+            if sel:
+                on_select()
+        refresh()
+
+    def _hub_post(self, route, data):
+        req = urllib.request.Request(f"http://127.0.0.1:{HUB_PORT}{route}", method="POST",
+                                     data=json.dumps(data).encode(),
+                                     headers={"Authorization": "Bearer " + api_key(), "Content-Type": "application/json"})
+        try:
+            with urllib.request.urlopen(req, timeout=30) as r:
+                return r.read().decode("utf-8", "replace")
+        except urllib.error.HTTPError as e:
+            return e.read().decode("utf-8", "replace")
+
+    # ---------------------------------------------------------------- updates
+    def _update_tick(self):
+        self.check_for_updates(quiet=True)
+        self.check_engine()
+        self.root.after(6 * 3600 * 1000, self._update_tick)
+
+    def check_for_updates(self, quiet=True):
+        if not quiet:
+            self.update_label.config(text="Checking GitHub…", fg=MUTED)
+
+        def work():
+            try:
+                plan, version, note = check_updates()
+                self.q.put(lambda: self._show_updates(plan, version, note))
+            except Exception as e:
+                msg = f"Version {VERSION} · couldn't check for updates ({e})"[:160]
+                self.q.put(lambda: self.update_label.config(text=msg, fg=MUTED if quiet else AMBER))
+        threading.Thread(target=work, daemon=True).start()
+
+    def _show_updates(self, plan, version, note):
+        self.pending = plan
+        names = plan.get("names", [])
+        if names:
+            newer = f"{version} is out" if version and version != VERSION else "newer files are out"
+            text, fg = f"Version {VERSION} · {newer} ({len(names)} files): Update now takes a few seconds.", ACCENT
+            self.update_btn.state(["!disabled"])
+        else:
+            text, fg = f"Version {VERSION} · up to date (checked {time.strftime('%H:%M')})", MUTED
+            self.update_btn.state(["disabled"])
+        if note:
+            text, fg = text + "  " + note, AMBER
+        self.update_label.config(text=text, fg=fg)
+
+    def update_now(self):
+        plan = self.pending
+        if not plan or not plan.get("names"):
+            return
+        result = {}
+        self._tool_start("Update")
+
+        def work():
+            self.tool_log(f"Release {plan['tag']} ({update_repo()})\n")
+            if self.iso:      # yours here; hers through her update service
+                result["mine"] = install_updates(plan, lambda m: self.tool_log(m + "\n"), only=OWNER_FILES)
+                if any(n in SERVER_FILES for n in plan["names"]):
+                    self.tool_log("Stella's files: her update service (see Stella's tools log)…\n")
+                    ok, err = svc_run("start", "stellai-update")
+                    self.tool_log("Done.\n" if ok else f"Her update service didn't run: {err}\n")
+                    result["hers"] = ok
+            else:
+                result["mine"] = install_updates(plan, lambda m: self.tool_log(m + "\n"))
+            self.tool_log("Finished.\n")
+
+        def after():
+            self.pending = {}
+            self.update_btn.state(["disabled"])
+            self.check_for_updates(quiet=True)
+            names = set(result.get("mine", []))
+            self._after_update(names, server=result.get("hers") or bool(names & {"stellai_hub.py", "stellai_tune.py",
+                                                                                  LAUNCHER}))
+        self._bg("Updating…", work, after)
+
+    def _after_update(self, names, server=False):
+        from tkinter import messagebox
+        if self.running and server and messagebox.askyesno(
+                "StellAI", "Updated. Restart Stella now to use the new version? (Chats are kept; phones reconnect "
+                           "by themselves.)"):
+            self.restart()
+        if "stellai_panel.py" in names and messagebox.askyesno(
+                "StellAI", "This window was updated too. Reopen it now? (Stella keeps running.)"):
+            self.root.after(1500, self._reopen)
+
+    def _reopen(self):
+        self.root.destroy()
+        os.execv(sys.executable, [sys.executable, os.path.abspath(__file__)])
+
+    # The engine
+    def check_engine(self):
+        def work():
+            latest = engine_latest()
+            self.q.put(lambda: (setattr(self, "engine_new", latest), self._show_engine()))
+        threading.Thread(target=work, daemon=True).start()
+
+    def _show_engine(self):
+        st = engine_status()
+        built = st.get("llama_built")
+        latest = self.engine_new or st.get("llama_latest")
+        rolled = os.path.exists(path("logs", "engine-rollback"))
+        if getattr(self, "engine_running", False):
+            text, fg = "Engine: building the new llama.cpp (Stella keeps running; Stella's tools log shows progress)", AMBER
+            self.engine_btn.state(["disabled"])
+        else:
+            self.engine_btn.state(["!disabled"])
+            if built and latest and latest > built:
+                text, fg = f"Engine: llama.cpp b{built} · b{latest} is out (built here in the background, " \
+                           f"10-30 minutes; switched in only if it works)", ACCENT
+            elif built:
+                text, fg = f"Engine: llama.cpp b{built} ({st.get('backend') or 'cpu'})" + \
+                           (" · the newest" if latest and latest <= built else ""), MUTED
+            else:
+                text, fg = "Engine: llama.cpp (version not known yet: Update engine checks it)", MUTED
+            if st.get("state") == "failed" and st.get("message"):
+                text, fg = text + f" · last update: {st['message']}", AMBER
+            elif rolled:
+                text += " · an update was rolled back (see Stella's tools log)"
+        self.engine_label.config(text=text, fg=fg)
+
+    def update_engine(self):
+        from tkinter import messagebox
+        if not messagebox.askyesno("StellAI", "Build the newest llama.cpp (and whisper.cpp for voice) for this "
+                                              "computer?\n\nIt builds next to the current engine while Stella keeps "
+                                              "running (10-30 minutes, longer on a hard drive), then her model "
+                                              "reloads on it. If it doesn't build or doesn't work, she keeps the "
+                                              "current one by herself."):
+            return
+        if self.iso:
+            self._tool_start("Update engine", stellas=True)
+            ok, err = svc_run("start", "stellai-engine", block=False)
+            if not ok:
+                self.note(f"The engine update didn't start: {err}", RED)
+            self._status_now()
+        else:
+            self._tool_start("Update engine")
+            threading.Thread(target=lambda: (self.run_tool(["bash", path("stellai-engine.sh"), "update"]),
+                                             self.q.put(self._show_engine)), daemon=True).start()
+
+    # Extras and the full setup: the setup in a terminal (it asks for your password for packages)
+    def _setup_copy(self):
+        for f in (os.path.join(OWNER_DIR, "stellai-setup.sh"), os.path.join(HERE, "stellai-setup.sh")):
+            if os.path.exists(f) and (not self.iso or not f.startswith(LLM_DIR + os.sep)):
+                return f
+        return ""
+
+    def extras(self):
+        from tkinter import messagebox
+        setup = self._setup_copy()
+        if not setup:
+            return self.note("The setup isn't in your StellAI folder yet: Check for updates, then Update now.", AMBER)
+        if not messagebox.askyesno("StellAI", "Add or remove extras (3D Modeler, CAD, PCB, web search, photo-to-3D, "
+                                              "Tailscale, firewall, start at boot)?\n\nThe setup opens in a terminal "
+                                              "with just the extras list. Stella's model and engine aren't touched, "
+                                              "and she keeps running."):
+            return
+        if not open_in_terminal(f'bash "{setup}" --extras'):
+            self.note(f"No terminal program found. In a terminal, run: bash {setup} --extras", RED)
+
+    def full_setup(self):
+        from tkinter import messagebox
+        setup = self._setup_copy()
+        if not setup:
+            return self.note("The setup isn't in your StellAI folder yet: Check for updates, then Update now.", AMBER)
+        if not messagebox.askyesno("StellAI", "The full setup runs in a terminal: it detects this computer's hardware "
+                                              "again, offers models ranked for it (or last time's choices), rebuilds "
+                                              "the engine and checks everything (on a hard drive this can take half "
+                                              "an hour). Your chats, memories and models are kept.\n\nStella is "
+                                              "stopped while it runs. Start it now?"):
+            return
+        if not open_in_terminal(f'bash "{setup}"'):
+            self.note(f"No terminal program found. In a terminal, run: bash {setup}", RED)
+
+    # Web chat and the avatar screen: the browser gets a one-time code, not the key
+    def open_chat(self):
+        threading.Thread(target=lambda: subprocess.Popen(
+            ["xdg-open", browser_url()], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+            start_new_session=True), daemon=True).start()
+
+    def open_avatar(self):
+        threading.Thread(target=open_avatar_screen, daemon=True).start()
 
     def open_folder(self, f):
-        os.makedirs(f, exist_ok=True)
+        if not os.path.isdir(f):
+            return self.note(f"{f} doesn't exist yet.", AMBER)
         subprocess.Popen(["xdg-open", f], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
 
     # ---------------------------------------------------------------- plumbing
@@ -1028,24 +1773,48 @@ def _inside(x, y, pts):
 
 def main(argv):
     if "--status" in argv:
+        running = server_running()
         pid = server_pid()
-        running = bool(pid) or service_active()
-        print(f"StellAI Server: {'running' if running else 'stopped'}" + (f" (pid {pid})" if pid else ""))
-        for name, s in part_states(int(settings().get("port") or 8080), running).items():
+        how = " (Stella's own account)" if isolated() else ""
+        print(f"StellAI Server: {'running' if running else 'stopped'}{how}" + (f", pid {pid}" if pid else ""))
+        for name, s in part_states(llama_port(), running).items():
             print(f"  {name}: {s}")
         ex = last_exit()
         if ex and not running:
             print(" ", describe_exit(ex[0], ex[1]))
         return 0
     if "--start" in argv:
-        if service_installed():
-            print("StellAI runs as a system service here: sudo systemctl start stellai")
-            return 0
+        if isolated() or service_installed():
+            ok, err = svc_run("start", "stellai", block=False)
+            print("StellAI Server is starting." if ok else f"Couldn't start it: {err}")
+            return 0 if ok else 1
         p = start_server()
         print("StellAI Server started." if p else "StellAI Server is already running.")
         return 0
     if "--stop" in argv:
+        if isolated() or service_installed():
+            ok, err = svc_run("stop", "stellai")
+            print("Stopped." if ok else f"Couldn't stop it: {err}")
+            return 0 if ok else 1
         return 0 if stop_server() else 1
+    if "--update" in argv:
+        plan, version, note = check_updates()
+        if note:
+            print(note)
+        if not plan["names"]:
+            print(f"Up to date (release {plan['tag']}).")
+            return 0
+        print(f"Updating {len(plan['names'])} files from release {plan['tag']}")
+        if isolated():
+            install_updates(plan, only=OWNER_FILES)
+            if any(n in SERVER_FILES for n in plan["names"]):
+                print("Stella's files: her update service (log: " + path("logs", "tools.log") + ")")
+                ok, err = svc_run("start", "stellai-update")
+                print("Done." if ok else f"Her update service didn't run: {err}")
+        else:
+            install_updates(plan)
+        print("Restart Stella to use them: python3 stellai_panel.py --stop, then --start (or the window).")
+        return 0
     if tell_running_window():
         return 0
     try:

@@ -54,6 +54,8 @@ This list is made by `python3 server/stellai_hub.py --list-routes`; the tests fa
 | DELETE | `/projects/([0-9a-f]{12})(?:/(notes|files)/([0-9a-f]{1,32}))?` | API key |
 | DELETE | `/memories/([0-9a-f]{1,32})` | API key |
 | GET | `/health` | always |
+| POST | `/pair/code` | API key |
+| POST | `/pair/redeem` | no key |
 | GET | `/move/hello` | always |
 | GET | `/move/status` | no key |
 | GET | `/avatar/avatar.js` | no key |

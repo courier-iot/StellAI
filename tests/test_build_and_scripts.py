@@ -45,7 +45,20 @@ if bash:
     made = re.findall(r'applications/([\w-]+)\.desktop" <<EOF', setup)
     check(made.count("stellai") == 1 and not {"stellai-chat", "stellai-server", "stellai-tune", "stellai-doctor"} & set(made),
           "the setup makes one StellAI menu entry", made)
-    check('install_companion stellai_panel.py' in setup and "start-chat.sh <<EOF" not in setup,
+    # the scripts in server/linux get what they need about this computer from launcher.conf
+    conf = setup[setup.index('stella_write "$LLM_DIR/launcher.conf" <<EOF'):]
+    conf = conf[:conf.index("\nEOF\n")]
+    used = set()
+    for name in os.listdir(os.path.join(SERVER, "linux")):
+        if p_ := subprocess.run([bash, "-n", os.path.join(SERVER, "linux", name)], capture_output=True, text=True):
+            check(p_.returncode == 0, f"server/linux/{name} parses", p_.stderr)
+        used |= set(re.findall(r"\$\{?(PORT|PHYS_CORES|LOGICAL_CPUS|NET_CONTEXT|KEY_FILE|STELLAI_REPO|EMBED_MODEL|"
+                               r"WHISPER_MODEL|HUB_RUN_PY)\b", open(os.path.join(SERVER, "linux", name)).read()))
+    missing = [v for v in used if f'\n{v}="${v}"' not in conf]
+    check(not missing, "launcher.conf has every setting the Linux scripts use", missing)
+    check("<<EOF" not in "".join(open(os.path.join(SERVER, "linux", n)).read() for n in os.listdir(os.path.join(SERVER, "linux")))
+          and 'start-server-network.sh" <<EOF' not in setup, "the Linux scripts are plain files, not written by the setup")
+    check('trusted_copy stellai_panel.py' in setup and "start-chat.sh <<EOF" not in setup,
           "the setup installs the StellAI window and no longer the local-only chat")
     for old in ("stellai-chat", "stellai-server", "stellai-tune", "stellai-doctor", "stellai-web-chat", "stellai-avatar"):
         check(old in setup[setup.index("for old in local-llm"):setup.index("rm -f \"$LLM_DIR/start-chat.sh\"")],

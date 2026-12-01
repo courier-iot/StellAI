@@ -160,3 +160,17 @@ Effort is a rough guide: **S** about an hour, **M** an afternoon, **L** a day or
 - [x] Chat sync across devices over Tailscale
 - [x] Renamed to StellAI; assistant named Stella (renameable)
 - [x] Space theme with 8 accent colors
+
+### Linux server: the StellAI window, updates and security (0.38.0-0.39.0)
+
+- [x] **One StellAI window** instead of six menu entries; logs saved and shown, the window stays open on a crash.
+- [x] **Updates without the full setup**: from releases only, every file checked against the release's checksums.
+- [x] **Update engine**: llama.cpp and whisper.cpp built in the background, switched in only if they work, rolled back by themselves.
+- [x] **Extras without the full setup** (`--extras`), and the setup remembers last time's choices.
+- [x] **Stella's own account** (`stellai`, `/opt/stellai`), firewall on, wrong-key blocking, one-time browser codes, security health check.
+- [x] **Keep awake** while Stella runs; **port fallback** when 8080 is taken.
+- [ ] **Find the Linux server crash** from the owner's log (the reason the window was built).
+- [ ] **HTTPS over Tailscale** (`tailscale serve`): the phone app needs to accept https addresses (M).
+- [ ] **Signed releases**: a signing key kept on the owner's PC, checked by the servers before an update (M).
+- [ ] **Remote viewer** (the owner's own app): Tailscale traffic is already allowed through the firewall.
+- [ ] **Tray icon** for the Linux window (S).

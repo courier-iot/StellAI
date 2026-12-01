@@ -470,6 +470,25 @@ def make_http_handler(cfg, chats):
         # llama_port: where the model listens on this computer, so phones follow it if it had to move off a busy port
         return self.send_json(200, {"ok": True, "llama_port": llama_port()})
 
+    # One-time pairing codes (the StellAI window, desktop shortcuts): asked for on this computer with the key,
+    # swapped once for the key by the web chat page
+    @routes.add("POST", "/pair/code")
+    def post_pair_code(self, path, m):
+        if not is_local_address(self.client_address[0]):
+            return self.send_json(403, {"error": "pairing codes are only made for this computer's own browser"})
+        return self.send_json(200, {"code": new_pair_code(), "expires_in": 120})
+
+    @routes.add("POST", "/pair/redeem", access="open")
+    def post_pair_redeem(self, path, m):
+        try:
+            code = json.loads(self.read_body(2000) or b"{}").get("code", "")
+        except ValueError:
+            code = ""
+        if not redeem_pair_code(code):
+            note_wrong_key(self.client_address[0])
+            return self.send_json(403, {"error": "that code is wrong or used up; open the chat again from StellAI"})
+        return self.send_json(200, {"key": cfg.key})
+
     @routes.add("GET", "/move/hello", access="first")
     def get_move_hello(self, path, m):
         return self.send_json(200, move_hello())
@@ -960,6 +979,8 @@ def make_http_handler(cfg, chats):
 
         def dispatch(self, method):
             path = urlparse(self.path).path
+            if is_blocked(self.client_address[0]):     # too many wrong keys from there lately
+                return self.send_json(429, {"error": "too many wrong API keys from this address; try again later"})
             fn, m = routes.find(method, path, "first")
             if fn:
                 return fn(self, path, m)

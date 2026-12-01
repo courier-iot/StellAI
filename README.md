@@ -104,9 +104,9 @@ The context window (how much of a chat Stella holds at once) is sized for the co
 
 ### Automatic updates
 
-Both servers keep themselves up to date from this GitHub repo, checking every 30 minutes. They only install an update when Stella has been idle for a couple of minutes, and your chats, memories, projects, models and settings are never touched.
+Both servers keep themselves up to date from this GitHub repo's releases (GitHub makes one after each successful upload to main, once every test passes), checking every 30 minutes. They only install an update when Stella has been idle for a couple of minutes, and your chats, memories, projects, models and settings are never touched.
 
-- **Linux**: the server program (`stellai_hub.py`) downloads the new version, tests it, then restarts itself. If a new version fails to start, it goes back to the previous one automatically and skips that version. To turn updates off: `touch ~/llm/no-auto-update`. To check right away, tap **Check for updates** on the phone's Server screen. Changes to the setup script itself (new engine builds, launchers) still need a re-run of `stellai-setup.sh`.
+- **Linux**: the server (`stellai_hub.py`) downloads the newest release's files, checks each one against the release's checksum list (`stellai-server-files.sha256`), tests the new server, then restarts itself; the Linux scripts update with it. If a new version fails to start, it goes back to the previous one automatically and skips that version. The StellAI window also has **Update now**, **Update engine** (builds the newest llama.cpp and whisper.cpp in the background and switches only to a build that works) and **Extras…**; none of them needs the full setup. To check right away, tap **Check for updates** on the phone's Server screen.
 - **Windows**: every build on the main branch is published as a release (`windows-v0.1.N`). The app downloads it, checks its checksum, and reinstalls itself silently, without an admin prompt. See *Options* in the app to check now or turn automatic installs off.
 
 ## Set up
@@ -160,7 +160,7 @@ Drawer → **Server** on the phone, or **Server** at the bottom of the desktop c
 
 - **Status**: whether the model is loaded, which model, context size, GPU/CPU, RAM and GPU memory, uptime.
 - **Switch model**: the models that fit this machine are listed with their size. Tap **Download** to fetch one (progress shows; it keeps going if you close the app), then **Switch**. Stella is away for about a minute while the new model loads; chats and settings stay the same. On Linux this rewrites `~/llm/model.conf` and restarts only the model server.
-- **Health check** (*Check everything*): AI model, voice, meaning search, web search, chat database, disk space, backups, PDF reading, diagrams, GitHub, Tailscale and updates, each with a fix when something is wrong. On the server itself: `~/llm/stellai-doctor.sh` (Linux, also *Health check* in the StellAI window) or *Check everything* in the Windows app.
+- **Health check** (*Check everything*): AI model, voice, meaning search, web search, chat database, disk space, backups, PDF reading, diagrams, GitHub, Tailscale and updates, each with a fix when something is wrong. On the server itself: *Health check* in the Linux StellAI window (with a security section: Stella's account, firewall, open ports, key file, SSH, wrong keys) or *Check everything* in the Windows app.
 - **Backups**: every night (between 2 and 5 am when Stella is idle) the server zips your chats, memories, projects, photos, diagrams and wake words into `~/llm/backups` (Windows: `%LOCALAPPDATA%\StellAI\backups`) and keeps the last 14. The GitHub token is left out. *Back up now* makes one immediately, and you can set a second folder (a USB drive, a NAS mount) that every backup is copied to. To restore: `~/llm/stellai-restore.sh` on Linux, or *Restore a backup…* in the Windows app; the old database is kept beside the restored one.
 
 ## Avatar screen

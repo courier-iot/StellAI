@@ -49,10 +49,10 @@ def wait_until_idle(max_wait=6 * 3600, quiet=120):
 
 
 def _fetch(url, token="", timeout=60):
-    headers = {"User-Agent": "StellAI-updater"}
-    if token:
-        headers["Authorization"] = f"Bearer {token}"
-    with urllib.request.urlopen(urllib.request.Request(url, headers=headers), timeout=timeout) as r:
+    req = urllib.request.Request(url, headers={"User-Agent": "StellAI-updater"})
+    if token:      # not passed on to the download servers GitHub redirects to
+        req.add_unredirected_header("Authorization", f"Bearer {token}")
+    with urllib.request.urlopen(req, timeout=timeout) as r:
         return r.read()
 
 
@@ -127,15 +127,49 @@ def self_test():
 
 
 RAW_BASE = os.environ.get("STELLAI_UPDATE_BASE", "https://raw.githubusercontent.com")
+API_BASE = os.environ.get("STELLAI_UPDATE_API", "https://api.github.com")
+MANIFEST_NAME = "stellai-server-files.sha256"
 
 
-def check_for_update(repo, token="", path="server/stellai_hub.py"):
-    """Downloads the hub from GitHub; if it differs from this file and passes its self-test, installs it.
+# Updates come only from finished releases (GitHub builds one after a successful upload to main), never from the
+# newest upload, so a server can't pick up half an upload. Each release carries stellai-server-files.sha256 (made
+# by build.yml); every file is checked against it before it's used.
+def latest_release(repo, token=""):
+    """(tag, {path: sha256}) of the newest release. Raises when it has no file list (releases before 0.39.0)."""
+    info = json.loads(_fetch(f"{API_BASE}/repos/{repo}/releases/latest", token))
+    tag = info["tag_name"]
+    url = next((a.get("browser_download_url") for a in info.get("assets") or [] if a.get("name") == MANIFEST_NAME), "")
+    if not url:
+        raise RuntimeError(f"release {tag} has no {MANIFEST_NAME} (made before 0.39.0); waiting for a newer release")
+    sums = {}
+    for line in _fetch(url, token).decode("utf-8", "replace").splitlines():
+        parts = line.split()
+        if len(parts) == 2 and re.fullmatch(r"[0-9a-f]{64}", parts[0]):
+            sums[parts[1].lstrip("*")] = parts[0]
+    return tag, sums
+
+
+def fetch_verified(repo, tag, sums, path, token=""):
+    """A file of that release, checked against its checksum."""
+    import hashlib
+    want = sums.get(path)
+    if not want:
+        raise RuntimeError(f"{path} isn't in release {tag}'s file list")
+    data = _fetch(f"{RAW_BASE}/{repo}/{tag}/{path}", token)
+    if hashlib.sha256(data).hexdigest() != want:
+        raise RuntimeError(f"{path} doesn't match release {tag}'s checksum; not using it")
+    return data
+
+
+def check_for_update(repo, token="", path="server/stellai_hub.py", tag=None, sums=None):
+    """Downloads the hub of the newest release; if it differs from this file and passes its self-test, installs it.
 
     Returns True when a new version was installed (the caller restarts)."""
     import hashlib
     me = os.path.abspath(sys.argv[0] if sys.argv[0].endswith(".py") else __file__)
-    new = _fetch(f"{RAW_BASE}/{repo}/HEAD/{path}", token)
+    if tag is None:
+        tag, sums = latest_release(repo, token)
+    new = fetch_verified(repo, tag, sums, path, token)
     with open(me, "rb") as f:
         cur = f.read()
     digest = hashlib.sha256(new).hexdigest()
@@ -156,7 +190,7 @@ def check_for_update(repo, token="", path="server/stellai_hub.py"):
         os.remove(staged)
         detail = (p.stderr or p.stdout).strip().splitlines()[-1:] or ["no output"]
         raise RuntimeError(f"the new version failed its self-test ({detail[0][:200]}); keeping this one")
-    log("update downloaded and checked; installing when Stella is idle")
+    log(f"update to {tag} downloaded and checked; installing when Stella is idle")
     if not wait_until_idle(quiet=IDLE_QUIET):
         os.remove(staged)
         return False
@@ -166,28 +200,97 @@ def check_for_update(repo, token="", path="server/stellai_hub.py"):
     return True
 
 
-def update_companions(repo, token=""):
-    """Files that live next to the hub and update with it: the model catalog (stellai_tune.py). Best effort."""
-    if getattr(sys, "frozen", False):
+# Linux installs from 0.39.0 on (they have launcher.conf): the scripts in server/linux update together with the
+# hub; running scripts keep their old copy until they're started again. The StellAI window and the setup's copy live
+# in the owner's own folder and update themselves there (the hub mustn't change what the owner runs); root's helper
+# only changes with the setup.
+LINUX_COMPANIONS = ("linux/start-server-network.sh", "linux/stellai-firewall.sh", "linux/stellai-tune.sh",
+                    "linux/stellai-doctor.sh", "linux/stellai-new-key.sh", "linux/stellai-restore.sh",
+                    "linux/stellai-engine.sh")
+
+
+def companion_ok(name, data):
+    """A downloaded companion must at least parse: Python compiles, shell scripts pass bash -n."""
+    if name.endswith(".py"):
+        compile(data, name, "exec")
         return
+    import shutil
+    import tempfile
+    bash = shutil.which("bash")
+    if not bash:
+        raise RuntimeError("no bash to check it with")
+    with tempfile.NamedTemporaryFile(suffix=".sh", delete=False) as t:
+        t.write(data)
+    try:
+        p = subprocess.run([bash, "-n", t.name], capture_output=True, text=True, timeout=30)
+    finally:
+        os.remove(t.name)
+    if p.returncode != 0:
+        raise RuntimeError(f"it doesn't parse: {p.stderr.strip()[:200]}")
+
+
+def update_companions(repo, token="", tag=None, sums=None):
+    """Files that live next to the hub and update with it: the model catalog (stellai_tune.py), and on Linux
+    installs the StellAI window, the setup and the launcher scripts. Best effort; returns the names updated."""
+    if getattr(sys, "frozen", False):
+        return []
+    if tag is None:
+        tag, sums = latest_release(repo, token)
     here = os.path.dirname(os.path.abspath(sys.argv[0] if sys.argv[0].endswith(".py") else __file__))
-    for name in ("stellai_tune.py",):
+    names = ["stellai_tune.py"]
+    if os.path.exists(os.path.join(here, "launcher.conf")):
+        names += LINUX_COMPANIONS
+    updated = []
+    for name in names:
         try:
-            new = _fetch(f"{RAW_BASE}/{repo}/HEAD/server/{name}", token)
-            compile(new, name, "exec")
-            dest = os.path.join(here, name)
+            new = fetch_verified(repo, tag, sums, f"server/{name}", token)
+            dest = os.path.join(here, os.path.basename(name))
             try:
                 with open(dest, "rb") as f:
                     if f.read() == new:
                         continue
             except OSError:
                 pass
+            companion_ok(name, new)
             with open(dest + ".tmp", "wb") as f:
                 f.write(new)
+            if name.endswith(".sh") or name == "stellai_panel.py":
+                os.chmod(dest + ".tmp", 0o755)
             os.replace(dest + ".tmp", dest)
-            log(f"updated {name}")
+            updated.append(os.path.basename(name))
+            log(f"updated {os.path.basename(name)}")
         except Exception as e:
             log(f"couldn't update {name}: {e}")
+    return updated
+
+
+def update_once(repo, token_file=""):
+    """One check and install, for the stellai-update service; the running hub (if any) uses it after a restart."""
+    token = ""
+    if token_file:
+        try:
+            with open(token_file) as f:
+                token = f.read().strip()
+        except OSError:
+            pass
+    print(f"=== Update  {time.strftime('%Y-%m-%d %H:%M:%S')} ===", flush=True)
+    try:
+        tag, sums = latest_release(repo, token)
+    except Exception as e:
+        print(f"Couldn't check github.com/{repo}: {e}")
+        return 1
+    print(f"Newest release: {tag}")
+    ACTIVITY["last"] = 0          # nothing else runs in this process: no waiting for a quiet moment
+    names = update_companions(repo, token, tag, sums)
+    try:
+        hub = check_for_update(repo, token, tag=tag, sums=sums)
+    except Exception as e:
+        print(f"The hub wasn't updated: {e}")
+        hub = False
+    if hub:
+        names.append("stellai_hub.py")
+    print(("Updated: " + ", ".join(names) + ". Restart Stella to use them.") if names else "Everything is up to date.")
+    return 0
 
 
 UPDATE_INTERVAL = int(os.environ.get("STELLAI_UPDATE_INTERVAL", "1800"))   # 30 minutes
@@ -195,7 +298,7 @@ IDLE_QUIET = int(os.environ.get("STELLAI_IDLE_QUIET", "120"))             # no r
 
 
 # The update check runs every UPDATE_INTERVAL; "Check for updates" in the apps (POST /server/update) wakes it early.
-UPDATER = {"repo": "", "last_check": 0, "last_result": ""}
+UPDATER = {"repo": "", "last_check": 0, "last_result": "", "release": ""}
 UPDATE_WAKE = threading.Event()
 
 
@@ -217,9 +320,11 @@ def updater_loop(repo, token="", interval=None):
         UPDATE_WAKE.clear()
         UPDATER["last_check"] = int(time.time() * 1000)
         try:
-            update_companions(repo, token)
-            UPDATER["last_result"] = "up to date"
-            if check_for_update(repo, token):
+            tag, sums = latest_release(repo, token)
+            UPDATER["release"] = tag
+            update_companions(repo, token, tag, sums)
+            UPDATER["last_result"] = f"up to date ({tag})"
+            if check_for_update(repo, token, tag=tag, sums=sums):
                 log("installed an update from GitHub; restarting the hub (chats and settings are kept)")
                 global EXIT_CODE
                 EXIT_CODE = RESTART_CODE

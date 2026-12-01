@@ -918,20 +918,77 @@ def clean_transcript(text: str) -> str:
 
 
 _WRONG_KEYS = {}   # address -> [count since last log line, time of last log line]
+_WRONG_TIMES = {}  # address -> times of recent wrong keys (for blocking)
+_BLOCKED = {}      # address -> blocked until (time)
+WRONG_LIMIT = int(os.environ.get("STELLAI_WRONG_LIMIT", "20"))   # wrong keys in WRONG_WINDOW seconds ...
+WRONG_WINDOW = 600
+BLOCK_FOR = int(os.environ.get("STELLAI_BLOCK_FOR", "900"))     # ... block that address for this long
+WRONG_SEEN = {}    # address -> [total wrong keys, last time] (for the health check)
 
 
 def note_wrong_key(addr):
     """Someone used a wrong API key: say so in the activity log (at most once a minute per address), so a
-    stranger knocking, or a phone still holding an old key, doesn't go unnoticed."""
+    stranger knocking, or a phone still holding an old key, doesn't go unnoticed. After WRONG_LIMIT wrong keys in
+    10 minutes the address is blocked for 15 minutes (this computer itself never is)."""
     now = time.time()
     entry = _WRONG_KEYS.setdefault(addr, [0, 0.0])
     entry[0] += 1
+    seen = WRONG_SEEN.setdefault(addr, [0, 0.0])
+    seen[0] += 1
+    seen[1] = now
     if now - entry[1] >= 60:
         log(f"wrong API key from {addr}" + (f" ({entry[0]} tries)" if entry[0] > 1 else "")
             + ": if that's one of your devices, pair it again (Settings → Scan to connect)")
         entry[0], entry[1] = 0, now
+    times = [t for t in _WRONG_TIMES.get(addr, []) if now - t < WRONG_WINDOW] + [now]
+    _WRONG_TIMES[addr] = times
+    if len(times) >= WRONG_LIMIT and not is_local_address(addr) and not is_blocked(addr):
+        _BLOCKED[addr] = now + BLOCK_FOR
+        log(f"blocked {addr} for {BLOCK_FOR // 60} minutes after {len(times)} wrong API keys")
     if len(_WRONG_KEYS) > 500:
         _WRONG_KEYS.clear()
+        _WRONG_TIMES.clear()
+    if len(WRONG_SEEN) > 200:
+        for a in sorted(WRONG_SEEN, key=lambda a: WRONG_SEEN[a][1])[:100]:
+            WRONG_SEEN.pop(a, None)
+
+
+def is_local_address(addr):
+    return addr in ("127.0.0.1", "::1", "localhost") or str(addr).startswith("127.")
+
+
+def is_blocked(addr):
+    until = _BLOCKED.get(addr)
+    if until and until > time.time():
+        return True
+    _BLOCKED.pop(addr, None)
+    return False
+
+
+def blocked_addresses():
+    return {a: int(u - time.time()) for a, u in list(_BLOCKED.items()) if u > time.time()}
+
+
+# One-time pairing codes: the StellAI window and the desktop shortcuts open the web chat with a code instead of
+# the API key, so the key never lands in the browser's history. A code works once, for two minutes.
+_PAIR_CODES = {}   # code -> expires
+PAIR_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
+
+
+def new_pair_code():
+    import secrets
+    now = time.time()
+    for c, exp in list(_PAIR_CODES.items()):
+        if exp < now:
+            _PAIR_CODES.pop(c, None)
+    code = "".join(secrets.choice(PAIR_ALPHABET) for _ in range(12))
+    _PAIR_CODES[code] = now + 120
+    return code
+
+
+def redeem_pair_code(code):
+    exp = _PAIR_CODES.pop(str(code or "").upper(), None)
+    return bool(exp and exp > time.time())
 
 
 def key_ok(given: str, expected: str) -> bool:

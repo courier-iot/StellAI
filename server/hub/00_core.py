@@ -22,6 +22,7 @@ import argparse
 import hmac
 import io
 import json
+import os
 import re
 import socket
 import base64
