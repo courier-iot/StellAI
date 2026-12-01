@@ -293,7 +293,7 @@ def update_once(repo, token_file=""):
     return 0
 
 
-UPDATE_INTERVAL = int(os.environ.get("STELLAI_UPDATE_INTERVAL", "1800"))   # 30 minutes
+UPDATE_INTERVAL = int(os.environ.get("STELLAI_UPDATE_INTERVAL", "43200"))   # 12 hours ("Check for updates" checks at once)
 IDLE_QUIET = int(os.environ.get("STELLAI_IDLE_QUIET", "120"))             # no requests for 2 minutes
 
 

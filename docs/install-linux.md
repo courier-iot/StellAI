@@ -110,7 +110,7 @@ permissions, whether SSH accepts passwords, and wrong API keys in the last day.
 ## Later
 
 - **Updates** come only from finished releases (GitHub makes one after each successful upload), and every file is
-  checked against the release's checksum list before it's used. The server checks every 30 minutes and updates
+  checked against the release's checksum list before it's used. The server checks every 12 hours and updates
   itself when Stella is idle; the StellAI window checks when it opens (**Update now**, or
   `python3 ~/.local/share/stellai/stellai_panel.py --update`). Nothing is rebuilt.
 - **The engine** (llama.cpp, whisper.cpp): **Update engine** in the window. It builds the newest release next to

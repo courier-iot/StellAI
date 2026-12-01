@@ -9735,7 +9735,7 @@ def update_once(repo, token_file=""):
     return 0
 
 
-UPDATE_INTERVAL = int(os.environ.get("STELLAI_UPDATE_INTERVAL", "1800"))   # 30 minutes
+UPDATE_INTERVAL = int(os.environ.get("STELLAI_UPDATE_INTERVAL", "43200"))   # 12 hours ("Check for updates" checks at once)
 IDLE_QUIET = int(os.environ.get("STELLAI_IDLE_QUIET", "120"))             # no requests for 2 minutes
 
 
@@ -17802,7 +17802,7 @@ def parse_args(argv=None):
                                                  "automatically)")
     p.add_argument("--modeling-dir", default="", help="3D Modeler workspaces and inbox (default: 3d next to the "
                                                       "chat database)")
-    p.add_argument("--update-repo", default="", help="owner/repo to self-update from every 30 minutes (Linux)")
+    p.add_argument("--update-repo", default="", help="owner/repo to self-update from every 12 hours (Linux)")
     p.add_argument("--update-token-file", default="", help="GitHub token for a private update repo")
     return p.parse_args(argv)
 
@@ -17934,7 +17934,7 @@ def main():
             except OSError:
                 pass
         threading.Thread(target=updater_loop, args=(cfg.update_repo, token), daemon=True).start()
-        log(f"auto-update: checking github.com/{cfg.update_repo} every 30 minutes")
+        log(f"auto-update: checking github.com/{cfg.update_repo} every 12 hours")
         DOCTOR["update"] = f"automatic, from github.com/{cfg.update_repo}"
     try:
         web.serve_forever()

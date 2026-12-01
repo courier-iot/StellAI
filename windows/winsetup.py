@@ -1845,7 +1845,7 @@ def autostart(enable=None):
 
 # ============================================================================ self-update
 UPDATE_REPO = "courier-iot/StellAI"
-UPDATE_EVERY = 30 * 60   # seconds
+UPDATE_EVERY = 12 * 60 * 60   # seconds (Check now checks at once)
 DETACHED = 0x00000008 | 0x00000200 if os.name == "nt" else 0   # DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP
 
 

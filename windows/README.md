@@ -60,7 +60,7 @@ llama.cpp publishes CUDA builds for several CUDA versions. A build newer than yo
 
 ## Updates
 
-The app checks this repo's releases every 30 minutes. When there's a newer version it downloads it, checks the SHA-256 checksum published with it, waits until Stella has been idle for 2 minutes, then reinstalls itself silently and restarts in the tray. Your models, chats, memories, projects and settings (all in `%LOCALAPPDATA%\StellAI`) stay as they are.
+The app checks this repo's releases every 12 hours (Check now checks at once). When there's a newer version it downloads it, checks the SHA-256 checksum published with it, waits until Stella has been idle for 2 minutes, then reinstalls itself silently and restarts in the tray. Your models, chats, memories, projects and settings (all in `%LOCALAPPDATA%\StellAI`) stay as they are.
 
 Under *Options* you can see the version, **Check now** / **Install now**, and turn automatic installs off (it then only tells you an update is available).
 

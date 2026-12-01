@@ -520,7 +520,8 @@ if [[ $ISOLATE == 1 ]]; then
     warn "Couldn't switch to the stellai group here; log out and back in, then run the setup again if anything fails."
   fi
   # keep sudo's password fresh during long builds (stops when this script ends)
-  ( while kill -0 $$ 2>/dev/null; do sudo -n true 2>/dev/null; sleep 50; done ) &
+  # (its output goes nowhere, so nothing waits on it after the setup ends)
+  ( while kill -0 $$ 2>/dev/null; do sudo -n true 2>/dev/null; sleep 20; done ) >/dev/null 2>&1 </dev/null &
   # An install from before 0.39.0 lives in ~/llm and runs as you: it moves (chats, models and settings come along)
   if [[ -d "$HOME/llm" && ! -L "$HOME/llm" && ! -e "$LLM_DIR/launcher.conf" && -e "$HOME/llm/model.conf" ]]; then
     say "Moving Stella from ~/llm to $LLM_DIR"

@@ -124,8 +124,8 @@ fun AvatarScreen(onDone: () -> Unit) {
             }
             loadError = when {
                 m.startsWith("HTTP 404") -> "Your StellAI server is older than this app and doesn't have the avatar screen yet. " +
-                    "Update it: on Windows, StellAI updates itself from GitHub within 30 minutes once a new version is " +
-                    "published (or reinstall the latest installer); on Linux, run stellai-setup.sh again."
+                    "Update it: tap Check for updates on the Server screen (servers also check by themselves every " +
+                    "12 hours), or reinstall the latest Windows installer."
                 m.startsWith("HTTP 401") -> "The server refused the API key. Check it in Settings."
                 else -> "Couldn't reach the server: ${app.engine.friendlyError(e)}"
             }

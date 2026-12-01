@@ -746,7 +746,7 @@ class App:
         self.update_btn = ttk.Button(urow, text="Check now", command=self.update_button)
         self.update_btn.pack(side="right")
         self.autoupd_var = tk.BooleanVar(value=self.cfg.get("auto_update", True))
-        ttk.Checkbutton(opts, text="Install updates automatically (checks GitHub every 30 minutes, "
+        ttk.Checkbutton(opts, text="Install updates automatically (checks GitHub every 12 hours, "
                                    "installs when Stella is idle)", variable=self.autoupd_var,
                         style="Panel.TCheckbutton",
                         command=lambda: self.cfg.set(auto_update=self.autoupd_var.get())).pack(anchor="w", pady=(4, 0))

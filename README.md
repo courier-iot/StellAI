@@ -104,7 +104,7 @@ The context window (how much of a chat Stella holds at once) is sized for the co
 
 ### Automatic updates
 
-Both servers keep themselves up to date from this GitHub repo's releases (GitHub makes one after each successful upload to main, once every test passes), checking every 30 minutes. They only install an update when Stella has been idle for a couple of minutes, and your chats, memories, projects, models and settings are never touched.
+Both servers keep themselves up to date from this GitHub repo's releases (GitHub makes one after each successful upload to main, once every test passes), checking every 12 hours (Check for updates checks at once). They only install an update when Stella has been idle for a couple of minutes, and your chats, memories, projects, models and settings are never touched.
 
 - **Linux**: the server (`stellai_hub.py`) downloads the newest release's files, checks each one against the release's checksum list (`stellai-server-files.sha256`), tests the new server, then restarts itself; the Linux scripts update with it. If a new version fails to start, it goes back to the previous one automatically and skips that version. The StellAI window also has **Update now**, **Update engine** (builds the newest llama.cpp and whisper.cpp in the background and switches only to a build that works) and **Extras…**; none of them needs the full setup. To check right away, tap **Check for updates** on the phone's Server screen.
 - **Windows**: every build on the main branch is published as a release (`windows-v0.1.N`). The app downloads it, checks its checksum, and reinstalls itself silently, without an admin prompt. See *Options* in the app to check now or turn automatic installs off.

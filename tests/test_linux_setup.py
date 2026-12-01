@@ -112,6 +112,7 @@ for a in "$@"; do [[ $prev == -o ]] && out=$a; prev=$a; done
 if [[ -n $out ]]; then mkdir -p "$(dirname "$out")"; echo "fake download" > "$out"; exit 0; fi
 exit 1''')
 fake("pgrep", "exit 1")
+fake("systemd-detect-virt", 'echo none; exit 1')     # (like a normal PC: the zram and firewall parts run too)
 
 # an install from before 0.39.0, in ~/llm, running as you
 old = os.path.join(HOME, "llm")
@@ -135,9 +136,18 @@ setup = os.path.join(SERVER, "stellai-setup.sh")
 
 def run(*args, drop=()):
     e = {k: v for k, v in env.items() if k not in drop}
-    p = subprocess.run(RUN_AS + ["env", "-i"] + [f"{k}={v}" for k, v in e.items()] + ["bash", setup, *args],
-                       input="\n" * 200, capture_output=True, text=True, timeout=int(os.environ.get("SETUP_TIMEOUT", "900")), cwd=T)
-    return p.returncode, p.stdout + p.stderr
+    try:
+        p = subprocess.run(RUN_AS + ["env", "-i"] + [f"{k}={v}" for k, v in e.items()] + ["bash", setup, *args],
+                           input="\n" * 200, capture_output=True, text=True, timeout=int(os.environ.get("SETUP_TIMEOUT", "150")),
+                           cwd=T, start_new_session=True)
+        return p.returncode, p.stdout + p.stderr
+    except subprocess.TimeoutExpired as ex:
+        # where it got stuck: the last lines it printed and the last commands it ran
+        subprocess.run(["pkill", "-9", "-f", setup])
+        out = (ex.stdout or b"").decode("utf-8", "replace") if isinstance(ex.stdout, bytes) else (ex.stdout or "")
+        last = open(LOG).read().splitlines()[-15:] if os.path.exists(LOG) else []
+        print("TIMED OUT. Last output:\n" + out[-2000:] + "\nLast commands:\n" + "\n".join(last), flush=True)
+        return 124, out
 
 
 code, out = run()
