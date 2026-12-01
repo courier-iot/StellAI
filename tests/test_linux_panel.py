@@ -1,0 +1,114 @@
+"""The StellAI window for Linux (server/stellai_panel.py), without a screen: it starts the real launcher in the
+background, sees it running, follows its log, notices a crash and why, stops it cleanly, and cleans log text
+(no API key, no colour codes, no QR blocks) for copying."""
+import os
+import shutil
+import subprocess
+import sys
+import time
+
+from helpers import KEY_FOR_LAUNCHER as KEY, SERVER, check, done, linux_launcher_dir
+
+if not shutil.which("bash"):
+    print("no bash: skipped")
+    done()
+    sys.exit(0)
+
+
+def load_panel(llm_dir):
+    """A fresh copy of the panel module pointed at llm_dir."""
+    os.environ["STELLAI_DIR"] = llm_dir
+    sys.modules.pop("stellai_panel", None)
+    sys.path.insert(0, SERVER)
+    import stellai_panel
+    return stellai_panel
+
+
+def wait_for(cond, secs=20):
+    end = time.time() + secs
+    while time.time() < end:
+        if cond():
+            return True
+        time.sleep(0.2)
+    return False
+
+
+# ---- text helpers
+sp = load_panel(linux_launcher_dir("exit 1\n"))
+check(sp.clean_line("\x1b[1;32m==> hi\x1b[0m key " + KEY, KEY) == "==> hi key [API key hidden]",
+      "colour codes and the key are taken out", sp.clean_line("\x1b[1;32m==> hi\x1b[0m key " + KEY, KEY))
+check(sp.clean_text("a\n█▀▄ █\nb", KEY) == "a\nb", "QR code lines are left out of copies")
+check(sp.line_kind("!! Stella's model stopped") == "bad" and sp.line_kind("CUDA error: out of memory") == "warn"
+      and sp.line_kind("hub up") == "", "error lines are marked")
+check(sp.pair_link("http://100.1.2.3:8080", "abc") == "stellai://pair?url=http%3A%2F%2F100.1.2.3%3A8080&key=abc",
+      "the pairing link matches the phone app's format (same as Windows)")
+check("segmentation fault" in sp.describe_exit("crashed", "139") and "memory" in sp.describe_exit("crashed", "137"),
+      "crash reasons are told in words")
+
+# LogTail: follows a growing file, only whole lines, and starts over when server.log points at a new run
+d = sp.path("logs")
+os.makedirs(d, exist_ok=True)
+open(os.path.join(d, "a.log"), "w").write("one\ntwo\npart")
+os.symlink("a.log", os.path.join(d, "x.log"))
+t = sp.LogTail(os.path.join(d, "x.log"))
+r1 = t.poll()
+check(r1 == (True, "one\ntwo\n"), "the first read shows whole lines", r1)
+open(os.path.join(d, "a.log"), "a").write("ial\nthree\n")
+r2 = t.poll()
+check(r2 == (False, "partial\nthree\n"), "then what was added", r2)
+check(t.poll() == (False, ""), "nothing new: nothing")
+open(os.path.join(d, "b.log"), "w").write("new run\n")
+os.remove(os.path.join(d, "x.log"))
+os.symlink("b.log", os.path.join(d, "x.log"))
+check(t.poll() == (True, "new run\n"), "a new run starts the view over")
+big = os.path.join(d, "big.log")
+open(big, "w").write("".join(f"line {i}\n" for i in range(200_000)))
+r = sp.LogTail(big).poll()
+check(r[1].startswith("line ") and r[1].endswith("line 199999\n") and len(r[1]) <= sp.LogTail.FIRST,
+      "a big log shows its end, starting at a whole line", r[1][:30])
+
+# settings
+sp.save_settings(start_on_open=False)
+check(sp.settings()["start_on_open"] is False and sp.settings()["port"] == 8080, "window options are saved")
+
+# ---- a model that keeps crashing: the window's start, then the crash and its reason
+os.environ["STELLAI_RETRY_DELAY"] = "0"
+crash = ('[[ "$1" == --help ]] && { echo usage; exit 0; }\n'
+         'echo "llama_model_load: error loading model: tensor data is not within the file bounds"\nexit 1\n')
+sp = load_panel(linux_launcher_dir(crash))
+proc = sp.start_server()
+check(proc is not None, "Start runs the launcher")
+proc.wait(timeout=60)
+check(sp.server_pid() is None, "after giving up, it no longer counts as running")
+ex = sp.last_exit()
+check(ex and ex[0] == "crashed", "the window can tell it crashed", ex)
+time.sleep(0.5)
+log = sp.clean_text(sp.read_whole(sp.path("logs", "server.log")), KEY)
+check("tensor data is not within the file bounds" in log and "stopped 3 times in a row" in log,
+      "the model's error is in the log the window shows", log[-600:])
+check("Copy log" in sp.describe_exit(*ex[:2]), "the window says to copy it")
+
+# ---- a model that runs: running, the second Start does nothing, Stop stops everything
+ok = '[[ "$1" == --help ]] && { echo usage; exit 0; }\necho "server is listening"\nexec sleep 300\n'
+sp = load_panel(linux_launcher_dir(ok))
+proc = sp.start_server()
+check(wait_for(lambda: sp.server_pid() == proc.pid), "the window finds the launcher it started",
+      (sp.server_pid(), proc.pid))
+check(sp.start_server() is None, "a second Start doesn't start a second server")
+check(wait_for(lambda: "server is listening" in sp.read_whole(sp.path("logs", "server.log"))),
+      "its output reaches logs/server.log")
+check(KEY not in sp.read_whole(sp.path("logs", "server.log")), "without the API key")
+check(sp.stop_server(timeout=20), "Stop stops it")
+proc.wait(timeout=5)
+check(sp.server_pid() is None and sp.last_exit()[0] == "stopped", "and it is recorded as stopped, not crashed",
+      sp.last_exit())
+left = subprocess.run(["pgrep", "-f", sp.LLM_DIR], capture_output=True, text=True).stdout.split()
+check(not left, "nothing of it is left running", left)
+for pid in left:
+    subprocess.run(["kill", "-9", pid])
+
+# ---- the command line: --status
+p = subprocess.run([sys.executable, os.path.join(SERVER, "stellai_panel.py"), "--status"], capture_output=True,
+                   text=True, env=dict(os.environ, STELLAI_DIR=sp.LLM_DIR), timeout=30)
+check(p.returncode == 0 and "StellAI Server: stopped" in p.stdout, "--status works", p.stdout + p.stderr)
+done()

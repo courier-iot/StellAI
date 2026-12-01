@@ -37,7 +37,7 @@ To install a newer build over an older one, you may need to uninstall the old on
 
 The AI runs on your computer. Pick one:
 
-- **Linux** (Linux Mint, Ubuntu): run `server/stellai-setup.sh`. It detects your hardware, builds llama.cpp for your GPU and creates the **StellAI Server** launcher. Step by step: [docs/install-linux.md](docs/install-linux.md).
+- **Linux** (Linux Mint, Ubuntu): run `server/stellai-setup.sh`. It detects your hardware, builds llama.cpp for your GPU and adds the **StellAI** window to the menu (start and stop Stella, pair phones, logs and tools). Step by step: [docs/install-linux.md](docs/install-linux.md).
 - **Proxmox VE** (a server running VMs): run `server/stellai-proxmox.sh` on the Proxmox host. It installs the NVIDIA driver on the host, creates an LXC container for Stella with the graphics cards shared into it (no PCIe passthrough, so HP Gen8 servers work), and runs the normal setup inside it, as a service that starts with the host. Step by step: [docs/install-proxmox.md](docs/install-proxmox.md).
 - **Windows 10/11 (preview)**: install `StellAI-Setup.exe` from the "Build Windows installer" Actions run. See [windows/README.md](windows/README.md).
 
@@ -62,7 +62,7 @@ A small second model (Qwen3.5 2B, or 0.8B on smaller machines) runs next to Stel
 
 ### Test run and the MTP speed-up
 
-After installing, the test run loads the model, measures how fast it writes and reads, and checks the conversation length really fits (halving it until it loads). Models with **Multi-Token Prediction** (Qwen3.5/3.6 MTP versions) are then tried with llama.cpp's MTP speed-up. It's kept only if it's at least 10% faster on this computer: it helps a lot on some machines and is slower on others. Results go into the settings. To run it again: **StellAI Speed Test** in the Linux menu (close StellAI Server first), or **Test & tune** in the Windows app.
+After installing, the test run loads the model, measures how fast it writes and reads, and checks the conversation length really fits (halving it until it loads). Models with **Multi-Token Prediction** (Qwen3.5/3.6 MTP versions) are then tried with llama.cpp's MTP speed-up. It's kept only if it's at least 10% faster on this computer: it helps a lot on some machines and is slower on others. Results go into the settings. To run it again: **Speed test** in the Linux StellAI window, or **Test & tune** in the Windows app.
 
 ### Tuned automatically for your hardware
 
@@ -111,7 +111,7 @@ Both servers keep themselves up to date from this GitHub repo, checking every 30
 
 ## Set up
 
-1. On the laptop or desktop (whichever is your server), start **StellAI Server**. It shows the **server address** and **API key** and a QR code. In the app, tap **Settings → Scan to connect**, scan the code and tap **Connect** (the phone's camera app works too).
+1. On the laptop or desktop (whichever is your server), start Stella (**StellAI** in the Linux menu, or the Windows app). It shows the **server address** and **API key** and a QR code. In the app, tap **Settings → Scan to connect**, scan the code and tap **Connect** (the phone's camera app works too).
 2. In the app's **Settings**, enter both and tap **Test connection**. Both lines should show ✓.
 3. **Use the Tailscale address** (`http://100.x.x.x:8080`) so the app works both at home and away. Install Tailscale on the phone and sign in with the same account as the server.
 
@@ -152,7 +152,7 @@ To test it, use two computers with StellAI installed (any model on the second): 
 
 ## Desktop chat
 
-Chat with Stella from any computer's browser at **http://SERVER:8092** (on the server itself: *StellAI Web Chat* in the Linux menu, or *Open chat in browser* in the Windows app). It's the same chats as your phones, synced live, with modes, projects (including adding files by drag and drop), the library, reminders and lists, photos (paste or the camera button), diagrams and the context meter. Enter the API key once per browser. Phone actions (alarms, apps, texts) only work on the phone.
+Chat with Stella from any computer's browser at **http://SERVER:8092** (on the server itself: *Web chat* in the Linux StellAI window, or *Open chat in browser* in the Windows app). It's the same chats as your phones, synced live, with modes, projects (including adding files by drag and drop), the library, reminders and lists, photos (paste or the camera button), diagrams and the context meter. Enter the API key once per browser. Phone actions (alarms, apps, texts) only work on the phone.
 
 ## Server screen: status, models, health check, backups
 
@@ -160,7 +160,7 @@ Drawer → **Server** on the phone, or **Server** at the bottom of the desktop c
 
 - **Status**: whether the model is loaded, which model, context size, GPU/CPU, RAM and GPU memory, uptime.
 - **Switch model**: the models that fit this machine are listed with their size. Tap **Download** to fetch one (progress shows; it keeps going if you close the app), then **Switch**. Stella is away for about a minute while the new model loads; chats and settings stay the same. On Linux this rewrites `~/llm/model.conf` and restarts only the model server.
-- **Health check** (*Check everything*): AI model, voice, meaning search, web search, chat database, disk space, backups, PDF reading, diagrams, GitHub, Tailscale and updates, each with a fix when something is wrong. On the server itself: `~/llm/stellai-doctor.sh` (Linux, also in the app menu as *StellAI Health Check*) or *Check everything* in the Windows app.
+- **Health check** (*Check everything*): AI model, voice, meaning search, web search, chat database, disk space, backups, PDF reading, diagrams, GitHub, Tailscale and updates, each with a fix when something is wrong. On the server itself: `~/llm/stellai-doctor.sh` (Linux, also *Health check* in the StellAI window) or *Check everything* in the Windows app.
 - **Backups**: every night (between 2 and 5 am when Stella is idle) the server zips your chats, memories, projects, photos, diagrams and wake words into `~/llm/backups` (Windows: `%LOCALAPPDATA%\StellAI\backups`) and keeps the last 14. The GitHub token is left out. *Back up now* makes one immediately, and you can set a second folder (a USB drive, a NAS mount) that every backup is copied to. To restore: `~/llm/stellai-restore.sh` on Linux, or *Restore a backup…* in the Windows app; the old database is kept beside the restored one.
 
 ## Avatar screen

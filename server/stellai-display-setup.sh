@@ -5,7 +5,7 @@
 #   wget https://raw.githubusercontent.com/courier-iot/StellAI/main/server/stellai-display-setup.sh
 #   bash stellai-display-setup.sh
 #
-# You need the server's address and API key (StellAI Server shows them; the Tailscale address works too).
+# You need the server's address and API key (the StellAI window on the server shows them; the Tailscale address works too).
 set -euo pipefail
 say() { printf '\n\033[1;36m==> %s\033[0m\n' "$*"; }
 warn() { printf '\033[1;33m!! %s\033[0m\n' "$*"; }

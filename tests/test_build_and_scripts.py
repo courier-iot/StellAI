@@ -25,7 +25,8 @@ api = open(os.path.join(ROOT, "docs", "api.md"), encoding="utf-8").read()
 check(table in api, "docs/api.md is up to date (python3 server/stellai_hub.py --list-routes)")
 
 # every Python file compiles
-for f in ["server/stellai_tune.py", "server/build_hub.py", "windows/winsetup.py", "windows/stellai_app.py"]:
+for f in ["server/stellai_tune.py", "server/build_hub.py", "server/stellai_panel.py", "windows/winsetup.py",
+          "windows/stellai_app.py"]:
     try:
         compile(open(os.path.join(ROOT, f), encoding="utf-8").read(), f, "exec")
     except SyntaxError as e:
@@ -40,6 +41,15 @@ if bash:
             check(p.returncode == 0, f"{f} parses", p.stderr)
     setup = open(os.path.join(SERVER, "stellai-setup.sh"), encoding="utf-8").read()
     check("PYEOF" not in setup and "TUNEEOF" not in setup, "the setup script no longer carries copies of the hub")
+    # Linux menu: one "StellAI" entry (the window); the old six are removed on update
+    made = re.findall(r'applications/([\w-]+)\.desktop" <<EOF', setup)
+    check(made.count("stellai") == 1 and not {"stellai-chat", "stellai-server", "stellai-tune", "stellai-doctor"} & set(made),
+          "the setup makes one StellAI menu entry", made)
+    check('install_companion stellai_panel.py' in setup and "start-chat.sh <<EOF" not in setup,
+          "the setup installs the StellAI window and no longer the local-only chat")
+    for old in ("stellai-chat", "stellai-server", "stellai-tune", "stellai-doctor", "stellai-web-chat", "stellai-avatar"):
+        check(old in setup[setup.index("for old in local-llm"):setup.index("rm -f \"$LLM_DIR/start-chat.sh\"")],
+              f"updating removes the old {old} menu entry")
     a = setup.index("say() {")
     b = setup.index("\n}\n", setup.index("install_companion() {")) + 3
     tmp = tempfile.mkdtemp()

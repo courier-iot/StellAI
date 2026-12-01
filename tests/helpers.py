@@ -98,3 +98,53 @@ def call(port, method, path, body=None, key="s"):
         return status, json.loads(raw)
     except ValueError:
         return status, raw
+
+
+# ---- the Linux launcher (start-server-network.sh) as the setup writes it ----
+LINUX_SETUP = open(os.path.join(SERVER, "stellai-setup.sh"), encoding="utf-8").read()
+KEY_FOR_LAUNCHER = KEY = "TestKey1234567890abcdefABCDEF0123"
+
+
+def _launcher_heredoc(target):
+    """The text the setup writes to $LLM_DIR/<target>, as a bash here-document body."""
+    start = LINUX_SETUP.index(f'cat > "$LLM_DIR/{target}" <<EOF\n')
+    start = LINUX_SETUP.index("\n", start) + 1
+    end = LINUX_SETUP.index("\nEOF\n", start)
+    return LINUX_SETUP[start:end]
+
+
+def _render_launcher(tmp, target, dest):
+    """Fills the setup's variables in, as the setup would on this computer."""
+    import shutil
+    body = _launcher_heredoc(target)
+    script = (f'LLM_DIR="{tmp}"; PORT=18080; KEY_FILE="{tmp}/api-key.txt"; PHYS_CORES=2; LOGICAL_CPUS=2; '
+              f'NET_CONTEXT=8192; STELLAI_REPO=none/none; EMBED_MODEL="{tmp}/none.gguf"; '
+              f'WHISPER_MODEL="{tmp}/none.bin"\n'
+              f'cat > "{dest}" <<EOF\n{body}\nEOF\n')
+    p = subprocess.run([shutil.which("bash"), "-c", script], capture_output=True, text=True)
+    check(p.returncode == 0, f"{target} renders", p.stderr)
+    os.chmod(dest, 0o755)
+
+
+def linux_launcher_dir(model_script):
+    """A throw-away ~/llm with the Linux launcher the setup writes, and a stand-in llama-server."""
+    tmp = tempfile.mkdtemp(prefix="stellai-launcher-")
+    with open(os.path.join(tmp, "api-key.txt"), "w") as f:
+        f.write(KEY)
+    bindir = os.path.join(tmp, "llama.cpp", "build", "bin")
+    os.makedirs(bindir)
+    with open(os.path.join(bindir, "llama-server"), "w") as f:
+        f.write("#!/usr/bin/env bash\n" + model_script)
+    os.chmod(os.path.join(bindir, "llama-server"), 0o755)
+    with open(os.path.join(tmp, "model.gguf"), "w") as f:
+        f.write("x")
+    with open(os.path.join(tmp, "model.conf"), "w") as f:
+        f.write(f'MODEL_FILE="{tmp}/model.gguf"\nMODEL_LABEL="Test model"\nBACKEND="cpu"\nNET_CONTEXT="8192"\n')
+    with open(os.path.join(tmp, "stellai_hub.py"), "w") as f:       # a hub that just waits
+        f.write("import time\nprint('hub up', flush=True)\ntime.sleep(120)\n")
+    open(os.path.join(tmp, "no-auto-update"), "w").close()
+    _render_launcher(tmp, "start-server-network.sh", os.path.join(tmp, "start-server-network.sh"))
+    _render_launcher(tmp, "stellai-firewall.sh", os.path.join(tmp, "stellai-firewall.sh"))
+    return tmp
+
+

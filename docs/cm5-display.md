@@ -34,7 +34,7 @@ wget https://raw.githubusercontent.com/courier-iot/StellAI/main/server/stellai-d
 bash stellai-display-setup.sh
 ```
 
-It asks for the server address and API key (the StellAI Server window shows both). Then it:
+It asks for the server address and API key (the StellAI window on the server shows both). Then it:
 - installs Chromium if needed;
 - writes the start-up file that opens the avatar full screen at login, with the microphone and sound allowed automatically;
 - turns off screen blanking and turns on desktop auto-login;

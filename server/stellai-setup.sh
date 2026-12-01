@@ -3,8 +3,7 @@
 # Detects the CPU, RAM, graphics card (NVIDIA or AMD), driver and Linux distribution, picks a Qwen3.5 model
 # that fits and the packages that match (apt, dnf, pacman or zypper; a CUDA toolkit no newer than the NVIDIA
 # driver supports), builds llama.cpp (CUDA for NVIDIA, Vulkan for AMD) and whisper.cpp,
-# enables zram, and adds launchers: local chat, and a network server for the
-# phone app (AI, voice commands, chat sync).
+# enables zram, and adds the StellAI window (one menu entry: start and stop Stella, pair phones, logs, tools).
 #
 # Usage:  chmod +x stellai-setup.sh && ./stellai-setup.sh
 #         MODEL_CHOICE=2 ./stellai-setup.sh   (skip the question: 1=4B, 2=9B, 3=35B-A3B)
@@ -101,6 +100,10 @@ pkg_names() {
       zypper:poppler) echo poppler-tools ;;
       pacman:poppler) echo poppler ;;
       apt:gcc12) echo gcc-12 g++-12 ;;
+      apt:tk) echo python3-tk ;;
+      dnf:tk) echo python3-tkinter ;;
+      pacman:tk) echo tk ;;
+      zypper:tk) echo python3-tk ;;
       apt:whiptail) echo whiptail ;;
       pacman:whiptail) echo libnewt ;;
       *:whiptail) echo newt ;;
@@ -680,6 +683,7 @@ echo "    Installing: $MODEL_LABEL ($MODEL_NAME); speech recognition: $WHISPER_N
 say "Installing build tools for $DISTRO"
 pkg_install build cmake git curl curl-dev
 pkg_install qrencode || warn "qrencode not installed: no pairing QR code (type the address and key instead)"
+pkg_install tk || warn "Tk for Python not installed: the StellAI window won't open (run ~/llm/start-server-network.sh instead)"
 
 # 2. zram (compressed RAM swap) ------------------------------------------------
 if [[ -n $IN_CT ]]; then
@@ -1017,44 +1021,14 @@ fi
 #  context checkpoints plus StellAI's unchanging prompt start do that job instead.)
 if [[ ${NET_CONTEXT:-$CONTEXT} -le 8192 ]]; then THINK_BUDGET=1024; else THINK_BUDGET=2048; fi
 
-say "Creating launcher"
-cat > "$LLM_DIR/start-chat.sh" <<EOF
-#!/usr/bin/env bash
-# Starts the local chat server and opens it in the browser.
-# THREADS: try 2 vs 4 and keep whichever is faster.
-THREADS=\${THREADS:-$PHYS_CORES}
-
-set_gov() { for g in /sys/devices/system/cpu/cpu*/cpufreq/scaling_governor; do echo "\$1" | sudo tee "\$g" >/dev/null 2>&1; done; }
-echo "Setting CPU to performance mode (may ask for your password)..."
-set_gov performance || true
-trap 'echo; echo "Restoring power-saving mode..."; set_gov powersave || true' EXIT
-
-( sleep 6; xdg-open "http://127.0.0.1:$PORT" >/dev/null 2>&1 ) &
-
-"$LLM_DIR/llama.cpp/build/bin/llama-server" \\
-  -m "$MODEL_FILE" \\
-  -c $CONTEXT \\
-  -t "\$THREADS" -tb $LOGICAL_CPUS $GPU_ARGS $FIT_ARGS $VISION_ARGS \\
-  -fa on \\
-  --reasoning-budget $THINK_BUDGET --reasoning-budget-message "I have thought enough; time to answer." \\
-  --cache-type-k q8_0 --cache-type-v q8_0 \\
-  --jinja \\
-  --host 127.0.0.1 --port $PORT
-EOF
-chmod +x "$LLM_DIR/start-chat.sh"
-
+# Old menu entries and the local-only chat launcher (it used Stella's port, so it clashed with StellAI Server).
+# Everything is in the StellAI window now (below).
 mkdir -p "$HOME/.local/share/applications"
-rm -f "$HOME/.local/share/applications/local-llm.desktop" "$HOME/.local/share/applications/local-llm-network.desktop"
-cat > "$HOME/.local/share/applications/stellai-chat.desktop" <<EOF
-[Desktop Entry]
-Name=StellAI Chat
-Comment=$MODEL_LABEL running on llama.cpp
-Exec=$LLM_DIR/start-chat.sh
-Icon=utilities-terminal
-Terminal=true
-Type=Application
-Categories=Utility;
-EOF
+for old in local-llm local-llm-network stellai-chat stellai-server stellai-tune stellai-doctor stellai-web-chat \
+           stellai-avatar; do
+  rm -f "$HOME/.local/share/applications/$old.desktop"
+done
+rm -f "$LLM_DIR/start-chat.sh"
 
 # 5b. Network launcher (lets the Android app connect over Wi-Fi) --------------
 say "Creating phone/network launcher"
@@ -1065,23 +1039,16 @@ if [[ ! -s "$KEY_FILE" ]]; then
   chmod 600 "$KEY_FILE"
 fi
 
-cat > "$LLM_DIR/start-server-network.sh" <<EOF
+# Firewall: Stella's two ports are open to your home network and to Tailscale only, never to everyone. Runs as
+# root (sudo from the launcher, or the Firewall button in the StellAI window). Rules from older versions, which
+# allowed any address, are removed.
+cat > "$LLM_DIR/stellai-firewall.sh" <<EOF
 #!/usr/bin/env bash
-# Serves the model on your local network so the Android app can use it.
-# Protected by the API key in $KEY_FILE
-THREADS=\${THREADS:-$PHYS_CORES}
-CONTEXT=\${CONTEXT:-$NET_CONTEXT}
-KEY=\$(cat "$KEY_FILE")
-[[ -d "$LLM_DIR/node/bin" ]] && export PATH="$LLM_DIR/node/bin:\$PATH"   # Node.js for Mermaid diagrams
-IP=\$(hostname -I | awk '{print \$1}')
-TS_IP=\$(tailscale ip -4 2>/dev/null | head -1)
-
-# Firewall: Stella's two ports are open to your home network and to Tailscale only, never to everyone.
-# (Rules from older versions, which allowed any address, are removed.)
-if command -v ufw >/dev/null && sudo ufw status 2>/dev/null | grep -q "Status: active"; then
-  NETS="100.64.0.0/10 \$(ip -o -f inet addr show scope global 2>/dev/null \\
-    | awk '\$2 !~ /^(tailscale|docker|br-|veth|virbr)/ {print \$4}' \\
-    | python3 -c 'import ipaddress, sys
+command -v ufw >/dev/null || { echo "No ufw firewall on this computer: nothing to change."; exit 0; }
+ufw status 2>/dev/null | grep -q "Status: active" || { echo "The ufw firewall is off: nothing to change."; exit 0; }
+NETS="100.64.0.0/10 \$(ip -o -f inet addr show scope global 2>/dev/null \\
+  | awk '\$2 !~ /^(tailscale|docker|br-|veth|virbr)/ {print \$4}' \\
+  | python3 -c 'import ipaddress, sys
 for line in sys.stdin:
     try:
         n = ipaddress.ip_interface(line.strip()).network
@@ -1089,13 +1056,78 @@ for line in sys.stdin:
         continue
     if n.is_private:
         print(n)' | sort -u | tr '\n' ' ')"
-  for P in $PORT 8092; do
-    sudo ufw delete allow \$P/tcp >/dev/null 2>&1 || true
-    for NET in \$NETS; do sudo ufw allow from "\$NET" to any port \$P proto tcp >/dev/null; done
-  done
+for P in $PORT 8092; do
+  ufw delete allow \$P/tcp >/dev/null 2>&1 || true
+  for NET in \$NETS; do ufw allow from "\$NET" to any port \$P proto tcp >/dev/null; done
+done
+echo "Firewall: ports $PORT and 8092 are open to \$NETS(home network and Tailscale only)."
+EOF
+chmod +x "$LLM_DIR/stellai-firewall.sh"
+
+cat > "$LLM_DIR/start-server-network.sh" <<EOF
+#!/usr/bin/env bash
+# Serves the model on your local network so the Android app can use it.
+# Protected by the API key in $KEY_FILE
+# Usually started from the StellAI window (stellai_panel.py); works on its own in a terminal or as a service too.
+THREADS=\${THREADS:-$PHYS_CORES}
+CONTEXT=\${CONTEXT:-$NET_CONTEXT}
+KEY=\$(cat "$KEY_FILE")
+
+# Everything this prints is also saved in $LLM_DIR/logs (API key and QR code left out), so a crash can be read and
+# copied afterwards: the StellAI window shows it, or open logs/server.log (the newest run). The last 10 runs are kept.
+LOG_DIR="$LLM_DIR/logs"
+mkdir -p "\$LOG_DIR"
+STELLAI_LOG=\${STELLAI_LOG:-\$LOG_DIR/server-\$(date +%Y%m%d-%H%M%S)-\$\$.log}
+ln -sfn "\$(basename "\$STELLAI_LOG")" "\$LOG_DIR/server.log"
+ls -1t "\$LOG_DIR"/server-*.log 2>/dev/null | tail -n +11 | xargs -r rm -f
+rm -f "\$LOG_DIR/last-exit"
+IN_TERMINAL=""; [[ -t 1 && -t 0 ]] && IN_TERMINAL=1
+# No terminal (the StellAI window, a service): sudo never waits for a password nobody can type
+SUDO="sudo"; [[ -t 0 ]] || SUDO="sudo -n"
+KEY_RX=\${KEY:-no-key-set}
+exec > >(tee >(sed -u -e "s/\$KEY_RX/[API key hidden]/g" -e '/█\|▀\|▄/d' >> "\$STELLAI_LOG")) 2>&1
+echo "StellAI Server starting \$(date '+%Y-%m-%d %H:%M:%S')   log: \$STELLAI_LOG"
+echo "Computer: \$(hostname), \$(nproc) threads, \$(free -g 2>/dev/null | awk '/^Mem:/ {print \$2}') GB RAM, graphics: \$(nvidia-smi --query-gpu=name,memory.total --format=csv,noheader 2>/dev/null | head -1 | grep . || echo none found by nvidia-smi)"
+
+# Why the model stopped, in words
+exit_reason() {
+  case \$1 in
+    0) echo "it closed (exit code 0)" ;;
+    134) echo "it aborted (exit code 134; the error is usually just above)" ;;
+    137) echo "it was killed (exit code 137; usually the computer ran out of memory)" ;;
+    139) echo "it crashed (exit code 139, segmentation fault)" ;;
+    *) echo "exit code \$1" ;;
+  esac
+}
+# On the way out: stop everything this started, and in a terminal keep the window open after a problem
+on_exit() {
+  local code=\$?
+  [[ -n \${LLAMA_PID:-} ]] && kill \$LLAMA_PID 2>/dev/null
+  [[ -n \${HELPER_PIDS:-} ]] && kill \$HELPER_PIDS 2>/dev/null
+  set_gov powersave || true
+  case \$code in
+    0) echo "ended" > "\$LOG_DIR/last-exit" ;;
+    130|143) echo "stopped" > "\$LOG_DIR/last-exit"; echo "StellAI Server stopped \$(date '+%H:%M:%S')" ;;
+    *) [[ -f "\$LOG_DIR/last-exit" ]] || echo "crashed \$code" > "\$LOG_DIR/last-exit" ;;
+  esac
+  if [[ -n \$IN_TERMINAL && \$code -ne 0 && \$code -ne 130 && \$code -ne 143 ]]; then
+    echo; read -r -p "Press Enter to close this window. " _ < /dev/tty
+  fi
+}
+trap on_exit EXIT
+trap 'exit 143' TERM
+trap 'exit 130' INT
+
+[[ -d "$LLM_DIR/node/bin" ]] && export PATH="$LLM_DIR/node/bin:\$PATH"   # Node.js for Mermaid diagrams
+IP=\$(hostname -I | awk '{print \$1}')
+TS_IP=\$(tailscale ip -4 2>/dev/null | head -1)
+
+# Firewall (Stella's ports open to the home network and Tailscale only)
+if command -v ufw >/dev/null; then
+  \$SUDO "$LLM_DIR/stellai-firewall.sh" 2>/dev/null || echo "Firewall rules not refreshed (that needs your password; last time's rules still apply). StellAI window: Firewall."
 fi
 
-set_gov() { for g in /sys/devices/system/cpu/cpu*/cpufreq/scaling_governor; do echo "\$1" | sudo tee "\$g" >/dev/null 2>&1; done; }
+set_gov() { for g in /sys/devices/system/cpu/cpu*/cpufreq/scaling_governor; do [[ -e "\$g" ]] || continue; echo "\$1" | \$SUDO tee "\$g" >/dev/null 2>&1; done; }
 set_gov performance || true
 
 # Moved: Stella lives on another server now ("move yourself to the server"). This computer is a client: only the
@@ -1168,7 +1200,6 @@ if [[ -z \$MOVED && -x "$LLM_DIR/whisper.cpp/build/bin/whisper-server" && -s "$W
   WORKER_PIDS="\$WORKER_PIDS \$!"
   HAS_WHISPER=1
 fi
-trap 'kill \$HELPER_PIDS 2>/dev/null; set_gov powersave || true' EXIT
 # a client after a move: wait as a signpost; if Stella moves back here, start everything again
 run_as_signpost() {
   kill \$WORKER_PIDS 2>/dev/null || true
@@ -1196,7 +1227,7 @@ if command -v qrencode >/dev/null; then
 echo "  Or in the phone app: Settings → Scan to connect, and scan this:"
 qrencode -t ANSIUTF8 -m 1 "stellai://pair?url=http%3A%2F%2F\${TS_IP:-\$IP}%3A$PORT&key=\$KEY"
 fi
-echo "  Desktop chat (any browser): http://\${TS_IP:-\$IP}:8092   (this PC: StellAI Web Chat in the menu)"
+echo "  Desktop chat (any browser): http://\${TS_IP:-\$IP}:8092   (this PC: Web chat in the StellAI window)"
 if [[ -z "\$HAS_WHISPER" ]]; then
 echo "  (voice commands disabled: Whisper not installed - re-run the setup script)"
 fi
@@ -1212,6 +1243,10 @@ touch "$LLM_DIR/.launcher-can-pause"
 LLAMA_HELP=\$("$LLM_DIR/llama.cpp/build/bin/llama-server" --help 2>&1 || true)
 has_opt() { grep -q -- "\$1" <<< "\$LLAMA_HELP"; }
 GPU_MB=\$(nvidia-smi --query-gpu=memory.total --format=csv,noheader,nounits 2>/dev/null | head -1)
+# A model that stops by itself is started again; after 3 quick stops in a row the launcher gives up and says so
+# (the error is in the lines llama-server printed just before). STELLAI_RETRY_DELAY: seconds between tries.
+FAILS=0
+EXIT_CODE=0
 while true; do
   source "$LLM_DIR/model.conf"
   CTX=\${NET_CONTEXT:-\$CONTEXT}
@@ -1246,6 +1281,12 @@ while true; do
   if [[ -n "\${LLAMA_GPUS:-}" ]]; then export CUDA_VISIBLE_DEVICES="\$LLAMA_GPUS"; else unset CUDA_VISIBLE_DEVICES; fi
   # nice 2: speech recognition and Stella's voice get the processor first while the model is writing
   KEY=\$(cat "$KEY_FILE")       # re-read: a move that arrives here brings its own key
+  if [[ ! -s "\$MODEL_FILE" ]]; then
+    echo "!! Stella's model file is missing or empty: \$MODEL_FILE"
+    echo "   Run the setup again (it downloads it), or pick another model from the phone app."
+  fi
+  echo "Loading Stella's model: \${MODEL_LABEL:-\$(basename "\$MODEL_FILE")}, conversation \$((CTX / 1024))K, port $PORT"
+  STARTED=\$(date +%s)
   nice -n 2 "$LLM_DIR/llama.cpp/build/bin/llama-server" -m "\$MODEL_FILE" -c "\$CTX" \\
     -t "\$THREADS" -tb $LOGICAL_CPUS \$GPU_ARGS \$FIT \$VIS \$IDLE \$SPEC \$CRAM \$SLOTS -fa on \\
     --reasoning-budget \$TB --reasoning-budget-message "I have thought enough; time to answer." \\
@@ -1253,6 +1294,8 @@ while true; do
   LLAMA_PID=\$!
   echo \$LLAMA_PID > "$LLM_DIR/llama.pid"
   wait \$LLAMA_PID
+  CODE=\$?
+  LLAMA_PID=""
   if [[ -f "$LLM_DIR/.switch-model" ]]; then
     rm -f "$LLM_DIR/.switch-model"; echo "Switching to \$(sed -n 's/^MODEL_LABEL="\(.*\)"/\1/p' "$LLM_DIR/model.conf")..."
     sleep 2; continue
@@ -1264,8 +1307,23 @@ while true; do
     while [[ -f "$LLM_DIR/.pause-model" ]] && [[ -z \$(find "$LLM_DIR/.pause-model" -mmin +40 2>/dev/null) ]]; do sleep 2; done
     rm -f "$LLM_DIR/.pause-model"; echo "Loading Stella's model again"; continue
   fi
+  RAN=\$(( \$(date +%s) - STARTED ))
+  [[ \$RAN -ge 120 ]] && FAILS=0
+  FAILS=\$((FAILS + 1))
+  echo
+  echo "!! Stella's model stopped after \${RAN} s: \$(exit_reason \$CODE)."
+  if [[ \$FAILS -lt 3 ]]; then
+    echo "   Starting it again in \${STELLAI_RETRY_DELAY:-5} s (try \$FAILS of 3)..."
+    sleep "\${STELLAI_RETRY_DELAY:-5}"; continue
+  fi
+  echo "!! It stopped 3 times in a row, so StellAI Server is stopping."
+  echo "   The lines llama-server printed above say why. Copy them from the StellAI window (Copy log),"
+  echo "   or open $LLM_DIR/logs/server.log"
+  echo "crashed \$CODE" > "\$LOG_DIR/last-exit"
+  EXIT_CODE=1
   break
 done
+exit \$EXIT_CODE
 EOF
 chmod +x "$LLM_DIR/start-server-network.sh"
 
@@ -1311,26 +1369,15 @@ if [[ -n "\$MTP" ]]; then
 fi
 EOF
 chmod +x "$LLM_DIR/stellai-tune.sh"
-mkdir -p "$HOME/.local/share/applications"
-cat > "$HOME/.local/share/applications/stellai-tune.desktop" <<EOF
-[Desktop Entry]
-Name=StellAI Speed Test
-Comment=Measure Stella's model and keep the fastest settings (close StellAI Server first)
-Exec=bash -c '$LLM_DIR/stellai-tune.sh; read -r -p "Press Enter to close. " _'
-Icon=utilities-system-monitor
-Terminal=true
-Type=Application
-Categories=Utility;
-EOF
 if [[ ${ANS[test]:-y} == y ]]; then
   if pgrep -x llama-server >/dev/null; then
-    warn "StellAI Server is running, so the test would share the graphics cards. Close it, then run $LLM_DIR/stellai-tune.sh"
+    warn "StellAI Server is running, so the test would share the graphics cards. Stop it, then: StellAI window, Speed test"
   else
     say "Test run: measuring Stella's model on this computer"
     if "$LLM_DIR/stellai-tune.sh" 2>&1 | tee "$LLM_DIR/speed-tune.log"; then
       ui_msg "Test results" "$(tail -n 6 "$LLM_DIR/speed-tune.log")
 
-Saved in model.conf. Run $LLM_DIR/stellai-tune.sh again any time (close StellAI Server first)."
+Saved in model.conf. Run it again any time: StellAI window, Speed test."
     else
       warn "The test didn't finish; StellAI uses the planned settings. Try again later: $LLM_DIR/stellai-tune.sh"
     fi
@@ -1345,30 +1392,20 @@ cat > "$LLM_DIR/stellai-doctor.sh" <<EOF
 KEY=\$(cat "$KEY_FILE")
 if ! curl -fsS -m 60 -H "Authorization: Bearer \$KEY" "http://127.0.0.1:8092/doctor?format=text"; then
   echo "StellAI Server isn't running (nothing answers on port 8092)."
-  echo "  -> Start it from the menu (StellAI Server). If it closes right away, run $LLM_DIR/start-server-network.sh"
-  echo "     in a terminal to see the error."
+  echo "  -> Open StellAI from the menu and press Start. If it stops again, its Log says why"
+  echo "     (also saved in $LLM_DIR/logs/server.log)."
 fi
 echo
 read -r -p "Press Enter to close. " _
 EOF
 chmod +x "$LLM_DIR/stellai-doctor.sh"
-cat > "$HOME/.local/share/applications/stellai-doctor.desktop" <<EOF
-[Desktop Entry]
-Name=StellAI Health Check
-Comment=Check every part of StellAI
-Exec=$LLM_DIR/stellai-doctor.sh
-Icon=utilities-system-monitor
-Terminal=true
-Type=Application
-Categories=Utility;
-EOF
 cat > "$LLM_DIR/stellai-new-key.sh" <<EOF
 #!/usr/bin/env bash
 # Replaces Stella's API key. Every phone, tablet and browser has to be paired again afterwards, so use it when a
-# device is lost or the key may have been seen by someone else. (Close StellAI Server first.)
+# device is lost or the key may have been seen by someone else. (The StellAI window has a button for it.)
 set -e
 if curl -fsS -m 3 http://127.0.0.1:8092/health >/dev/null 2>&1; then
-  echo "Close StellAI Server first (Ctrl+C in its window), then run this again."; exit 1
+  echo "Stop Stella first (StellAI window: Stop), then run this again."; exit 1
 fi
 read -r -p "Replace the API key? Every device must be paired again. [y/N] " ans
 [[ "\${ans,,}" == "y" ]] || { echo "Nothing changed."; exit 0; }
@@ -1376,13 +1413,13 @@ NEWKEY=\$(head -c 64 /dev/urandom | base64 | tr -dc 'A-Za-z0-9')
 ( umask 077; printf '%s' "\${NEWKEY:0:32}" > "$KEY_FILE.new" )
 mv -f "$KEY_FILE.new" "$KEY_FILE"
 chmod 600 "$KEY_FILE"
-echo "Done. Start StellAI Server: it shows the new key and a new QR code."
-echo "On each phone: Settings, then Scan to connect. In a browser: open StellAI Web Chat from the menu again."
+echo "Done. Start Stella again: the StellAI window shows the new key and a new QR code."
+echo "On each phone: Settings, then Scan to connect. In a browser: Web chat in the StellAI window."
 EOF
 chmod +x "$LLM_DIR/stellai-new-key.sh"
 cat > "$LLM_DIR/stellai-restore.sh" <<EOF
 #!/usr/bin/env bash
-# Puts a backup back: ./stellai-restore.sh [backup.zip]   (close StellAI Server first)
+# Puts a backup back: ./stellai-restore.sh [backup.zip]   (stop Stella first; the StellAI window does both)
 set -e
 ZIP="\${1:-}"
 if [[ -z "\$ZIP" ]]; then
@@ -1391,47 +1428,27 @@ if [[ -z "\$ZIP" ]]; then
   ZIP="\${ZIP:-\$(ls -1t "$LLM_DIR/backups"/stellai-backup-*.zip | head -1)}"
 fi
 if curl -fsS -m 3 http://127.0.0.1:8092/health >/dev/null 2>&1; then
-  echo "Close StellAI Server first (Ctrl+C in its window), then run this again."; exit 1
+  echo "Stop Stella first (StellAI window: Stop), then run this again."; exit 1
 fi
 "$HUB_RUN_PY" "$LLM_DIR/stellai_hub.py" --restore "\$ZIP" --key-file "$KEY_FILE" --db "$LLM_DIR/chats.db" \\
   --diagram-dir "$LLM_DIR/diagrams" --image-dir "$LLM_DIR/images" --wakeword-dir "$LLM_DIR/wakewords"
-echo "Done. Start StellAI Server again; your phones re-sync automatically."
+echo "Done. Start Stella again; your phones re-sync automatically."
 EOF
 chmod +x "$LLM_DIR/stellai-restore.sh"
 
-cat > "$HOME/.local/share/applications/stellai-server.desktop" <<EOF
-[Desktop Entry]
-Name=StellAI Server
-Comment=Serve $MODEL_LABEL to the phone app (AI, voice, chat sync)
-Exec=$LLM_DIR/start-server-network.sh
-Icon=network-server
-Terminal=true
-Type=Application
-Categories=Utility;
-EOF
 
 # Desktop web chat: same chats as the phone, in any browser
 cat > "$LLM_DIR/open-web-chat.sh" <<EOF
 #!/usr/bin/env bash
-# Opens the StellAI desktop chat (start "StellAI Server" first). The key stays in the link on this PC.
+# Opens the StellAI desktop chat (start Stella first). The key stays in the link on this PC.
 xdg-open "http://127.0.0.1:8092/#key=\$(cat "$KEY_FILE")"
 EOF
 chmod +x "$LLM_DIR/open-web-chat.sh"
-cat > "$HOME/.local/share/applications/stellai-web-chat.desktop" <<EOF
-[Desktop Entry]
-Name=StellAI Web Chat
-Comment=Chat with Stella in the browser, synced with your phone (needs StellAI Server running)
-Exec=$LLM_DIR/open-web-chat.sh
-Icon=internet-chat
-Terminal=false
-Type=Application
-Categories=Utility;
-EOF
 
 # Avatar screen: Stella full screen with a voice (orb or your 3D character)
 cat > "$LLM_DIR/open-avatar.sh" <<EOF
 #!/usr/bin/env bash
-# Opens Stella's avatar screen full screen (start "StellAI Server" first). Esc or F11 leaves full screen.
+# Opens Stella's avatar screen full screen (start Stella first). Esc or F11 leaves full screen.
 URL="http://127.0.0.1:8092/avatar#key=\$(cat "$KEY_FILE")"
 for b in chromium chromium-browser google-chrome google-chrome-stable brave-browser; do
   if command -v "\$b" >/dev/null; then
@@ -1445,16 +1462,31 @@ chmod +x "$LLM_DIR/open-avatar.sh"
 # The avatar's shared folder ("bin"): drop characters (.vrm) and animations (.vrma/.fbx) here
 mkdir -p "$LLM_DIR/avatar/bin/characters" "$LLM_DIR/avatar/bin/animations"
 [[ -e "$HOME/StellAI Avatar Files" ]] || ln -s "$LLM_DIR/avatar/bin" "$HOME/StellAI Avatar Files"
-cat > "$HOME/.local/share/applications/stellai-avatar.desktop" <<EOF
+
+# The StellAI window: start and stop Stella, pair phones, open the chat and avatar, tools, and every log
+install_companion stellai_panel.py "$LLM_DIR/stellai_panel.py"
+python3 - "$LLM_DIR/panel.json" "$PORT" "$ROLE" <<'PANELEOF' || warn "Couldn't write panel.json"
+import json, sys
+f, port, role = sys.argv[1], int(sys.argv[2]), sys.argv[3]
+try:
+    d = json.load(open(f))
+except (OSError, ValueError):
+    d = {}
+d.update(port=port, role=role)
+json.dump(d, open(f, "w"), indent=1)
+PANELEOF
+cat > "$HOME/.local/share/applications/stellai.desktop" <<EOF
 [Desktop Entry]
-Name=StellAI Avatar
-Comment=Stella full screen with a voice: talk with the microphone or Space
-Exec=$LLM_DIR/open-avatar.sh
-Icon=face-smile
+Name=StellAI
+Comment=Start and stop Stella, pair phones, open the chat and avatar, read the logs
+Exec=python3 "$LLM_DIR/stellai_panel.py"
+Icon=network-server
 Terminal=false
 Type=Application
 Categories=Utility;
+StartupWMClass=StellAI
 EOF
+update-desktop-database "$HOME/.local/share/applications" >/dev/null 2>&1 || true
 
 # 5c. Optional: Tailscale (use the phone app away from home) ------------------
 echo
@@ -1688,29 +1720,22 @@ EOF
     || warn "The service didn't start; see: journalctl -u stellai -e"
   SVC_NOTE="  Service:         StellAI Server starts at boot. Status: systemctl status stellai
                    Pairing QR code / API key: journalctl -u stellai -e   (or cat $LLM_DIR/api-key.txt)
-                   Stop it before StellAI Speed Test: sudo systemctl stop stellai"
+                   The StellAI window controls the service too (Start/Stop ask for your password)"
 fi
 
-if [[ $ROLE == server ]]; then      # server only: no chat or avatar shortcuts on this computer
-  rm -f "$HOME/.local/share/applications/stellai-chat.desktop" "$HOME/.local/share/applications/stellai-web-chat.desktop" \
-        "$HOME/.local/share/applications/stellai-avatar.desktop"
-fi
 say "Done!"
 [[ -n ${SVC_NOTE:-} ]] && echo "$SVC_NOTE"
 cat <<EOF
 
-  Start chatting:  open "StellAI Chat" from your menu,
-                   or run  $LLM_DIR/start-chat.sh
-  Chat UI:         http://127.0.0.1:$PORT
-  Speed test:      $LLM_DIR/llama.cpp/build/bin/llama-bench -m "$MODEL_FILE" -t 2,4
-  Try threads:     THREADS=2 $LLM_DIR/start-chat.sh
-  Desktop chat:    open "StellAI Web Chat" (with StellAI Server running),
-                   or browse to http://THIS-PC:8092 from any computer
-  Health check:    "StellAI Health Check" in the menu, or $LLM_DIR/stellai-doctor.sh
-  Backups:         nightly into $LLM_DIR/backups (14 kept); restore with $LLM_DIR/stellai-restore.sh
-  Phone app mode:  open "StellAI Server" from your menu,
-                   or run  $LLM_DIR/start-server-network.sh
-                   (also starts chat sync and the voice services)
+  Start Stella:    open "StellAI" from your menu and press Start
+                   (it shows the phone pairing code, opens the chat and avatar, and has every log).
+                   Without a desktop: $LLM_DIR/start-server-network.sh
+                   or: python3 $LLM_DIR/stellai_panel.py --start | --stop | --status
+  Logs:            $LLM_DIR/logs (server.log is the newest run; the last 10 runs are kept)
+  Desktop chat:    Web chat in the StellAI window, or http://THIS-PC:8092 from any computer
+  Health check:    StellAI window, Health check (or $LLM_DIR/stellai-doctor.sh)
+  Speed test:      StellAI window, Speed test (or $LLM_DIR/stellai-tune.sh with Stella stopped)
+  Backups:         nightly into $LLM_DIR/backups (14 kept); restore in the StellAI window
 
   Custom wake words: put trained .onnx files (e.g. hey_stella.onnx) in
                    $LLM_DIR/wakewords - they appear in the app's wake word list.

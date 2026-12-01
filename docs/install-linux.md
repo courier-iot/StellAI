@@ -57,16 +57,26 @@ extras you picked.
 
 The setup loads the model a few times to measure it: how fast it writes and reads, whether the conversation
 length fits (it halves it until it does), and whether the MTP speed-up helps on your computer (kept only if it's
-at least 10% faster). The results screen shows the numbers. Run it again any time from the menu: **StellAI Speed
-Test** (close StellAI Server first).
+at least 10% faster). The results screen shows the numbers. Run it again any time: **Speed test** in the StellAI
+window (it stops Stella for the test and starts her again).
 
 ## 5. Start StellAI
 
-- **Desktop:** open **StellAI Server** from the menu. A terminal window shows the server address, the API key and
-  a QR code. Leave it open.
+- **Desktop:** open **StellAI** from the menu (the only StellAI entry). The window has:
+  - **Start / Stop / Restart** and a light for each part: Stella's model, sync & tools, voice, helper, file search.
+    Stella runs in the background, so closing the window leaves her running.
+  - **Connect your phone:** the address, the API key and the QR code.
+  - **Open and tools:** web chat, avatar screen, avatar files, health check, speed test, backups, new API key,
+    firewall. Options: start Stella when the window opens, or when you log in.
+  - **Log:** everything the server prints, live, with errors highlighted. If the model crashes, the window stays
+    open with the error in view: **Copy log** (or *Copy last 200 lines*) and paste it into a chat. The API key and
+    QR code are never in the logs. Other logs (voice, helper, file search, tools) are in the same list.
+- **Logs on disk:** `~/llm/logs/server.log` is the newest run; the last 10 runs are kept.
+- **Without a desktop:** `~/llm/start-server-network.sh` in a terminal (after a crash it waits for Enter, so the
+  error stays on screen), or `python3 ~/llm/stellai_panel.py --start` / `--stop` / `--status`.
 - **As a service** (if you ticked *Start StellAI Server by itself*): it's already running and starts at every boot.
+  The StellAI window shows it and its log too; Start and Stop ask for your password.
   - Status: `systemctl status stellai`
-  - Address, key and QR code: `journalctl -u stellai -e`
   - Stop / start: `sudo systemctl stop stellai` / `sudo systemctl start stellai`
 
 ## 6. Connect your phone
@@ -81,7 +91,7 @@ Desktop chat in any browser: `http://SERVER:8092`.
 
 ## 7. Check everything
 
-Run **StellAI Health Check** from the menu (or `~/llm/stellai-doctor.sh`). Every line should be OK; each problem
+Press **Health check** in the StellAI window (or run `~/llm/stellai-doctor.sh`). Every line should be OK; each problem
 comes with what to do about it.
 
 ## Later
@@ -90,7 +100,9 @@ comes with what to do about it.
   `stellai-setup.sh` only for new engine builds, a different model or new extras. Your chats, memories and
   settings are kept.
 - **Another model:** the phone app's **Server** screen lists the models that fit and can download and switch.
-- **Backups:** nightly into `~/llm/backups`; restore with `~/llm/stellai-restore.sh`.
+- **Backups:** nightly into `~/llm/backups`; *Back up now* and *Restore backup* in the StellAI window.
+- **After updating from GitHub:** the hub updates itself, but the StellAI window and the launcher come from the
+  setup: run `stellai-setup.sh` again to get new versions of them.
 
 ## Moving Stella here or away
 
@@ -103,5 +115,7 @@ Say "Stella, move yourself to *name*" on the computer she's on now (see the READ
 | "This computer has an NVIDIA graphics card, but its driver isn't installed" | Install the driver (Before you start, step 1), reboot, run the setup again. |
 | The setup stops during the CUDA build | Run it again; it retries with an older compiler and falls back to Vulkan. |
 | The test run says the model didn't load | Pick a smaller model or a shorter conversation length (run the setup again). |
-| The phone can't connect | Same Tailscale account on both? Is StellAI Server running? Try the health check. |
-| Very slow replies | Run **StellAI Speed Test**; check the health check's *Graphics cards* line. |
+| The phone can't connect | Same Tailscale account on both? Is Stella running (StellAI window)? Try the health check. |
+| Very slow replies | Run **Speed test** in the StellAI window; check the health check's *Graphics cards* line. |
+| Stella stops by herself | The StellAI window's log shows the error in amber/red; **Copy log** and send it. |
+| The StellAI window doesn't open | Tk for Python is missing: `sudo apt install python3-tk`, or re-run the setup. |
