@@ -3,8 +3,7 @@
 Ordered from most to least useful for everyday use and technical/creative work (programming, electronics, diagrams).
 Effort is a rough guide: **S** about an hour, **M** an afternoon, **L** a day or more.
 
-1. [ ] **Quick launch** (app, S)
-   A Quick Settings tile and a home-screen widget to talk to Stella in one tap.
+1. [x] **Quick launch** (app, S): Quick Settings tile and home-screen widget (0.41.0).
 
 ### Tools, safety and PC features (0.40.0 = planned Releases 1 and 2)
 
@@ -14,7 +13,9 @@ Effort is a rough guide: **S** about an hour, **M** an afternoon, **L** a day or
 - [x] **Feature switches**, **rollback**, **backup servers (failover)**, **Report a problem**, **setup checklist**, backups of the new settings.
 - [x] **Game detect mode** (Windows app, Linux desktops), **share to Stella**, **ZXing** instead of Google's scanner.
 - [ ] **Check on real hardware** (S): REA + Ghidra on the Windows PC; game detection with a Steam game; phone notifications' Approve with the phone locked; failover to a second server.
-- [ ] **Releases 3–5** (see docs/plan-next-update.md in the claude.ai project): memory upgrades, energy tracking, monitor jobs, morning briefing, quiet hours, widget; then Home and People.
+- [x] **Releases 3 and 4** (0.41.0): private chats, recent-work index, coding work log, record keeping, energy (smart plug), monitors, quiet hours, morning briefing with voice controls, learning from history, widget and tile; Home Assistant (security devices always ask), presence and routines, rooms and wake-word arbitration, announcements, find my phone, cameras and the doorbell.
+- [ ] **Check on real hardware** (S): Home Assistant's MCP server with a real token; a smart plug's power reading; Frigate events; two avatar screens hearing one wake word; the widget and tile on the Pixel; find my phone on silent.
+- [ ] **Release 5** (see docs/plan-next-update.md in the claude.ai project): People.
 
 ### Cleanup (agreed)
 

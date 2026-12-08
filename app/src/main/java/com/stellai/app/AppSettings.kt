@@ -17,6 +17,10 @@ class AppSettings(context: Context) {
     var assistantName by stringPref("assistant_name", "Stella")
     var accentColor by stringPref("accent_color", "cyan")
     var learnFromChats by boolPref("learn_from_chats", true)
+    /** Tell the server when this phone is home (on the same network), for "when I get home" routines. */
+    var reportPresence by boolPref("report_presence", false)
+    /** Share today's calendar events with the server each morning, for the morning briefing. */
+    var shareCalendar by boolPref("share_calendar", false)
 
     // Phone wake word + voice
     var wakeWordEnabled by boolPref("wake_enabled", false)

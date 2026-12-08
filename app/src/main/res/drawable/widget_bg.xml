@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Home-screen widget background: deep space, a thin cyan edge -->
+<shape xmlns:android="http://schemas.android.com/apk/res/android" android:shape="rectangle">
+    <solid android:color="#E6070B1A" />
+    <stroke android:width="1dp" android:color="#6633E1FF" />
+    <corners android:radius="20dp" />
+</shape>

@@ -153,6 +153,30 @@
                 <action android:name="android.service.notification.NotificationListenerService" />
             </intent-filter>
         </service>
+        <!-- Home (0.41): the home-screen widget, the quick-settings talk tile, and Stop on "find my phone" -->
+        <receiver
+            android:name=".StellaWidget"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/stella_widget_info" />
+        </receiver>
+        <service
+            android:name=".TalkTileService"
+            android:exported="true"
+            android:icon="@drawable/ic_stat_listen"
+            android:label="@string/tile_talk"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE" />
+            </intent-filter>
+        </service>
+        <receiver
+            android:name=".FindPhoneReceiver"
+            android:exported="false" />
         <!-- Approve / Deny on approval notifications -->
         <receiver
             android:name=".InboxReceiver"

@@ -383,6 +383,7 @@ TOOL_GROUPS = {
     "code": ["run_python"],
     "avatar": ["set_wake_alarm", "avatar_gesture"],
 }
+CONTEXT_EXTRAS = []   # functions(plan data) -> (stable text, per-message text) added by later parts
 MODE_GROUPS = {}   # mode id -> extra tool groups always offered in that mode (filled in by later parts)
 TOOL_TRIGGERS = {
     "code": re.compile(r"\b(python|script|run (this|the|it|my) code|test (this|the|my) (code|function)|plot|graph|"
@@ -535,6 +536,17 @@ def plan_context(data):
     docs = docs_section(chat_id) if split else ""
     if docs:    # documents beside the chat: their names and sections, not their text
         mem_stable = (mem_stable + "\n\n" + docs).strip()
+    if split:   # recent-work index, coding work log, room and home context (0.41)
+        for more in CONTEXT_EXTRAS:
+            try:
+                st, tu = more(data)
+            except Exception as e:   # noqa: BLE001 - extra context is never worth a failed reply
+                log(f"context: {getattr(more, '__name__', 'extra')} skipped ({e})")
+                continue
+            if st:
+                mem_stable = (mem_stable + "\n\n" + st).strip()
+            if tu:
+                mem_turn = (mem_turn + "\n\n" + tu).strip()
     fixed_t = count_tokens(str(data.get("fixed", "")) + tools_json) + 900 * int(data.get("images") or 0)
     fixed_t += count_tokens(mem_stable) + count_tokens(mem_turn)
     avail = n_ctx - reply_reserve - fixed_t

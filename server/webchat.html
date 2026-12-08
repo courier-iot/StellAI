@@ -181,6 +181,7 @@ body.inapp[data-cap=below] #avatarHost,body.inapp[data-cap=side] #avatarHost{bot
       <button class="chip" id="projectChip" style="display:none"></button>
       <button class="chip" id="notesChip" title="Pinned notes: facts kept in mind for this whole chat"><span data-ic="pin" data-solo></span></button>
       <button class="chip" id="docsChip" title="Documents beside this chat: long code, chapters and write-ups"><span data-ic="doc" data-solo></span></button>
+      <button class="chip" id="privChip" title="Private chat: never learned from (memories, lessons, work log, learning from history)"><span data-ic="lock" data-solo></span></button>
       <div id="meter" title="How full Stella's memory is for this chat"><span class="hud">Context</span><div class="track"><div class="fill" id="meterFill" style="width:0"></div></div><span class="hud" id="meterPct"></span></div>
     </div>
     <div id="stage">
@@ -276,6 +277,10 @@ const ICON_PATHS = {
   down: "M7 13.5V4H4v9.5Z M7 13.5L11 20.5c1.5 0 2.5-1 2.2-2.6l-.6-3.4H18.5a2 2 0 0 0 2-2.3l-1.2-6.5a2 2 0 0 0-2-1.7H7",
   brain: "M12 5a3 3 0 0 0-5.8-1A3 3 0 0 0 4 9a3 3 0 0 0 0 5 3 3 0 0 0 2.2 5A3 3 0 0 0 12 19Z M12 5a3 3 0 0 1 5.8-1A3 3 0 0 1 20 9a3 3 0 0 1 0 5 3 3 0 0 1-2.2 5A3 3 0 0 1 12 19Z M12 5v14",
   clock: "M12 3a9 9 0 1 0 0 18a9 9 0 1 0 0-18Z M12 7.5V12l3 2",
+  lock: "M6.5 11h11v9h-11Z M8.5 11V8a3.5 3.5 0 0 1 7 0v3 M12 14.5v2.5",
+  home: "M3.5 11.5L12 4l8.5 7.5 M6 10v10h12V10 M10 20v-5h4v5",
+  eye: "M2.5 12s3.5-6.5 9.5-6.5S21.5 12 21.5 12s-3.5 6.5-9.5 6.5S2.5 12 2.5 12Z M12 9a3 3 0 1 0 0 6a3 3 0 1 0 0-6Z",
+  sun: "M12 8a4 4 0 1 0 0 8a4 4 0 1 0 0-8Z M12 2.5v2.5 M12 19v2.5 M2.5 12H5 M19 12h2.5 M5.3 5.3l1.8 1.8 M16.9 16.9l1.8 1.8 M5.3 18.7l1.8-1.8 M16.9 7.1l1.8-1.8",
 };
 function icon(name, cls = "") {
   return `<svg class="li${cls ? " " + cls : ""}" viewBox="0 0 24 24" aria-hidden="true"><path d="${ICON_PATHS[name] || ICON_PATHS.sparkle}"/></svg>`;
@@ -451,6 +456,7 @@ async function loadMeta() {
   if (p.status === "fulfilled") S.projects = p.value.projects || [];
   if (md.status === "fulfilled") S.customModes = md.value.modes || [];
   if (mem.status === "fulfilled") S.memories = mem.value.memories || [];
+  try { S.privateChats = new Set((await api("/private")).private || []); } catch { S.privateChats = S.privateChats || new Set(); }
   renderSide(); renderBar();
 }
 
@@ -523,6 +529,9 @@ function renderBar() {
     $("#meterPct").textContent = Math.round(f * 100) + "%";
   }
   $("#send").textContent = S.busy ? "Stop" : "Send";
+  const priv = !!(c && S.privateChats && S.privateChats.has(c.id));
+  $("#privChip").style.display = c ? "" : "none"; $("#privChip").style.color = priv ? "var(--gold)" : "";
+  $("#privChip").title = priv ? "Private: this chat is never learned from (tap to undo)" : "Make this chat private: never learned from";
   renderSyncState();
 }
 function renderMsgs(scroll = true) {
@@ -681,6 +690,10 @@ async function send() {
   if (AVATAR_MODE && ALARM.ringing && ALARM_WORDS.test(text)) {     // "I'm up", "snooze": answers the alarm, not a chat
     $("#input").value = ""; autosize(); return alarmAnswer(/snooze|five more|5 more|later/i.test(text));
   }
+  if (BRIEF.active && BRIEF_WORDS.test(text) && !photos.length) {       // "skip", "repeat", "more on that", "stop"
+    $("#input").value = ""; autosize(); return briefingCommand(text);
+  }
+  if (BRIEF.active) briefingStop();      // anything else: the briefing gives way to the conversation
   if (AVATAR_MODE) morningCheck();
   if (S.editing) { truncateFrom(S.editing); S.editing = null; }
   $("#input").value = ""; autosize(); S.attachments = []; renderAtts();
@@ -757,7 +770,7 @@ async function runOnServer(convId, photos, voice = false, fresh = false) {
       headers: { Authorization: "Bearer " + KEY, "Content-Type": "application/json" },
       body: JSON.stringify({ client: "web", name: NAME(), voice, fresh, photos: photos.map(p => p.id), thinking, forced,
         conversation: S.convs.get(convId), messages: (S.msgs.get(convId) || []).slice(-400),
-        auto_level: store.get("autoModes", "auto"), now: isoNow(), now_line: nowLine() }) });
+        auto_level: store.get("autoModes", "auto"), now: isoNow(), now_line: nowLine(), room: store.get("room", "") }) });
     if (!r.ok) { const e = new Error("HTTP " + r.status); e.status = r.status; throw e; }
     const reader = r.body.getReader(); const dec = new TextDecoder(); let buf = "";
     SPEAK.begin();
@@ -1123,6 +1136,12 @@ async function openSettings() {
       <button class="ghost" id="setupBtn">${icon("wrench")}Setup checklist</button><button class="ghost" id="featBtn">${icon("bolt")}Features</button>
       <button class="ghost" id="tlBtn">${icon("scroll")}Activity timeline</button><button class="ghost" id="gameBtn">${icon("game")}Game mode</button>
       <button class="ghost" id="foBtn">${icon("server")}Backup servers</button></div>
+    <div class="btns" style="justify-content:flex-start;flex-wrap:wrap;margin-top:0"><button class="ghost" id="homeBtn">${icon("home")}Home</button>
+      <button class="ghost" id="briefBtn">${icon("sun")}Morning briefing</button><button class="ghost" id="monBtn">${icon("eye")}Monitors</button>
+      <button class="ghost" id="enBtn">${icon("bolt")}Energy</button><button class="ghost" id="learnBtn">${icon("brain")}Learning</button>
+      <button class="ghost" id="keepBtn">${icon("clock")}Keep records</button></div>
+    <label class="sub" style="display:block;margin-top:10px">This screen's room (for "turn off the lights", announcements and several screens hearing the wake word)</label>
+    <input id="roomIn" placeholder="e.g. Kitchen (leave empty if there's only one screen)" value="${esc(store.get("room", ""))}">
     <label style="display:flex;gap:8px;align-items:center;margin-top:8px"><input type="checkbox" id="selfCheck" style="width:auto" ${selfCheck.enabled !== false ? "checked" : ""}>Check long answers once before they stand (a few seconds longer)</label>
     <label class="sub" style="display:block;margin-top:10px">Thinking before answering</label>
     <select id="th">${[["auto", "Auto: only for hard questions"], ["on", "Always"], ["off", "Never"]].map(([v, l]) => `<option value="${v}" ${thinkPref({}) === v ? "selected" : ""}>${l}</option>`).join("")}</select>
@@ -1143,8 +1162,10 @@ async function openSettings() {
   d.querySelector("#deepBtn").onclick = () => { d.remove(); openDeep(); };
   d.querySelector("#evalBtn").onclick = () => { d.remove(); openEvals(); };
   d.querySelector("#jobsBtn").onclick = () => { d.remove(); openJobs(); };
-  for (const [id, fn] of [["#mcpBtn", openMcp], ["#setupBtn", openSetup], ["#featBtn", openFeatures], ["#tlBtn", openTimeline], ["#gameBtn", openGame], ["#foBtn", openFailover]])
+  for (const [id, fn] of [["#mcpBtn", openMcp], ["#setupBtn", openSetup], ["#featBtn", openFeatures], ["#tlBtn", openTimeline], ["#gameBtn", openGame], ["#foBtn", openFailover],
+                          ["#homeBtn", openHome], ["#briefBtn", openBriefing], ["#monBtn", openMonitors], ["#enBtn", openEnergy], ["#learnBtn", openLearning], ["#keepBtn", openKeep]])
     d.querySelector(id).onclick = () => { d.remove(); fn(); };
+  d.querySelector("#roomIn").onchange = e => store.set("room", e.target.value.trim());
   d.querySelector("#selfCheck").onchange = async e => { try { await api("/self-check", { method: "POST", json: { enabled: e.target.checked } }); } catch (er) { notice(er.message); } };
   d.querySelector("#logout").onclick = () => { store.set("key", ""); location.reload(); };
   if (d.querySelector("#untok")) d.querySelector("#untok").onclick = async () => { await api("/github", { method: "POST", json: { token: "" } }); d.remove(); openSettings(); };
@@ -1415,6 +1436,107 @@ async function openFailover() {
 setInterval(pollInbox, 15000);
 setTimeout(pollInbox, 3000);
 
+// ---------------------------------------------------------------- 0.41: home, briefing, monitors, energy, learning, records
+const fmtTime = t => t ? new Date(t * 1000).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) : "";
+const inp = (id, label, value = "", ph = "", type = "text") => `<label class="sub" style="display:block;margin-top:8px">${label}</label><input id="${id}" type="${type}" value="${esc(value)}" placeholder="${esc(ph)}" autocomplete="off">`;
+const chk = (id, label, on) => `<label style="display:flex;gap:8px;align-items:center;margin-top:8px"><input type="checkbox" id="${id}" style="width:auto" ${on ? "checked" : ""}>${label}</label>`;
+async function openHome() {
+  let h; try { h = await api("/home"); } catch (e) { alertBox(e.message); return; }
+  const d = dialog(`<h2>${icon("home")}Home</h2>
+    <h3 class="hud">Home Assistant</h3><p class="sub">Lights, plugs, climate and scenes by voice or chat. Locks, garage doors, gates and alarms always ask first. Status: <b>${esc(h.ha_state)}</b></p>
+    ${inp("haUrl", "Address", h.ha_url, "http://homeassistant.local:8123")}${inp("haTok", "Long-lived access token (Home Assistant → your profile → Security)", "", h.ha_token_set ? "•••••••• (leave empty to keep)" : "", "password")}
+    ${inp("haPeople", "People to follow for home/away (optional)", h.presence_entities.join(", "), "person.me, person.partner")}
+    <h3 class="hud" style="margin-top:14px">Where home is</h3><p class="sub">For the weather and for "after dark" routines.</p>
+    ${inp("plLat", "Latitude", h.place.lat ?? "", "50.45")}${inp("plLon", "Longitude", h.place.lon ?? "", "-104.61")}${inp("plName", "Place name", h.place.name, "Regina")}
+    <select id="plUnits" style="margin-top:8px"><option value="metric" ${h.place.units !== "imperial" ? "selected" : ""}>°C, km/h</option><option value="imperial" ${h.place.units === "imperial" ? "selected" : ""}>°F, mph</option></select>
+    <h3 class="hud" style="margin-top:14px">Who's home</h3><div class="list">${Object.entries(h.presence.devices).map(([k, v]) => `<div class="row"><span class="t">${esc(k)}</span><span class="sub">${v.home ? "home" : "away"} · ${esc(when(v.at))}</span></div>`).join("") || `<p class="sub">Phones report this once the app is updated.</p>`}</div>
+    <h3 class="hud" style="margin-top:14px">Routines</h3><div class="list" id="rl">${h.routines.map(r => `<div class="row"><span class="t">${esc(r.name)}<div class="sub">${esc(r.trigger)}${r.time ? " " + esc(r.time) : ""}${r.only_after_dark ? " · after dark" : ""} → ${esc(r.do)}</div></span><button class="ghost" data-run="${r.id}">Run</button><button class="ghost" data-delr="${r.id}">${icon("trash", "solo")}</button></div>`).join("") || `<p class="sub">Ask ${esc(NAME())}: "when I get home after dark, turn on the hall light".</p>`}</div>
+    <h3 class="hud" style="margin-top:14px">Cameras</h3><p class="sub">One per line: name | ha | camera.front_door | doorbell entity (optional) — or name | frigate | http://frigate:5000 | camera name — or name | url | snapshot address</p>
+    <textarea id="cams" rows="3" style="width:100%">${esc(h.cameras.map(c => [c.name, c.source, c.source === "ha" ? c.entity : c.url, c.source === "frigate" ? c.camera : c.doorbell].filter(Boolean).join(" | ")).join("\n"))}</textarea>
+    <div class="btns"><button id="close">Close</button><button class="primary" id="save">Save</button></div>`);
+  d.querySelector("#close").onclick = () => d.remove();
+  d.onclick = async e => { const b = e.target.closest("button"); if (!b) return;
+    if (b.dataset.run) { await api(`/routines/${b.dataset.run}/run`, { method: "POST", json: {} }).catch(er => alertBox(er.message)); notice("Running it…"); }
+    if (b.dataset.delr) { await api("/routines/" + b.dataset.delr, { method: "DELETE" }); b.closest(".row").remove(); } };
+  d.querySelector("#save").onclick = async () => {
+    const v = id => d.querySelector(id).value.trim();
+    try {
+      const body = { url: v("#haUrl"), presence_entities: v("#haPeople").split(",").map(x => x.trim()).filter(Boolean) };
+      if (v("#haTok")) body.token = v("#haTok");
+      await api("/home/assistant", { method: "POST", json: body });
+      if (v("#plLat") && v("#plLon")) await api("/home/place", { method: "POST", json: { lat: v("#plLat"), lon: v("#plLon"), place: v("#plName"), units: d.querySelector("#plUnits").value } });
+      const cams = v("#cams").split("\n").map(l => l.split("|").map(x => x.trim())).filter(x => x[0]).map(([name, source, a, b]) => source === "frigate" ? { name, source, url: a, camera: b } : source === "url" ? { name, source, url: a } : { name, source: "ha", entity: a, doorbell: b || "" });
+      await api("/cameras", { method: "POST", json: { cameras: cams } });
+      d.remove(); notice(body.token ? "Saved. Approve Home Assistant in the inbox to connect it." : "Saved."); pollInbox();
+    } catch (e) { alertBox(e.message); } };
+}
+async function openBriefing() {
+  let b; try { b = await api("/briefing"); } catch (e) { alertBox(e.message); return; }
+  const names = { calendar: "Today's calendar (from the phone app)", reminders: "Reminders due today", weather: "Weather (needs Home → where home is)", news: "Headlines for your topics", server: "How the server is doing", alerts: "Alerts held overnight" };
+  const d = dialog(`<h2>${icon("sun")}Morning briefing</h2><p class="sub">Said on the avatar screens, section by section — say "skip", "repeat", "more on that" or "stop" while she talks — and saved in the Morning briefing chat.${b.next_run ? " Next: " + esc(new Date(b.next_run * 1000).toLocaleString()) : ""}</p>
+    ${chk("bOn", "On", b.enabled)}${inp("bTime", "Time", b.time, "07:00")}
+    <select id="bDays" style="margin-top:8px">${[["daily", "Every day"], ["weekdays", "Weekdays"], ["weekends", "Weekends"]].map(([k, l]) => `<option value="${k}" ${b.days === k ? "selected" : ""}>${l}</option>`).join("")}</select>
+    <h3 class="hud" style="margin-top:12px">Sections (drag order: top to bottom)</h3><div class="list" id="bSecs">${b.sections.map(k => `<div class="row" data-sec="${k}"><label style="display:flex;gap:8px;align-items:center;flex:1"><input type="checkbox" style="width:auto" ${b.off.includes(k) ? "" : "checked"}>${esc(names[k])}</label><button class="ghost" data-up="${k}">${icon("up", "solo")}</button></div>`).join("")}</div>
+    ${inp("bNews", "News topics (comma separated)", b.news_topics, "AI, Saskatchewan, electronics")}${inp("bRoom", "Only the screen in this room (empty: every screen)", b.room)}${chk("bSpeak", "Say it on the avatar screens", b.speak)}
+    <h3 class="hud" style="margin-top:12px">Quiet hours</h3><p class="sub">Alerts that can wait are held (they come in the briefing). Urgent ones, reminders, alarms and approvals still come.${b.quiet.held ? ` ${b.quiet.held} held now.` : ""}</p>
+    ${chk("qOn", "On", b.quiet.enabled)}${inp("qStart", "From", b.quiet.start, "22:00")}${inp("qEnd", "Until", b.quiet.end, "07:00")}
+    <div class="btns"><button id="now">Give it now</button><button id="close">Close</button><button class="primary" id="save">Save</button></div>`);
+  d.querySelector("#close").onclick = () => d.remove();
+  d.querySelector("#bSecs").onclick = e => { const b2 = e.target.closest("[data-up]"); if (!b2) return; const row = b2.closest(".row"); if (row.previousElementSibling) row.parentNode.insertBefore(row, row.previousElementSibling); };
+  d.querySelector("#now").onclick = async () => { notice("Putting it together…"); try { await api("/briefing/now", { method: "POST", json: { name: NAME() } }); d.remove(); await sync(); openChat("briefing"); } catch (e) { alertBox(e.message); } };
+  d.querySelector("#save").onclick = async () => {
+    const rows = [...d.querySelectorAll("#bSecs [data-sec]")];
+    try {
+      await api("/briefing", { method: "POST", json: { enabled: d.querySelector("#bOn").checked, time: d.querySelector("#bTime").value.trim(), days: d.querySelector("#bDays").value,
+        sections: rows.map(r => r.dataset.sec), off: rows.filter(r => !r.querySelector("input").checked).map(r => r.dataset.sec),
+        news_topics: d.querySelector("#bNews").value, room: d.querySelector("#bRoom").value, speak: d.querySelector("#bSpeak").checked } });
+      await api("/quiet", { method: "POST", json: { enabled: d.querySelector("#qOn").checked, start: d.querySelector("#qStart").value.trim(), end: d.querySelector("#qEnd").value.trim() } });
+      d.remove(); notice("Saved.");
+    } catch (e) { alertBox(e.message); } };
+}
+async function openMonitors() {
+  const d = dialog(`<h2>${icon("eye")}Monitors</h2><p class="sub">Checked every few minutes without the AI; the phones get an alert when something changes. Or just ask ${esc(NAME())}: "tell me when the build fails".</p><div class="list" id="ml"></div>
+    <h3 class="hud" style="margin-top:12px">Add one</h3><select id="mk">${[["github_build", "GitHub builds (owner/repo)"], ["web_page", "A web page (https://…)"], ["ha_state", "A Home Assistant entity"]].map(([k, l]) => `<option value="${k}">${l}</option>`).join("")}</select>
+    ${inp("mt", "What to watch", "", "courier-iot/StellAI")}${inp("mn", "Name (optional)")}${inp("me", "Every … minutes", "10")}${chk("mu", "Urgent (alert even in quiet hours)", false)}
+    <div class="btns"><button id="chk">Check all now</button><button id="close">Close</button><button class="primary" id="add">Add</button></div>`);
+  d.querySelector("#close").onclick = () => d.remove();
+  const draw = async () => { const r = await api("/monitors"); d.querySelector("#ml").innerHTML = r.monitors.map(m => `<div class="row"><span class="t">${esc(m.name)}<div class="sub">${esc(m.kind)} · every ${m.every_min} min${m.urgent ? " · urgent" : ""}${m.error ? ` · <span style="color:var(--red)">${esc(m.error)}</span>` : ""}</div></span><button class="ghost" data-del="${m.id}">${icon("trash", "solo")}</button></div>`).join("") || `<p class="sub">None yet.</p>`; };
+  draw().catch(e => notice(e.message));
+  d.onclick = async e => { const b = e.target.closest("[data-del]"); if (b) { await api("/monitors/" + b.dataset.del, { method: "DELETE" }); draw(); } };
+  d.querySelector("#chk").onclick = async () => { const r = await api("/monitors/check", { method: "POST", json: {} }); notice(r.alerts.length ? r.alerts.join("; ") : "Nothing changed."); draw(); };
+  d.querySelector("#add").onclick = async () => { try { await api("/monitors", { method: "POST", json: { kind: d.querySelector("#mk").value, target: d.querySelector("#mt").value.trim(), name: d.querySelector("#mn").value.trim(), every_min: +d.querySelector("#me").value || 10, urgent: d.querySelector("#mu").checked } }); draw(); } catch (er) { alertBox(er.message); } };
+}
+async function openEnergy() {
+  let r; try { r = await api("/energy"); } catch (e) { alertBox(e.message); return; }
+  const lane = (k, l) => r.lanes[k] ? `<div class="row"><span class="t">${l}</span><span class="sub">${r.lanes[k].avg_wh} Wh · ${r.lanes[k].avg_s} s per answer (${r.lanes[k].answers})</span></div>` : "";
+  const d = dialog(`<h2>${icon("bolt")}Energy</h2><p>Now: <b>${r.wall_w ?? r.gpu_w ?? "—"} W</b> ${r.source === "wall" ? "(whole PC, smart plug)" : r.source === "gpu" ? "(graphics card only)" : "(no reading: NVIDIA card or a smart plug needed)"}</p>
+    <p class="sub">Today: ${r.today_wh} Wh for ${r.answers_today} answers.</p><div class="list">${lane("fast", "Quick model") + lane("deep", "Bigger model") || `<p class="sub">No answers measured yet.</p>`}</div>
+    ${chk("eSave", "Save energy: use the bigger model only when I ask for it", r.save_energy)}
+    ${inp("eSensor", "Whole-PC power from a Home Assistant smart plug (optional)", r.power_sensor, "sensor.pc_plug_power")}
+    <div class="btns"><button id="close">Close</button><button class="primary" id="save">Save</button></div>`);
+  d.querySelector("#close").onclick = () => d.remove();
+  d.querySelector("#save").onclick = async () => { try { await api("/energy", { method: "POST", json: { save_energy: d.querySelector("#eSave").checked, power_sensor: d.querySelector("#eSensor").value.trim() } }); d.remove(); } catch (e) { alertBox(e.message); } };
+}
+async function openLearning() {
+  let r; try { r = await api("/learning/tips"); } catch (e) { alertBox(e.message); return; }
+  const modes = Object.keys(r.tips).filter(k => r.tips[k].length);
+  const d = dialog(`<h2>${icon("brain")}Learning from history</h2><p class="sub">Once a week ${esc(NAME())} looks at thumbs down, corrections and failing tools per mode (never private chats) and proposes tips; each one waits for your OK in the inbox.</p>
+    <div class="list">${modes.map(k => r.tips[k].map(t => `<div class="row"><span class="t">${esc(t.text)}<div class="sub">${esc(k)}</div></span><button class="ghost" data-m="${esc(k)}" data-t="${t.id}">${icon("trash", "solo")}</button></div>`).join("")).join("") || `<p class="sub">No tips yet.</p>`}</div>
+    <p class="sub">Last 30 days: ${Object.entries(r.signals).map(([k, v]) => `${esc(k)} ${v.good}${icon("up", "solo")} ${v.bad}${icon("down", "solo")}`).join(" · ") || "no ratings yet"}</p>
+    <div class="btns"><button id="look">Look now</button><button id="close">Close</button></div>`);
+  d.querySelector("#close").onclick = () => d.remove();
+  d.querySelector("#look").onclick = async () => { notice("Looking…"); try { const x = await api("/learning/tips/propose", { method: "POST", json: {} }); notice(x.proposals ? `${x.proposals} proposal(s) in the inbox.` : "Nothing to suggest right now."); pollInbox(); } catch (e) { alertBox(e.message); } };
+  d.onclick = async e => { const b = e.target.closest("[data-t]"); if (!b) return; await api(`/learning/tips/${encodeURIComponent(b.dataset.m)}/${b.dataset.t}`, { method: "DELETE" }); b.closest(".row").remove(); };
+}
+async function openKeep() {
+  let r; try { r = await api("/retention"); } catch (e) { alertBox(e.message); return; }
+  const rows = [["timeline_days", "Activity timeline (days)"], ["alerts_days", "Alerts (days)"], ["worklog_days", "Coding work log (days)"], ["snapshots_days", "Camera pictures (days)"], ["briefings_days", "Briefings (days)"], ["task_results", "Background task results (how many)"]];
+  const d = dialog(`<h2>${icon("clock")}Keep records</h2><p class="sub">Older records are deleted automatically every hour. The health check shows disk use.</p>${rows.map(([k, l]) => inp("k_" + k, l, r[k], "", "number")).join("")}
+    <div class="btns"><button id="close">Close</button><button class="primary" id="save">Save</button></div>`);
+  d.querySelector("#close").onclick = () => d.remove();
+  d.querySelector("#save").onclick = async () => { try { await api("/retention", { method: "POST", json: Object.fromEntries(rows.map(([k]) => [k, +d.querySelector("#k_" + k).value])) }); d.remove(); notice("Saved."); } catch (e) { alertBox(e.message); } };
+}
+
 // ---------------------------------------------------------------- search past chats
 let searchTimer = 0, searchSeq = 0;
 function renderSearch(q, hits, note) {
@@ -1552,6 +1674,11 @@ $("#openTasks").onclick = openTasks;
 $("#openSettings").onclick = openSettings;
 $("#openServer").onclick = openServer;
 $("#openInbox").onclick = openInbox;
+$("#privChip").onclick = async () => {
+  const c = curConv(); if (!c) return; const on = !(S.privateChats && S.privateChats.has(c.id));
+  try { await api(`/chats/${encodeURIComponent(c.id)}/private`, { method: "POST", json: { private: on } }); S.privateChats = S.privateChats || new Set();
+    on ? S.privateChats.add(c.id) : S.privateChats.delete(c.id); renderBar(); notice(on ? "Private: nothing in this chat is learned from." : "No longer private."); }
+  catch (e) { alertBox(e.message); } };
 $("#search").addEventListener("input", onSearch);
 $("#search").addEventListener("keydown", e => { if (e.key === "Escape") { $("#search").value = ""; onSearch(); } });
 $("#searchResults").onclick = e => { const el = e.target.closest("[data-c]"); if (el) { $("#search").value = ""; onSearch(); openChat(el.dataset.c); } };
@@ -2042,7 +2169,10 @@ async function startWake() {
       headers: custom ? { Authorization: "Bearer " + KEY } : {},
       threshold: 1 - AV.cfg.wake_sensitivity,
       isBusy: () => !!MIC.rec, isSpeaking: () => SPEAK.speaking,
-      onWake: () => { chime(); if (SPEAK.speaking) SPEAK.cancel(); if (!MIC.rec) micToggle(); },
+      onWake: async (score) => {
+        // several screens in different rooms: only the one that heard it best answers
+        if (store.get("room", "")) { try { const w = await api("/avatar/wake", { method: "POST", json: { screen: CLIENT_ID, level: score || 0, room: store.get("room", "") } }); if (!w.answer) return; } catch {} }
+        chime(); if (SPEAK.speaking) SPEAK.cancel(); if (!MIC.rec) micToggle(); },
       bargeIn: () => !!AV.cfg.barge_in, onBargeIn: () => { SPEAK.cancel(); if (S.busy) stop(); if (!MIC.rec) micToggle({ followup: true }); },
       onError: e => { WAKE.error = e.message; },
     });
@@ -2060,6 +2190,34 @@ function speaksFor(ev) {
   if (OWN_SOURCE && ev.source === OWN_SOURCE) return true;          // the phone this screen runs in
   const f = speakFrom();
   return f === "all" || (f === "phone" && ev.device === "phone");
+}
+// The morning briefing on an avatar screen: said section by section. While she talks, say (after the wake word)
+// "skip" / "next", "repeat", "more on that" (asks her about that part in the chat) or "stop".
+const BRIEF = { active: false, sections: [], i: 0 };
+const BRIEF_WORDS = /^\s*(skip|next|repeat|again|say that again|more on that|tell me more|more about that|stop|that'?s enough|enough)\b/i;
+function briefingStart(sections) {
+  if (!sections.length) return;
+  BRIEF.active = true; BRIEF.sections = sections; BRIEF.i = 0; briefingPlay();
+}
+function briefingPlay() {
+  if (!BRIEF.active) return;
+  const sec = BRIEF.sections[BRIEF.i];
+  if (!sec) return briefingStop();
+  avatarCaption(sec.text, "stella"); avatarStatus(sec.id === "hello" ? "Morning briefing" : sec.title);
+  SPEAK.enabled = true; SPEAK.cancel();
+  SPEAK.onIdle = () => { if (!BRIEF.active || MIC.rec) return; BRIEF.i++; setTimeout(briefingPlay, 600); };
+  SPEAK.say(sec.text);
+}
+function briefingStop() { BRIEF.active = false; SPEAK.onIdle = null; avatarStatus(""); }
+function briefingCommand(text) {
+  const t = text.toLowerCase();
+  if (/stop|enough/.test(t)) { SPEAK.cancel(); briefingStop(); return; }
+  if (/repeat|again/.test(t)) return briefingPlay();
+  if (/more/.test(t)) {
+    const sec = BRIEF.sections[BRIEF.i] || {}; briefingStop();
+    $("#input").value = `Tell me more about this from my morning briefing: ${sec.text || ""}`; S.voiceNext = !!AV.cfg.speak; return send();
+  }
+  BRIEF.i++; briefingPlay();      // skip / next
 }
 // Game detect mode: an avatar screen on the gaming PC itself (opened from this computer) pauses its 3D character and
 // wake word while the game runs, so the game gets the graphics card; screens elsewhere (the CM5 display) carry on.
@@ -2086,6 +2244,11 @@ async function pollAvatarEvents() {
         // a screen that was asleep (phone app in the background) catches up quietly instead of reading out old replies
         const fresh = !document.hidden && (!r.now || !ev.ts || r.now - ev.ts < 25);
         if (AV.cfg.speak && ev.text && fresh && speaksFor(ev)) { SPEAK.cancel(); SPEAK.say(ev.text); }
+      } else if (ev.state === "announce" || ev.state === "briefing") {
+        if (ev.room && store.get("room", "") && ev.room.toLowerCase() !== store.get("room", "").toLowerCase()) continue;   // another room's
+        if (!AVATAR_MODE || !(!r.now || !ev.ts || r.now - ev.ts < 60)) continue;
+        if (ev.state === "announce") { avatarCaption(ev.text, "stella"); SPEAK.enabled = true; SPEAK.cancel(); SPEAK.say(ev.text); }
+        else briefingStart(ev.sections || []);
       } else if (ev.state === "idle") { AV.remote = null; }
       else if (ev.state === "gesture") { AV.avatar && AV.avatar.queue && AV.avatar.queue(ev.text); }
       else { if (ev.state === "listening" || ev.state === "thinking") morningCheck();

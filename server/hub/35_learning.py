@@ -83,6 +83,8 @@ def rate_message(msg_id, rating, note=""):
                              (msg_id, row[0], rating, note, int(time.time() * 1000)))
         CHATS.db.commit()
     case = None
+    if chat_private(row[0]):      # the rating is kept, but nothing is learned from a private chat
+        return {"rating": rating, "case": None}
     if rating:
         case = add_eval_case("good" if rating > 0 else "bad", row[0], msg_id, note)
     if rating < 0 and note:
@@ -321,6 +323,8 @@ def learn_lesson(conv_id, bad_msg_id, correction):
 
 def note_correction(run):
     """After a reply: if the user's message corrected her previous reply, learn from it (in the background)."""
+    if chat_private(run.conv):
+        return False      # private chats are never learned from
     msgs = _reply_messages(run.conv)
     users = [i for i, m in enumerate(msgs) if m["role"] == "user"]
     if len(users) < 2:

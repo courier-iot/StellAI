@@ -1,3 +1,5 @@
 <resources>
     <string name="app_name">StellAI</string>
+    <string name="widget_description">Server status, power and a talk button</string>
+    <string name="tile_talk">Talk to Stella</string>
 </resources>

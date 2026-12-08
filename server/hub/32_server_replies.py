@@ -204,7 +204,7 @@ def _reply_prepare(run, mode, auto, n_images):
         plan = plan_context({
             "project_id": project_id, "query": "\n".join(REPLY_PHOTO.sub("", t) for t in users[-2:]), "fixed": base,
             "images": n_images, "mode": mode["id"], "mode_tools": mode.get("tools") or "all", "split": True,
-            "sticky": sorted(REPLY_STICKY.get(run.conv, ())), "thinking": think_pref,
+            "sticky": sorted(REPLY_STICKY.get(run.conv, ())), "thinking": think_pref, "room": d.get("room") or "",
             "last": REPLY_PHOTO.sub("", users[-1]) if users else "", "chat_id": run.conv, "auto": auto,
             "messages": [{"role": h["role"], "content": h["content"]} for h in history]})
     except (ValueError, TypeError, AttributeError, OSError, urllib.error.URLError, KeyError) as e:
@@ -578,7 +578,8 @@ def run_reply(run):
                     p["tools"].append(UPDATE_PLAN_DEF)
                 turn.append({"role": "tool", "tool_call_id": tc["id"], "name": name, "content": result_text})
                 continue
-            guarded = name not in APPROVAL_TOOLS and needs_guard(run.conv, name, is_phone=name not in SERVER_TOOLS)
+            must_ask = name in APPROVAL_TOOLS or (name in SERVER_TOOLS and extra_ok_needed(name, args))
+            guarded = not must_ask and needs_guard(run.conv, name, is_phone=name not in SERVER_TOOLS)
             if guarded and (name in SERVER_TOOLS or name in client_names):
                 ans = run.ask("approval", {"name": name, "args": args, "reason": GUARD_REASON}) or {}
                 if not ans.get("approved"):
@@ -592,8 +593,9 @@ def run_reply(run):
                     continue
             if name in SERVER_TOOLS:
                 ok_to_run = True
-                if name in APPROVAL_TOOLS:
-                    ans = run.ask("approval", {"name": name, "args": args}) or {}
+                if must_ask:
+                    ans = run.ask("approval", {"name": name, "args": args, **(
+                        {} if name in APPROVAL_TOOLS else {"reason": "This controls a lock, door, gate or alarm."})}) or {}
                     ok_to_run = bool(ans.get("approved"))
                     if ok_to_run:
                         args["approved"] = True
@@ -617,6 +619,8 @@ def run_reply(run):
                     if result.get("ok"):
                         timeline_add("tool", line, summary, run.conv, why=_reply_why(run, guarded),
                                      undo=_undo_for(name, args, result))
+                    else:   # learning from history notices tools that keep failing
+                        timeline_add("tool_failed", f"{name}: failed", str(result.get("error") or "")[:300], run.conv)
                     if note_outside(run.conv, name):
                         result = wrap_outside(result)
                     if not result.get("ok"):
@@ -718,6 +722,7 @@ def start_reply(conv_id, data, send):
     error = None
     with ACTIVITY["lock"]:
         ACTIVITY["active"] += 1
+    mark = energy_mark()
     try:
         run_reply(run)
         if not run.stop.is_set() and not run.data.get("voice"):
@@ -740,5 +745,9 @@ def start_reply(conv_id, data, send):
             ACTIVITY["last"] = time.time()
         REPLY_RUNS.pop(run.id, None)
         LEARN_WAKE.set()
+        try:
+            energy_finish(run, mark)
+        except (OSError, ValueError, TypeError) as e:
+            log(f"energy: couldn't record ({e})")
     run.emit({"type": "done", "error": error, "stopped": run.stop.is_set()})
     return run

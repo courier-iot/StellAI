@@ -560,6 +560,27 @@ object HubApi {
 
     fun rollback(serverUrl: String, apiKey: String): JSONObject = postJson(serverUrl, apiKey, "/rollback", JSONObject())
 
+    // ---- Home (0.41): presence, the morning briefing's calendar, private chats, the widget ----------------
+    fun presence(serverUrl: String, apiKey: String): JSONObject = getJson(serverUrl, apiKey, "/presence")
+
+    fun reportPresence(serverUrl: String, apiKey: String, device: String, home: Boolean): JSONObject =
+        postJson(serverUrl, apiKey, "/presence", JSONObject().put("device", device).put("home", home))
+
+    fun uploadCalendar(serverUrl: String, apiKey: String, date: String, events: JSONArray) {
+        postJson(serverUrl, apiKey, "/briefing/calendar", JSONObject().put("date", date).put("events", events))
+    }
+
+    fun privateChats(serverUrl: String, apiKey: String): Set<String> {
+        val a = getJson(serverUrl, apiKey, "/private").optJSONArray("private") ?: JSONArray()
+        return (0 until a.length()).map { a.optString(it) }.toSet()
+    }
+
+    fun setChatPrivate(serverUrl: String, apiKey: String, convId: String, private: Boolean) {
+        postJson(serverUrl, apiKey, "/chats/$convId/private", JSONObject().put("private", private))
+    }
+
+    fun energy(serverUrl: String, apiKey: String): JSONObject = getJson(serverUrl, apiKey, "/energy")
+
     /**
      * Set by the app: Stella moved to another server ("move yourself to the server"). The old server answers
      * 410 with her new address; this is called with the new AI server address (http://HOST:8080) and its name.

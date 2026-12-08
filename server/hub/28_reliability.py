@@ -5,7 +5,9 @@ import collections
 RECENT_LOG = collections.deque(maxlen=400)     # the hub's newest log lines, for Report a problem
 SETTINGS_IN_BACKUP = ("personality.json", "memory-settings.json", "self-check.json", "lessons.json", "jobs.json",
                       "deep.json", "features.json", "mcp-servers.json", "skill-imports.json", "game-mode.json",
-                      "agent-reach.json", "auto-modes.json")
+                      "agent-reach.json", "auto-modes.json", "retention.json", "energy.json", "monitors.json",
+                      "quiet-hours.json", "briefing.json", "home.json", "mode-tips.json", "home-assistant.json",
+                      "routines.json", "cameras.json")
 HEALTH_EXTRAS = []      # functions() -> dict merged into GET /health (game mode says it's busy there)
 
 

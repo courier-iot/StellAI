@@ -369,6 +369,8 @@ def _mcp_register(s, tools):
             ro = ro or not risky
         if ro:
             read_only.add(name)
+        if policy == "security":      # decided per call (49_home.py): only security devices ask
+            ro = ro or bool(ann.get("readOnlyHint"))
         if policy == "all" or policy in ("changes", "destructive") and not ro:
             ask.add(name)
         else:
@@ -500,7 +502,8 @@ def _safe(fn):
 
 # ---- adding, approving and removing servers ----------------------------------------------------------------------
 ASK_POLICIES = {"all": "every tool", "changes": "tools that can change things",
-                "destructive": "tools that run programs, change devices or delete data", "none": "nothing"}
+                "destructive": "tools that run programs, change devices or delete data",
+                "security": "locks, garage doors, gates, alarms and sirens", "none": "nothing"}
 MCP_PRESETS = {}    # name -> {"label", "about", "command"(fn), "modes", "triggers", "ask_first", "env"(fn)} (25_…)
 
 

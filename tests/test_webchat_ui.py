@@ -68,7 +68,9 @@ with sync_playwright() as p:
     check(not errors, "no script errors while replying", errors)
     # 0.40: the new settings dialogs open, and the inbox answers an approval
     for btn, words in (("#mcpBtn", "REA (reverse engineering)"), ("#setupBtn", "Ghidra"), ("#featBtn", "Game detect mode"),
-                       ("#tlBtn", "Activity timeline"), ("#gameBtn", "Game detect mode"), ("#foBtn", "Backup servers")):
+                       ("#tlBtn", "Activity timeline"), ("#gameBtn", "Game detect mode"), ("#foBtn", "Backup servers"),
+                       ("#homeBtn", "Home Assistant"), ("#briefBtn", "Morning briefing"), ("#monBtn", "Monitors"),
+                       ("#enBtn", "Energy"), ("#learnBtn", "Learning from history"), ("#keepBtn", "Keep records")):
         pg.keyboard.press("Escape")
         pg.evaluate("document.querySelectorAll('.overlay').forEach(o => o.remove())")
         pg.click("#openSettings")
@@ -85,6 +87,10 @@ with sync_playwright() as p:
     pg.click(f"[data-yes='{aid}']")
     pg.wait_for_timeout(800)
     check(h.approvals_list("all")[0]["status"] == "approved", "and Approve answers it", h.approvals_list("all")[:1])
+    pg.evaluate("document.querySelectorAll('.overlay').forEach(o => o.remove())")
+    pg.click("#privChip")
+    pg.wait_for_timeout(600)
+    check(h.chat_private("cU"), "the lock chip makes the open chat private", h.private_chats())
     check(not errors, "no script errors in the new dialogs", errors)
     b.close()
 fl.terminate()

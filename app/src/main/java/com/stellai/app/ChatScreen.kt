@@ -140,6 +140,15 @@ fun ChatScreen(
     var modeDialog by remember { mutableStateOf(false) }
     val mode = engine.currentMode
     var overflow by remember { mutableStateOf(false) }
+    // Private chats (0.41): never learned from (memories, lessons, the work log, learning from history)
+    var privateIds by remember { mutableStateOf<Set<String>>(emptySet()) }
+    LaunchedEffect(engine.currentId) {
+        privateIds = try {
+            withContext(Dispatchers.IO) { HubApi.privateChats(app.settings.serverUrl, app.settings.apiKey) }
+        } catch (_: Exception) {
+            privateIds
+        }
+    }
     val project = app.projects.get(engine.currentProjectId)
     var search by remember { mutableStateOf("") }
     var searchHits by remember { mutableStateOf<List<org.json.JSONObject>>(emptyList()) }
@@ -296,6 +305,26 @@ fun ChatScreen(
                                         text = { Text("Continue in a new chat") },
                                         enabled = engine.currentId != null && !engine.busy,
                                         onClick = { overflow = false; engine.continueInNewChat() },
+                                    )
+                                    val isPrivate = engine.currentId?.let { it in privateIds } == true
+                                    DropdownMenuItem(
+                                        text = { Text(if (isPrivate) "Private chat ✓ (tap to undo)" else "Make chat private") },
+                                        enabled = engine.currentId != null,
+                                        onClick = {
+                                            overflow = false
+                                            val id = engine.currentId ?: return@DropdownMenuItem
+                                            scope.launch {
+                                                try {
+                                                    withContext(Dispatchers.IO) {
+                                                        HubApi.setChatPrivate(app.settings.serverUrl, app.settings.apiKey, id, !isPrivate)
+                                                    }
+                                                    privateIds = if (isPrivate) privateIds - id else privateIds + id
+                                                } catch (e: Exception) {
+                                                    android.widget.Toast.makeText(app, "Couldn't change it: ${app.engine.friendlyError(e)}",
+                                                        android.widget.Toast.LENGTH_LONG).show()
+                                                }
+                                            }
+                                        },
                                     )
                                     DropdownMenuItem(
                                         text = { Text("Refresh context") },

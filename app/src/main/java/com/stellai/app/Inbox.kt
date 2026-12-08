@@ -84,6 +84,7 @@ class InboxManager(private val app: App) {
                         val r = HubApi.inbox(s.serverUrl, s.apiKey, since(app), if (seq < 0) 0 else 50, seq)
                         seq = r.optInt("seq", -1)
                         applyInbox(app, r)
+                        HomeLink.tick(app)
                         failures = 0
                     } catch (e: Exception) {
                         failures++
@@ -249,6 +250,10 @@ class InboxManager(private val app: App) {
         }
 
         private fun notifyAlert(context: Context, o: JSONObject) {
+            if (o.optString("kind") == "find_phone") {        // "find my phone": ring, even on silent
+                FindPhone.ring(context, o.optString("text"))
+                return
+            }
             val conv = o.optString("conv_id")
             val open = PendingIntent.getActivity(
                 context, o.optString("id").hashCode(), Intent(context, MainActivity::class.java)

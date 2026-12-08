@@ -789,7 +789,7 @@ class AvatarBus:
 
     def post(self, ev):
         state = str(ev.get("state", ""))
-        if state not in ("idle", "listening", "thinking", "talking", "reply", "gesture"):
+        if state not in ("idle", "listening", "thinking", "talking", "reply", "gesture", "announce", "briefing"):
             raise ValueError("unknown state")
         with self.lock:
             self.seq += 1
@@ -798,6 +798,10 @@ class AvatarBus:
                                 "device": str(ev.get("device", ""))[:40],
                                 "text": str(ev.get("text", ""))[:4000],
                                 "voice": bool(ev.get("voice"))})
+            if ev.get("room"):
+                self.events[-1]["room"] = str(ev["room"])[:40]
+            if isinstance(ev.get("sections"), list):
+                self.events[-1]["sections"] = ev["sections"][:12]
             self.events = self.events[-50:]
             return self.seq
 

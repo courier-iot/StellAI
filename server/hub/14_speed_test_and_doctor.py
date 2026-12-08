@@ -70,9 +70,11 @@ def run_speed_test(whisper_url="", language="en"):
             out["model"] = os.path.basename(str(props.get("model_path") or ""))
             asleep = bool(props.get("is_sleeping"))
             t0 = time.time()
+            power = energy_mark()
             r = _llama("/completion", {"prompt": _speed_prompt(), "n_predict": 96, "cache_prompt": False,
                                        "ignore_eos": True, "temperature": 0.7, "stream": False}, timeout=600)
             total = time.time() - t0
+            joules, secs, src = energy_since(power)
             tm = r.get("timings") or {}
             pn, ps = int(tm.get("prompt_n") or 0), float(tm.get("prompt_per_second") or 0)
             gn, gs = int(tm.get("predicted_n") or 0), float(tm.get("predicted_per_second") or 0)
@@ -83,6 +85,10 @@ def run_speed_test(whisper_url="", language="en"):
                 add("read", "Reading", ps, "tokens/s", f"{pn} tokens read; a full page of text takes about {700 / ps:.1f} s")
             if gs:
                 add("write", "Writing", gs, "tokens/s", f"about {gs * 0.75:.0f} words a second; a 150-word answer takes about {200 / gs:.0f} s")
+            if src and secs > 0 and joules > 0 and (pn + gn):
+                add("power", "Power while working", joules / secs, "W",
+                    f"{'whole PC (smart plug)' if src == 'wall' else 'graphics card'}; about "
+                    f"{joules / 3600 / max(1, pn + gn) * 1000:.3f} Wh per 1,000 tokens")
             if not ps and not gs:
                 out["results"].append({"key": "model", "name": "AI model", "error": "it answered without timing figures"})
         except urllib.error.HTTPError as e:

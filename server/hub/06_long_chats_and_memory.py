@@ -237,6 +237,8 @@ def learner_loop():
                 for cid, last in rows:
                     if not server_idle(60):
                         break
+                    if chat_private(cid):
+                        continue      # private chats are never learned from
                     with CHATS.lock:
                         done = CHATS.db.execute("SELECT v FROM meta WHERE k=?", ("learned:" + cid,)).fetchone()
                     if done and int(done[0]) >= last:

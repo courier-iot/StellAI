@@ -2,6 +2,8 @@ package com.stellai.app
 
 import androidx.compose.material.icons.outlined.QrCodeScanner
 import android.Manifest
+import android.content.pm.PackageManager
+import androidx.core.content.ContextCompat
 import android.app.Activity
 import android.content.Intent
 import android.net.Uri
@@ -381,6 +383,9 @@ fun SettingsScreen(onDone: () -> Unit, onOpenMemory: () -> Unit, onScan: () -> U
                     }) { Text("Allow background actions") }
                 }
             }
+            SettingsSection("Home", LineIcons.Phone, "Presence and the morning briefing", startOpen = false) {
+                HomeSettings()
+            }
             SettingsSection("Sync", LineIcons.Sync, app.sync.status, startOpen = false) {
                 Hint("Chats are stored on the server and shared by every phone or tablet set up with the same server and key.")
                 Text(app.sync.status, style = MaterialTheme.typography.bodyMedium)
@@ -393,6 +398,36 @@ fun SettingsScreen(onDone: () -> Unit, onOpenMemory: () -> Unit, onScan: () -> U
             Button(onClick = { save() }, modifier = Modifier.fillMaxWidth()) { Text("Save") }
         }
     }
+}
+
+/** Home (0.41): this phone's part in presence routines and the morning briefing. */
+@Composable
+private fun HomeSettings() {
+    val s = App.instance.settings
+    val context = LocalContext.current
+    var presence by remember { mutableStateOf(s.reportPresence) }
+    var calendar by remember { mutableStateOf(s.shareCalendar) }
+    val calendarPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        calendar = granted
+        s.shareCalendar = granted
+    }
+    SettingSwitch("Tell the server when I'm home",
+        "Every few minutes this phone checks whether it can reach the server on your home network, so routines like \"when I get home, turn on the hall light\" work. Nothing about where you are is sent, only home or away.",
+        presence) { on ->
+        presence = on
+        s.reportPresence = on
+    }
+    SettingSwitch("Share today's calendar for the morning briefing",
+        "Once each morning, today's event titles and times go to your server so the briefing can mention them. Nothing else from the calendar is sent.",
+        calendar) { on ->
+        if (on && ContextCompat.checkSelfPermission(context, Manifest.permission.READ_CALENDAR) != PackageManager.PERMISSION_GRANTED) {
+            calendarPermission.launch(Manifest.permission.READ_CALENDAR)
+        } else {
+            calendar = on
+            s.shareCalendar = on
+        }
+    }
+    Hint("Routines, cameras, the briefing's time and quiet hours are set on the server: open the web chat → Settings → Home.")
 }
 
 /** A group of settings that folds open when its header is tapped. */

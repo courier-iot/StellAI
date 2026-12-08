@@ -407,6 +407,27 @@ All tools live in `app/src/main/java/com/stellai/app/PhoneTools.kt`: add a defin
 - **Report a problem**: bundles the health check, recent log and last build error (keys and tokens removed) into a Programmer chat where Stella looks for the cause.
 - **QR pairing** now uses ZXing (open source, offline) instead of Google Play services.
 
+## Memory, energy, monitors and the morning briefing (0.41)
+
+- **Private chats** (lock chip in the web chat, ⋮ → Make chat private in the app): nothing in them is ever learned from: no memories, lessons, ratings, work log or learning from history, and they're left out of the recent-work index.
+- **Recent-work index**: a new chat starts with a short list of recent chats (titles and one line each), and Stella opens one in full only when it's needed ("like the bracket we did last week").
+- **Coding work log**: 20 minutes after a Programmer chat goes quiet, the server writes what was done, decided and left open; the next coding session starts from it.
+- **Energy** (Settings → Energy): power while answering, per lane (fast/thinking/deep), from the graphics card or, more accurately, a Home Assistant smart plug for the whole PC. **Save energy** keeps to the fast model unless you ask for the bigger one. The speed test reports power too.
+- **Monitors** (Settings → Monitors, or "tell me when the build fails"): GitHub builds, a web page, or any Home Assistant entity, checked without the AI; a change sends an alert.
+- **Quiet hours** (Settings → Morning briefing): only urgent alerts come through; the rest wait for the morning briefing.
+- **Morning briefing** (Settings → Morning briefing): calendar (shared by the phone, opt-in), reminders, weather (Open-Meteo, no key), headlines, server health and what came in overnight. The avatar screens say it section by section; say "skip", "repeat", "more on that" or "stop". It's also saved in the Morning briefing chat.
+- **Learning from history** (Settings → Learning): once a week, repeated thumbs down, corrections and failing tools in a mode turn into proposed tips for that mode; each waits for your OK in the inbox.
+- **Keep records** (Settings → Keep records): how long the timeline, alerts, work log, camera snapshots and task results are kept.
+- **Phone**: a home-screen widget (server up, power, approvals waiting, talk button) and a Quick Settings tile to talk.
+
+## Home (0.41)
+
+- **Home Assistant** (Settings → Home): connects through Home Assistant's own MCP server with a long-lived token (kept on the server only, never in backups). Lights, plugs, climate and scenes just work; **locks, garage doors, gates, alarms and sirens always ask first**, whatever else is set.
+- **Presence and routines**: phones say when they're home (opt-in: the phone checks whether it can reach the server on the home network; no location is sent), and Home Assistant people count too. Routines run on arriving, leaving, everyone gone, a time, sunset or sunrise ("when I get home, turn on the hall light").
+- **Rooms**: give each avatar screen a room (Settings → This screen's room). "Turn off the lights" means that room's lights, and when several screens hear the wake word, only the one that heard it best answers.
+- **Announcements and intercom**: "announce dinner's ready" (all screens or one room). **Find my phone** rings the phone at full volume for 30 seconds, even on silent.
+- **Cameras**: Home Assistant cameras, Frigate or a plain snapshot address. "Who's at the door?" takes a look; the doorbell and Frigate's person detection get a short description on the screens and an alert on the phones (quiet during quiet hours).
+
 ## How the code is organized (for changing it)
 
 - **The server** is edited as sections in `server/hub/`: `00_core.py`, `01_chat_store.py`, … `60_http.py`, `70_main.py`, plus `server/webchat.html` (the desktop chat) and `server/avatar.js`. After editing any of them, run `python3 server/build_hub.py`: it joins them into `server/stellai_hub.py`, the one file installed servers download when they update. Upload that file together with the sections you changed. The sections share one namespace, as if they were one file, so they don't import each other.
