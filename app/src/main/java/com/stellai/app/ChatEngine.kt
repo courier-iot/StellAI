@@ -344,6 +344,7 @@ class ChatEngine(private val app: App) {
 
     // ---- Sending -----------------------------------------------------------------------------
     fun send(text: String, fromVoice: Boolean = false) {
+        if (BriefingPlayer.handle(text)) return       // "skip", "repeat", "more on that", "stop" while the briefing plays
         val trimmed = text.trim()
         val photos = attachments.toList()
         if ((trimmed.isEmpty() && photos.isEmpty()) || busy) return
@@ -521,6 +522,7 @@ class ChatEngine(private val app: App) {
                 .put("now_line", "Current time: " +
                     now.format(DateTimeFormatter.ofPattern("EEEE, yyyy-MM-dd HH:mm 'UTC'xxx (VV)", Locale.ENGLISH)))
                 .put("client_tools", phoneTools)
+            VoiceId.profileFor(fromVoice)?.let { body.put("profile", it) }     // someone else in the home spoke (0.42)
             // the chat itself, so the reply doesn't depend on the sync above having gone through
             val chatMsgs = (app.store.messages(convId) + app.store.dirtyMessages().filter { it.convId == convId })
                 .associateBy { it.id }.values.sortedBy { it.createdAt }.takeLast(400)

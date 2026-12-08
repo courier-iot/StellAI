@@ -68,6 +68,18 @@ This list is made by `python3 server/stellai_hub.py --list-routes`; the tests fa
 | POST | `/cameras` | API key |
 | POST | `/announce` | API key |
 | POST | `/avatar/wake` | API key |
+| GET | `/people` | API key |
+| POST | `/people` | API key |
+| DELETE | `/people/([0-9a-f]{8})` | API key |
+| POST | `/people/(owner|[0-9a-f]{8})/voice` | API key |
+| DELETE | `/people/(owner|[0-9a-f]{8})/voice` | API key |
+| POST | `/people/identify` | API key |
+| GET | `/mail` | API key |
+| POST | `/mail` | API key |
+| POST | `/mail/test` | API key |
+| POST | `/mcp/([a-z][a-z0-9-]{1,23})/oauth` | API key |
+| DELETE | `/mcp/([a-z][a-z0-9-]{1,23})/oauth` | API key |
+| GET | `/mcp/oauth/callback` | no key |
 | POST | `/move/receive` | always |
 | POST | `/transcribe` | API key |
 | POST | `/tts` | API key |

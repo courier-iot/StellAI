@@ -102,6 +102,11 @@ object PhoneTools {
             props("app" to prop("string", "optional, e.g. WhatsApp"), "limit" to prop("integer", "default 10"))))
         put(tool("find_contact", "Look up a contact's phone numbers by name (then draft_text_message or dial_number).",
             props("name" to prop("string", "name or part of it")), "name"))
+        put(tool("use_my_app", "Use one of the user's own apps: " + OwnApps.describe() + ".",
+            props("app" to prop("string", "which app, e.g. twin_star"),
+                "command" to prop("string", "one of that app's commands (default open)"),
+                "text" to prop("string", "note text, search words, repo, host…"),
+                "title" to prop("string", "optional, e.g. a note's title")), "app"))
         put(tool("upcoming_events", "Read the calendar's upcoming events.",
             props("days" to prop("integer", "how many days ahead, default 7"))))
     }
@@ -133,6 +138,7 @@ object PhoneTools {
         "read_notifications" -> "Reading notifications"
         "find_contact" -> "Looking up contact"
         "upcoming_events" -> "Reading calendar"
+        "use_my_app" -> "Using your app"
         else -> name
     }
 
@@ -233,6 +239,7 @@ object PhoneTools {
                 "read_notifications" -> extra(PhoneExtras.readNotifications(ctx, args))
                 "find_contact" -> extra(PhoneExtras.findContact(ctx, args))
                 "upcoming_events" -> extra(PhoneExtras.upcomingEvents(ctx, args))
+                "use_my_app" -> extra(OwnApps.run(ctx, args))
                 else -> fail("Unknown tool: $name")
             }
         } catch (e: Exception) {

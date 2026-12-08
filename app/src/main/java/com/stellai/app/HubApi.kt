@@ -41,7 +41,9 @@ object HubApi {
             .header("X-Sample-Rate", sampleRate.toString())
             .post(bytes.toRequestBody("application/octet-stream".toMediaType()))
             .build()
-        return JSONObject(execute(request)).optString("text").trim()
+        val out = JSONObject(execute(request))
+        VoiceId.heard(out.optJSONObject("speaker"))     // voice ID (0.42): who said it, when the server knows
+        return out.optString("text").trim()
     }
 
     fun sync(serverUrl: String, apiKey: String, body: JSONObject): JSONObject {
@@ -580,6 +582,25 @@ object HubApi {
     }
 
     fun energy(serverUrl: String, apiKey: String): JSONObject = getJson(serverUrl, apiKey, "/energy")
+
+    // ---- 0.42: people, the briefing on the phone, feature switches -------------------------------------------
+    fun people(serverUrl: String, apiKey: String): JSONObject = getJson(serverUrl, apiKey, "/people")
+
+    fun enrollVoice(serverUrl: String, apiKey: String, profileId: String, pcm: ShortArray): JSONObject {
+        val bytes = ByteBuffer.allocate(pcm.size * 2).order(ByteOrder.LITTLE_ENDIAN).also { it.asShortBuffer().put(pcm) }.array()
+        val request = authed(serverUrl, apiKey, "/people/$profileId/voice").header("X-Sample-Rate", "16000")
+            .post(bytes.toRequestBody("application/octet-stream".toMediaType())).build()
+        return JSONObject(execute(request))
+    }
+
+    fun briefing(serverUrl: String, apiKey: String): JSONObject = getJson(serverUrl, apiKey, "/briefing")
+
+    fun features(serverUrl: String, apiKey: String): JSONArray =
+        getJson(serverUrl, apiKey, "/features").optJSONArray("features") ?: JSONArray()
+
+    fun setFeature(serverUrl: String, apiKey: String, id: String, on: Boolean) {
+        postJson(serverUrl, apiKey, "/features", JSONObject().put(id, on))
+    }
 
     /**
      * Set by the app: Stella moved to another server ("move yourself to the server"). The old server answers

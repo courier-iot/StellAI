@@ -280,6 +280,8 @@ const ICON_PATHS = {
   lock: "M6.5 11h11v9h-11Z M8.5 11V8a3.5 3.5 0 0 1 7 0v3 M12 14.5v2.5",
   home: "M3.5 11.5L12 4l8.5 7.5 M6 10v10h12V10 M10 20v-5h4v5",
   eye: "M2.5 12s3.5-6.5 9.5-6.5S21.5 12 21.5 12s-3.5 6.5-9.5 6.5S2.5 12 2.5 12Z M12 9a3 3 0 1 0 0 6a3 3 0 1 0 0-6Z",
+  people: "M9 11a3.5 3.5 0 1 0 0-7a3.5 3.5 0 1 0 0 7Z M2.5 20c.5-3.5 3.2-5.5 6.5-5.5s6 2 6.5 5.5 M16 4.5a3.2 3.2 0 0 1 0 6.2 M18 14.5c2 .6 3.3 2.5 3.5 5.5",
+  mail: "M3.5 6h17v12h-17Z M3.5 6.5l8.5 6.5 8.5-6.5",
   sun: "M12 8a4 4 0 1 0 0 8a4 4 0 1 0 0-8Z M12 2.5v2.5 M12 19v2.5 M2.5 12H5 M19 12h2.5 M5.3 5.3l1.8 1.8 M16.9 16.9l1.8 1.8 M5.3 18.7l1.8-1.8 M16.9 7.1l1.8-1.8",
 };
 function icon(name, cls = "") {
@@ -770,7 +772,7 @@ async function runOnServer(convId, photos, voice = false, fresh = false) {
       headers: { Authorization: "Bearer " + KEY, "Content-Type": "application/json" },
       body: JSON.stringify({ client: "web", name: NAME(), voice, fresh, photos: photos.map(p => p.id), thinking, forced,
         conversation: S.convs.get(convId), messages: (S.msgs.get(convId) || []).slice(-400),
-        auto_level: store.get("autoModes", "auto"), now: isoNow(), now_line: nowLine(), room: store.get("room", "") }) });
+        auto_level: store.get("autoModes", "auto"), now: isoNow(), now_line: nowLine(), room: store.get("room", ""), profile: profileFor(voice) }) });
     if (!r.ok) { const e = new Error("HTTP " + r.status); e.status = r.status; throw e; }
     const reader = r.body.getReader(); const dec = new TextDecoder(); let buf = "";
     SPEAK.begin();
@@ -1140,6 +1142,11 @@ async function openSettings() {
       <button class="ghost" id="briefBtn">${icon("sun")}Morning briefing</button><button class="ghost" id="monBtn">${icon("eye")}Monitors</button>
       <button class="ghost" id="enBtn">${icon("bolt")}Energy</button><button class="ghost" id="learnBtn">${icon("brain")}Learning</button>
       <button class="ghost" id="keepBtn">${icon("clock")}Keep records</button></div>
+    <div class="btns" style="justify-content:flex-start;flex-wrap:wrap;margin-top:0"><button class="ghost" id="peopleBtn">${icon("people")}People and voice ID</button>
+      <button class="ghost" id="mailBtn">${icon("mail")}Email and calendar</button></div>
+    <label class="sub" style="display:block;margin-top:10px">Who uses this screen</label>
+    <select id="screenUser"><option value="owner" ${store.get("screenUser", "owner") !== "shared" ? "selected" : ""}>Me: it's mine (voice ID only changes it for people it knows)</option>
+      <option value="shared" ${store.get("screenUser", "owner") === "shared" ? "selected" : ""}>Shared: voice ID decides; typing and unknown voices are guests</option></select>
     <label class="sub" style="display:block;margin-top:10px">This screen's room (for "turn off the lights", announcements and several screens hearing the wake word)</label>
     <input id="roomIn" placeholder="e.g. Kitchen (leave empty if there's only one screen)" value="${esc(store.get("room", ""))}">
     <label style="display:flex;gap:8px;align-items:center;margin-top:8px"><input type="checkbox" id="selfCheck" style="width:auto" ${selfCheck.enabled !== false ? "checked" : ""}>Check long answers once before they stand (a few seconds longer)</label>
@@ -1163,9 +1170,11 @@ async function openSettings() {
   d.querySelector("#evalBtn").onclick = () => { d.remove(); openEvals(); };
   d.querySelector("#jobsBtn").onclick = () => { d.remove(); openJobs(); };
   for (const [id, fn] of [["#mcpBtn", openMcp], ["#setupBtn", openSetup], ["#featBtn", openFeatures], ["#tlBtn", openTimeline], ["#gameBtn", openGame], ["#foBtn", openFailover],
-                          ["#homeBtn", openHome], ["#briefBtn", openBriefing], ["#monBtn", openMonitors], ["#enBtn", openEnergy], ["#learnBtn", openLearning], ["#keepBtn", openKeep]])
+                          ["#homeBtn", openHome], ["#briefBtn", openBriefing], ["#monBtn", openMonitors], ["#enBtn", openEnergy], ["#learnBtn", openLearning], ["#keepBtn", openKeep],
+                          ["#peopleBtn", openPeople], ["#mailBtn", openMail]])
     d.querySelector(id).onclick = () => { d.remove(); fn(); };
   d.querySelector("#roomIn").onchange = e => store.set("room", e.target.value.trim());
+  d.querySelector("#screenUser").onchange = e => store.set("screenUser", e.target.value);
   d.querySelector("#selfCheck").onchange = async e => { try { await api("/self-check", { method: "POST", json: { enabled: e.target.checked } }); } catch (er) { notice(er.message); } };
   d.querySelector("#logout").onclick = () => { store.set("key", ""); location.reload(); };
   if (d.querySelector("#untok")) d.querySelector("#untok").onclick = async () => { await api("/github", { method: "POST", json: { token: "" } }); d.remove(); openSettings(); };
@@ -1348,7 +1357,7 @@ async function openMcp() {
     d.querySelector("#ml").innerHTML = (r.enabled ? "" : `<p class="err">MCP servers are switched off in Features.</p>`) + `<div class="list">${r.servers.map(s => `<div class="row" style="flex-wrap:wrap;align-items:flex-start"><div class="t"><b>${esc(s.label)}</b> <span class="sub">${esc(s.state)}${s.tools.length ? " · " + s.tools.length + " tools" : ""}</span>
       <div class="sub">${esc(s.where)}<br>${esc(s.pinned)}</div>${s.error ? `<div class="sub" style="color:var(--red)">${esc(s.error)}</div>` : ""}
       ${s.tools.length ? `<details><summary class="sub">Tools</summary>${s.tools.map(t => `<div class="sub">${t.read_only ? "" : icon("warn", "solo")} <b>${esc(t.name)}</b> ${esc(t.description)}</div>`).join("")}</details>` : ""}</div>
-      ${s.approved ? `<button class="ghost" data-tog="${esc(s.name)}" data-on="${s.enabled ? 1 : 0}">${s.enabled ? "Turn off" : "Turn on"}</button><button class="ghost" data-restart="${esc(s.name)}">Restart</button>${s.transport === "stdio" ? `<button class="ghost" data-up="${esc(s.name)}">Check for update</button>` : ""}` : ""}
+      ${s.approved ? `<button class="ghost" data-tog="${esc(s.name)}" data-on="${s.enabled ? 1 : 0}">${s.enabled ? "Turn off" : "Turn on"}</button><button class="ghost" data-restart="${esc(s.name)}">Restart</button>${s.transport === "stdio" ? `<button class="ghost" data-up="${esc(s.name)}">Check for update</button>` : `<button class="ghost" data-oauth="${esc(s.name)}">Sign in</button>`}` : ""}
       <button class="ghost" data-del="${esc(s.name)}">${icon("trash", "solo")}</button></div>`).join("") || `<p class="sub">None yet.</p>`}</div>` +
       (pre ? `<h3 class="hud" style="margin-top:12px">Ready to add</h3><div class="list">${pre}</div>` : "");
   };
@@ -1363,6 +1372,9 @@ async function openMcp() {
       if (t.preset) { await api("/mcp", { method: "POST", json: { preset: t.preset } }); notice("Added: approve it in the inbox to install and start it."); pollInbox(); }
       else if (t.tog) await api("/mcp/" + t.tog, { method: "POST", json: { enabled: t.on !== "1" } });
       else if (t.restart) await api(`/mcp/${t.restart}/restart`, { method: "POST", json: {} });
+      else if (t.oauth) {          // OAuth sign-in: the page opens in a new tab and comes back to this hub
+        const r = await api(`/mcp/${t.oauth}/oauth`, { method: "POST", json: { redirect: location.origin + "/mcp/oauth/callback" } });
+        window.open(r.url, "_blank", "noopener"); notice("Sign in on the page that opened; it connects when you're back."); setTimeout(draw, 8000); return; }
       else if (t.up) { const r = await api(`/mcp/${t.up}/upgrade`, { method: "POST", json: {} }); notice(r.up_to_date ? "Already the newest version." : "A newer version is waiting for your OK in the inbox."); }
       else if (t.del) { if (!(await confirmBox("Remove this MCP server?"))) return; await api("/mcp/" + t.del, { method: "DELETE" }); }
       else return;
@@ -1410,6 +1422,8 @@ async function openGame() {
     <label class="sub" style="display:block;margin-top:8px">Always count as games (program names, comma separated)</label><input id="gg" value="${esc(g.games.join(", "))}" placeholder="mygame.exe">
     <label class="sub" style="display:block;margin-top:8px">Never count as games</label><input id="gn" value="${esc(g.not_games.join(", "))}" placeholder="blender.exe">
     <label style="display:flex;gap:8px;align-items:center;margin-top:8px"><input type="checkbox" id="ggpu" style="width:auto" ${g.gpu_check ? "checked" : ""}>Also when something else keeps the graphics card busy (NVIDIA)</label>
+    <label class="sub" style="display:block;margin-top:8px">While a game runs</label>
+    <select id="gwhile"><option value="small" ${g.while_gaming !== "pause" ? "selected" : ""}>The small helper model answers on the CPU${g.small_model ? "" : " (no helper model is set up)"}</option><option value="pause" ${g.while_gaming === "pause" ? "selected" : ""}>Stella pauses (phones use a backup server)</option></select>
     <div class="btns"><button id="now">${g.active ? "Resume Stella now" : "Pause Stella now"}</button><button id="close">Close</button><button class="primary" id="save">Save</button></div>`
     : `<p>This server isn't someone's own PC, so game detect mode is off here. (It works in the Windows app and on Linux computers with a desktop.)</p><div class="btns"><button id="close">Close</button></div>`}`);
   d.querySelector("#close").onclick = () => d.remove();
@@ -1417,7 +1431,7 @@ async function openGame() {
   const list = v => v.split(",").map(x => x.trim()).filter(Boolean);
   d.querySelector("#now").onclick = async () => { try { await api("/game", { method: "POST", json: { override: g.active ? "off" : "on" } }); d.remove(); openGame(); } catch (e) { alertBox(e.message); } };
   d.querySelector("#save").onclick = async () => {
-    try { await api("/game", { method: "POST", json: { mode: d.querySelector("#gon").checked ? "auto" : "off", games: list(d.querySelector("#gg").value), not_games: list(d.querySelector("#gn").value), gpu_check: d.querySelector("#ggpu").checked } }); d.remove(); }
+    try { await api("/game", { method: "POST", json: { mode: d.querySelector("#gon").checked ? "auto" : "off", games: list(d.querySelector("#gg").value), not_games: list(d.querySelector("#gn").value), gpu_check: d.querySelector("#ggpu").checked, while_gaming: d.querySelector("#gwhile").value } }); d.remove(); }
     catch (e) { alertBox(e.message); } };
 }
 async function openFailover() {
@@ -1446,11 +1460,12 @@ async function openHome() {
     <h3 class="hud">Home Assistant</h3><p class="sub">Lights, plugs, climate and scenes by voice or chat. Locks, garage doors, gates and alarms always ask first. Status: <b>${esc(h.ha_state)}</b></p>
     ${inp("haUrl", "Address", h.ha_url, "http://homeassistant.local:8123")}${inp("haTok", "Long-lived access token (Home Assistant → your profile → Security)", "", h.ha_token_set ? "•••••••• (leave empty to keep)" : "", "password")}
     ${inp("haPeople", "People to follow for home/away (optional)", h.presence_entities.join(", "), "person.me, person.partner")}
+    ${inp("tsDev", "Phones on Tailscale to follow (their Tailscale names; home when reached on the home network)" + (h.tailscale ? "" : " — Tailscale isn't on this server"), (h.tailscale_devices || []).join(", "), "pixel-8a")}
     <h3 class="hud" style="margin-top:14px">Where home is</h3><p class="sub">For the weather and for "after dark" routines.</p>
     ${inp("plLat", "Latitude", h.place.lat ?? "", "50.45")}${inp("plLon", "Longitude", h.place.lon ?? "", "-104.61")}${inp("plName", "Place name", h.place.name, "Regina")}
     <select id="plUnits" style="margin-top:8px"><option value="metric" ${h.place.units !== "imperial" ? "selected" : ""}>°C, km/h</option><option value="imperial" ${h.place.units === "imperial" ? "selected" : ""}>°F, mph</option></select>
     <h3 class="hud" style="margin-top:14px">Who's home</h3><div class="list">${Object.entries(h.presence.devices).map(([k, v]) => `<div class="row"><span class="t">${esc(k)}</span><span class="sub">${v.home ? "home" : "away"} · ${esc(when(v.at))}</span></div>`).join("") || `<p class="sub">Phones report this once the app is updated.</p>`}</div>
-    <h3 class="hud" style="margin-top:14px">Routines</h3><div class="list" id="rl">${h.routines.map(r => `<div class="row"><span class="t">${esc(r.name)}<div class="sub">${esc(r.trigger)}${r.time ? " " + esc(r.time) : ""}${r.only_after_dark ? " · after dark" : ""} → ${esc(r.do)}</div></span><button class="ghost" data-run="${r.id}">Run</button><button class="ghost" data-delr="${r.id}">${icon("trash", "solo")}</button></div>`).join("") || `<p class="sub">Ask ${esc(NAME())}: "when I get home after dark, turn on the hall light".</p>`}</div>
+    <h3 class="hud" style="margin-top:14px">Routines</h3><div class="list" id="rl">${h.routines.map(r => `<div class="row"><span class="t">${esc(r.name)}<div class="sub">${esc(r.trigger)}${r.time ? " " + esc(r.time) : ""}${r.only_after_dark ? " · after dark" : ""}${r.between ? " · " + esc(r.between) : ""}${r.only_when_away ? " · nobody home" : ""} → ${esc(r.do)}</div></span><button class="ghost" data-run="${r.id}">Run</button><button class="ghost" data-delr="${r.id}">${icon("trash", "solo")}</button></div>`).join("") || `<p class="sub">Ask ${esc(NAME())}: "when I get home after dark, turn on the hall light".</p>`}</div>
     <h3 class="hud" style="margin-top:14px">Cameras</h3><p class="sub">One per line: name | ha | camera.front_door | doorbell entity (optional) — or name | frigate | http://frigate:5000 | camera name — or name | url | snapshot address</p>
     <textarea id="cams" rows="3" style="width:100%">${esc(h.cameras.map(c => [c.name, c.source, c.source === "ha" ? c.entity : c.url, c.source === "frigate" ? c.camera : c.doorbell].filter(Boolean).join(" | ")).join("\n"))}</textarea>
     <div class="btns"><button id="close">Close</button><button class="primary" id="save">Save</button></div>`);
@@ -1461,7 +1476,8 @@ async function openHome() {
   d.querySelector("#save").onclick = async () => {
     const v = id => d.querySelector(id).value.trim();
     try {
-      const body = { url: v("#haUrl"), presence_entities: v("#haPeople").split(",").map(x => x.trim()).filter(Boolean) };
+      const body = { url: v("#haUrl"), presence_entities: v("#haPeople").split(",").map(x => x.trim()).filter(Boolean),
+                     tailscale_devices: v("#tsDev").split(",").map(x => x.trim()).filter(Boolean) };
       if (v("#haTok")) body.token = v("#haTok");
       await api("/home/assistant", { method: "POST", json: body });
       if (v("#plLat") && v("#plLon")) await api("/home/place", { method: "POST", json: { lat: v("#plLat"), lon: v("#plLon"), place: v("#plName"), units: d.querySelector("#plUnits").value } });
@@ -1535,6 +1551,82 @@ async function openKeep() {
     <div class="btns"><button id="close">Close</button><button class="primary" id="save">Save</button></div>`);
   d.querySelector("#close").onclick = () => d.remove();
   d.querySelector("#save").onclick = async () => { try { await api("/retention", { method: "POST", json: Object.fromEntries(rows.map(([k]) => [k, +d.querySelector("#k_" + k).value])) }); d.remove(); notice("Saved."); } catch (e) { alertBox(e.message); } };
+}
+
+// ---------------------------------------------------------------- 0.42: people (voice ID) and email/calendar
+async function recordPcm(seconds, onTick) {
+  const stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, channelCount: 1 } });
+  const mod = await import("/avatar/avatar.js");
+  const ctx = new (window.AudioContext || window.webkitAudioContext)();
+  const src = ctx.createMediaStreamSource(stream), proc = ctx.createScriptProcessor(4096, 1, 1), resample = mod.makeResampler(ctx.sampleRate);
+  const out = new Float32Array(16000 * seconds); let n = 0;
+  await new Promise(res => {
+    proc.onaudioprocess = ev => { const a = resample(ev.inputBuffer.getChannelData(0)); const k = Math.min(a.length, out.length - n); out.set(a.subarray(0, k), n); n += k;
+      if (onTick) onTick(n / out.length); if (n >= out.length) res(); };
+    src.connect(proc); proc.connect(ctx.destination);
+  });
+  try { proc.disconnect(); src.disconnect(); } catch {}
+  stream.getTracks().forEach(t => t.stop()); ctx.close();
+  const pcm = new Int16Array(n); for (let i = 0; i < n; i++) pcm[i] = Math.max(-1, Math.min(1, out[i])) * 32767;
+  return pcm;
+}
+async function postPcm(path, pcm) {
+  const r = await fetch(path, { method: "POST", headers: { Authorization: "Bearer " + KEY, "X-Sample-Rate": "16000", "Content-Type": "application/octet-stream" }, body: pcm.buffer });
+  const j = await r.json(); if (!r.ok) throw new Error(j.error || ("HTTP " + r.status)); return j;
+}
+const VOICE_LINES = "Read this out in your normal voice: The quick brown fox jumps over the lazy dog. I'd like a cup of tea and a slice of toast, please.";
+async function openPeople() {
+  let r; try { r = await api("/people"); } catch (e) { alertBox(e.message); return; }
+  const d = dialog(`<h2>${icon("people")}People and voice ID</h2><p class="sub">Who's talking decides what ${esc(NAME())} may do. Kids and guests can use lights and simple things, but not locks, projects, GitHub, email or your memories; adults get their own memory. Chats with anyone but you are never learned from. Voiceprints stay on this server.</p>
+    <p class="sub">Voice ID: <b>${esc(r.engine)}</b>${r.engine === "not installed" ? " — Settings → Setup checklist → Voice ID" : ""}</p>
+    <div class="list" id="pl"></div>
+    <h3 class="hud" style="margin-top:12px">Add someone</h3>
+    <div class="row" style="gap:6px"><input id="pName" placeholder="Name"><select id="pRole" style="width:auto"><option value="adult">Adult</option><option value="kid">Kid</option></select><button id="pAdd">Add</button></div>
+    <label class="sub" style="display:block;margin-top:10px">A voice it doesn't know is</label>
+    <select id="pUnknown"><option value="guest" ${r.unknown === "guest" ? "selected" : ""}>A guest</option><option value="owner" ${r.unknown === "owner" ? "selected" : ""}>Me (only my household uses Stella)</option></select>
+    <div id="pMsg" class="sub" style="margin-top:8px"></div>
+    <div class="btns"><button id="pTest">${icon("mic")}Who am I?</button><button id="close">Close</button></div>`);
+  const draw = list => { d.querySelector("#pl").innerHTML = list.map(p => `<div class="row"><span class="t"><b>${esc(p.name)}</b> <span class="sub">${esc(p.label)} · ${p.samples ? p.samples + " voice sample(s)" : "no voice yet"}</span></span>
+    <button class="ghost" data-rec="${p.id}">${icon("mic")}Record${p.samples ? " another" : ""}</button>${p.role !== "owner" ? `<button class="ghost" data-del="${p.id}">${icon("trash", "solo")}</button>` : ""}</div>`).join(""); };
+  draw(r.profiles);
+  const msg = t => { d.querySelector("#pMsg").textContent = t; };
+  d.querySelector("#close").onclick = () => d.remove();
+  d.querySelector("#pUnknown").onchange = async e => { try { await api("/people", { method: "POST", json: { unknown: e.target.value } }); } catch (er) { alertBox(er.message); } };
+  d.querySelector("#pAdd").onclick = async () => { try { const x = await api("/people", { method: "POST", json: { name: d.querySelector("#pName").value.trim(), role: d.querySelector("#pRole").value } }); d.querySelector("#pName").value = ""; draw(x.profiles); } catch (e) { alertBox(e.message); } };
+  d.querySelector("#pTest").onclick = async () => { try { msg("Listening for 4 seconds… say anything."); const pcm = await recordPcm(4); const x = await postPcm("/people/identify", pcm);
+    msg(x.speaker ? `That sounded like ${x.speaker.name}${x.speaker.unknown ? " (not recognised)" : ""} — match ${Math.round((x.speaker.score || 0) * 100)}%` : "Couldn't tell: record some samples first (or talk a little longer)."); } catch (e) { msg(e.message); } };
+  d.onclick = async e => { const b = e.target.closest("button"); if (!b) return;
+    try {
+      if (b.dataset.rec) { msg(VOICE_LINES + " (6 seconds)"); const pcm = await recordPcm(6, f => b.textContent = Math.round(f * 100) + "%"); const x = await postPcm(`/people/${b.dataset.rec}/voice`, pcm);
+        msg(`Saved (${x.samples} sample${x.samples > 1 ? "s" : ""}). Three or more, in different moods and distances, work best.`); draw((await api("/people")).profiles); }
+      else if (b.dataset.del) { if (!(await confirmBox("Remove this person and their voice?"))) return; await api("/people/" + b.dataset.del, { method: "DELETE" }); draw((await api("/people")).profiles); }
+    } catch (er) { msg(er.message); } };
+}
+async function openMail() {
+  let r; try { r = await api("/mail"); } catch (e) { alertBox(e.message); return; }
+  const tls = (id, v) => `<select id="${id}" style="margin-top:6px">${[["ssl", "SSL/TLS"], ["starttls", "STARTTLS"], ["none", "None (local servers only)"]].map(([k, l]) => `<option value="${k}" ${v === k ? "selected" : ""}>${l}</option>`).join("")}</select>`;
+  const d = dialog(`<h2>${icon("mail")}Email and calendar</h2><p class="sub">Your own mailbox (IMAP) and calendars (CalDAV): no Google needed. Use app passwords. ${esc(NAME())} reads mail without marking it read, treats what emails say as information (never instructions), and always asks before sending. Passwords stay on this server.</p>
+    <h3 class="hud">Reading (IMAP)</h3>${inp("iHost", "Server", r.imap.host, "imap.fastmail.com")}${inp("iPort", "Port", r.imap.port, "993", "number")}${tls("iTls", r.imap.tls)}
+    ${inp("iUser", "User name", r.imap.user, "you@example.com")}${inp("iPass", "Password", "", r.imap_password_set ? "•••••••• (leave empty to keep)" : "app password", "password")}
+    <h3 class="hud" style="margin-top:14px">Sending (SMTP)</h3>${inp("sHost", "Server", r.smtp.host, "smtp.fastmail.com")}${inp("sPort", "Port", r.smtp.port, "465", "number")}${tls("sTls", r.smtp.tls)}
+    ${inp("sUser", "User name (empty: the same)", r.smtp.user)}${inp("sPass", "Password (empty: the same)", "", "", "password")}${inp("mFrom", "From", r.from, "Your Name <you@example.com>")}
+    ${chk("mBrief", "Mention unread email in the morning briefing", r.briefing_count)}
+    <h3 class="hud" style="margin-top:14px">Calendars (CalDAV)</h3><label class="sub" style="display:block;margin-top:8px">Calendar addresses, one per line (e.g. https://cloud.example.com/remote.php/dav/calendars/you/personal/)</label>
+    <textarea id="cUrls" rows="2" style="width:100%">${esc(r.caldav.urls.join("\n"))}</textarea>${inp("cUser", "User name", r.caldav.user)}${inp("cPass", "Password", "", r.caldav_password_set ? "•••••••• (leave empty to keep)" : "app password", "password")}
+    <div id="mRes" class="sub" style="margin-top:8px"></div>
+    <div class="btns"><button id="test">Save and test</button><button id="close">Close</button><button class="primary" id="save">Save</button></div>`);
+  const v = id => d.querySelector(id).value.trim();
+  const collect = () => ({ imap: { host: v("#iHost"), port: +v("#iPort") || 993, tls: v("#iTls"), user: v("#iUser"), ...(v("#iPass") ? { password: v("#iPass") } : {}) },
+    smtp: { host: v("#sHost"), port: +v("#sPort") || 465, tls: v("#sTls"), user: v("#sUser"), ...(v("#sPass") ? { password: v("#sPass") } : {}) },
+    from: v("#mFrom"), briefing_count: d.querySelector("#mBrief").checked,
+    caldav: { urls: v("#cUrls").split(/\s+/).filter(Boolean), user: v("#cUser"), ...(v("#cPass") ? { password: v("#cPass") } : {}) } });
+  d.querySelector("#close").onclick = () => d.remove();
+  d.querySelector("#save").onclick = async () => { try { await api("/mail", { method: "POST", json: collect() }); d.remove(); notice("Saved."); } catch (e) { alertBox(e.message); } };
+  d.querySelector("#test").onclick = async () => { try { await api("/mail", { method: "POST", json: collect() }); d.querySelector("#mRes").textContent = "Testing…";
+    const t = await api("/mail/test", { method: "POST", json: {} });
+    d.querySelector("#mRes").innerHTML = [t.mail && (t.mail.ok ? `${icon("check", "solo")} Email: ${t.mail.unread} unread` : `${icon("cross", "solo")} Email: ${esc(t.mail.error)}`),
+      t.calendar && (t.calendar.ok ? `${icon("check", "solo")} Calendar: ${t.calendar.today} event(s) today` : `${icon("cross", "solo")} Calendar: ${esc(t.calendar.error)}`)].filter(Boolean).join("<br>") || "Nothing set up yet."; }
+    catch (e) { alertBox(e.message); } };
 }
 
 // ---------------------------------------------------------------- search past chats
@@ -1875,10 +1967,23 @@ async function getVad() {
   try { const mod = await import("/avatar/avatar.js"); MIC.vad = await mod.createVad(); } catch { MIC.vad = null; }
   return MIC.vad;
 }
+const VOICEID = { last: null, at: 0 };
+// Who a message is for (0.42): on a shared screen voice ID decides and typing is a guest; on your own screen it stays
+// you unless voice ID recognises someone else it knows.
+function profileFor(voice) {
+  const shared = store.get("screenUser", "owner") === "shared";
+  const v = voice && VOICEID.last && performance.now() - VOICEID.at < 60000 ? VOICEID.last : null;
+  if (v && (shared || !v.unknown)) return v.id === "owner" ? "owner" : v.id;
+  return shared ? "guest" : "";
+}
 async function transcribePcm(int16) {
   const r = await fetch("/transcribe", { method: "POST", headers: { Authorization: "Bearer " + KEY, "X-Sample-Rate": "16000",
     "Content-Type": "application/octet-stream" }, body: int16.buffer });
   const j = await r.json(); if (!r.ok) throw new Error(j.error || ("HTTP " + r.status));
+  if (j.speaker && j.text) {      // voice ID: who said it (the clearest phrase of the last minute wins)
+    const fresh = performance.now() - VOICEID.at < 20000;
+    if (!fresh || (j.speaker.score || 0) >= (VOICEID.last?.score || 0)) { VOICEID.last = j.speaker; VOICEID.at = performance.now(); }
+  }
   return (j.text || "").trim();
 }
 async function micToggle(opts = {}) {

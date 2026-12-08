@@ -255,6 +255,7 @@ class StellaWidget : AppWidgetProvider() {
                 val w = if (e.isNull("wall_w")) (if (e.isNull("gpu_w")) -1.0 else e.optDouble("gpu_w")) else e.optDouble("wall_w")
                 p.putBoolean("online", true).putInt("watts", if (w >= 0) w.toInt() else -1)
                     .putBoolean("saver", e.optBoolean("save_energy"))
+                    .putString("model", e.optString("model").take(28))
             } catch (_: Exception) {
                 p.putBoolean("online", false)
             }
@@ -269,6 +270,8 @@ class StellaWidget : AppWidgetProvider() {
             val waiting = p.getInt("waiting", 0)
             val status = buildString {
                 append(if (!p.contains("at")) "Tap to open" else if (online) "Server online" else "Server offline")
+                val model = p.getString("model", "").orEmpty()
+                if (online && model.isNotBlank()) append(" · $model")
                 if (online && watts >= 0) append(" · $watts W")
                 if (online && p.getBoolean("saver", false)) append(" · saving energy")
             }

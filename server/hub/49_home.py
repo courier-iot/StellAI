@@ -24,7 +24,8 @@ HOME = {"presence": {}, "anyone_home": None, "claims": {}, "lock": threading.Loc
 # ---- Home Assistant ---------------------------------------------------------------------------------------------
 def ha_settings():
     d = _read_json("home-assistant.json", {})
-    return {"url": str(d.get("url") or "").rstrip("/"), "presence_entities": [str(x) for x in d.get("presence_entities") or []]}
+    return {"url": str(d.get("url") or "").rstrip("/"), "presence_entities": [str(x) for x in d.get("presence_entities") or []],
+            "tailscale_devices": [str(x)[:60] for x in d.get("tailscale_devices") or []][:10]}
 
 
 def ha_token():
@@ -154,6 +155,59 @@ def _ha_presence(now):
             pass
 
 
+# Tailscale: a phone on the tailnet is home when Tailscale reaches it directly at an address on this server's home
+# network (it's on the home Wi-Fi), and away when it's reached through a relay or another network, or is offline.
+def tailscale_exe():
+    import shutil
+    return shutil.which("tailscale") or ("C:\\Program Files\\Tailscale\\tailscale.exe" if _win() and os.path.isfile(
+        "C:\\Program Files\\Tailscale\\tailscale.exe") else "")
+
+
+def tailscale_peers():
+    exe = tailscale_exe()
+    if not exe:
+        return None
+    r = subprocess.run([exe, "status", "--json"], capture_output=True, text=True, timeout=20,
+                       creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+    if r.returncode != 0:
+        return None
+    return list((json.loads(r.stdout or "{}").get("Peer") or {}).values())
+
+
+def _same_lan(ip, lans):
+    parts = ip.split(".")
+    return len(parts) == 4 and any(l.split(".")[:3] == parts[:3] for l in lans)
+
+
+def tailscale_home(peer, lans):
+    if not peer.get("Online"):
+        return False
+    addr = str(peer.get("CurAddr") or "")
+    ip = addr.rsplit(":", 1)[0].strip("[]") if addr else ""
+    return bool(ip) and _same_lan(ip, lans)
+
+
+@upkeep_every(60, "tailscale-presence")
+def _tailscale_presence(now):
+    want = [d.lower() for d in ha_settings()["tailscale_devices"]]
+    if not want or not feature_on("home"):
+        return
+    try:
+        peers = tailscale_peers()
+    except (OSError, ValueError, subprocess.SubprocessError):
+        return
+    if peers is None:
+        return
+    lans = lan_addresses()
+    for p in peers:
+        name = str(p.get("HostName") or p.get("DNSName") or "").split(".")[0]
+        if name.lower() not in want:
+            continue
+        home = tailscale_home(p, lans)
+        if HOME["presence"].get(name, {}).get("home") != home:
+            presence_update(name, home, by="Tailscale")
+
+
 # ---- sun (for "after dark" and sunrise/sunset routines) --------------------------------------------------------
 def sun_times(day=None):
     """(sunrise, sunset) as unix seconds for home on that day (NOAA's formula), or (None, None)."""
@@ -234,11 +288,33 @@ def routine_save(data):
              name=" ".join(str(data.get("name") or r.get("name") or do[:40]).split())[:60],
              only_after_dark=bool(data.get("only_after_dark", r.get("only_after_dark", False))),
              only_when_home=bool(data.get("only_when_home", r.get("only_when_home", False))),
+             only_when_away=bool(data.get("only_when_away", r.get("only_when_away", False))),
+             between=_window(data["between"]) if "between" in data else r.get("between", ""),
              device=str(data.get("device") if "device" in data else r.get("device") or "")[:40],
              offset_min=int(data.get("offset_min", r.get("offset_min", 0)) or 0),
              enabled=bool(data.get("enabled", r.get("enabled", True))))
     _write_json("routines.json", items)
     return r
+
+
+def _window(text):
+    """'22:00-06:30' (may cross midnight) or '' for any time."""
+    t = re.sub(r"\s+", "", str(text or ""))
+    if not t:
+        return ""
+    m = re.fullmatch(r"([01]?\d|2[0-3]):([0-5]\d)-([01]?\d|2[0-3]):([0-5]\d)", t)
+    if not m:
+        raise ValueError("between is like 18:00-23:30")
+    return f"{int(m.group(1)):02d}:{m.group(2)}-{int(m.group(3)):02d}:{m.group(4)}"
+
+
+def in_window(window, t=None):
+    if not window:
+        return True
+    lt = time.localtime(t or time.time())
+    now = lt.tm_hour * 60 + lt.tm_min
+    a, b = [int(x[:2]) * 60 + int(x[3:]) for x in window.split("-")]
+    return a <= now < b if a <= b else (now >= a or now < b)
 
 
 def routine_delete(rid):
@@ -260,6 +336,10 @@ def run_routine(r, why, name="Stella"):
     if r.get("only_after_dark") and not is_dark(t):
         return False
     if r.get("only_when_home") and not HOME["anyone_home"]:
+        return False
+    if r.get("only_when_away") and HOME["anyone_home"]:
+        return False
+    if not in_window(r.get("between", ""), t):
         return False
     if not _day_ok(r, t) or t - (r.get("last_run") or 0) / 1000 < 120:
         return False
@@ -332,6 +412,8 @@ SERVER_TOOLS["routine"] = (tool_routine, _fn(
      "do": _p("What to do, e.g. 'turn on the hall light and tell me what's new'"), "name": _p("Short name"),
      "time": _p("For time: like 22:30"), "days": _p("daily, weekdays or weekends"),
      "only_after_dark": _p("Only when it's dark", "boolean"), "only_when_home": _p("Only when someone's home", "boolean"),
+     "only_when_away": _p("Only when nobody's home", "boolean"),
+     "between": _p("Only between these times, e.g. 18:00-23:30 (may cross midnight)"),
      "device": _p("Only for this person/phone (optional)"), "offset_min": _p("Minutes after (+) or before (-) sunset/sunrise",
                                                                              "integer"),
      "id": _p("For delete")}, []))
@@ -535,6 +617,7 @@ def home_status():
     return {"ha_url": s["url"], "ha_token_set": bool(ha_token()), "ha_state": (MCP["status"].get(HA_PRESET_NAME) or {})
             .get("state") or ("waiting for your OK" if srv and not srv.get("approved") else "not added" if not srv
                               else "not started"), "presence_entities": s["presence_entities"],
+            "tailscale_devices": s["tailscale_devices"], "tailscale": bool(tailscale_exe()),
             "presence": presence_status(), "routines": routines(), "cameras": cameras(), "place": home_place(),
             "energy": energy_settings(), "enabled": feature_on("home")}
 
@@ -554,6 +637,10 @@ def _home_routes(routes, cfg, chats):
             if isinstance(d.get("presence_entities"), list):
                 cur = _read_json("home-assistant.json", {})
                 cur["presence_entities"] = [e for e in d["presence_entities"] if re.fullmatch(r"(person|device_tracker)\.[a-z0-9_]+", str(e))]
+                _write_json("home-assistant.json", cur)
+            if isinstance(d.get("tailscale_devices"), list):
+                cur = _read_json("home-assistant.json", {})
+                cur["tailscale_devices"] = [" ".join(str(x).split())[:60] for x in d["tailscale_devices"] if str(x).strip()][:10]
                 _write_json("home-assistant.json", cur)
             if d.get("url") and d.get("token"):
                 ha_connect(d["url"], d["token"])
@@ -590,7 +677,8 @@ def _home_routes(routes, cfg, chats):
         r = next((x for x in routines() if x["id"] == m.group(1)), None)
         if not r:
             return self.send_json(404, {"error": "no such routine"})
-        r = {**r, "only_after_dark": False, "only_when_home": False, "last_run": 0, "days": "daily"}
+        r = {**r, "only_after_dark": False, "only_when_home": False, "only_when_away": False, "between": "",
+             "last_run": 0, "days": "daily"}
         return self.send_json(200, {"ran": run_routine(r, "you ran it by hand")})
 
     @routes.add("POST", "/cameras")   # {"cameras": [{name, source, entity|url+camera, doorbell, people, room}]}

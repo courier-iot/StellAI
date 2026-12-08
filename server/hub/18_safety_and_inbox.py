@@ -31,6 +31,8 @@ FEATURES_DEFAULT = {
     "trace_learning": True,  # tips per mode learned from history (each one needs your OK)
     "home": True,            # Home Assistant, presence, routines, rooms, announcements
     "cameras": True,
+    "people": True,          # 0.42: voice ID and profiles (owner, adults, kids, guests)
+    "mail": True,            # email (IMAP/SMTP) and calendars (CalDAV), no Google
 }
 FEATURE_LABELS = {
     "mcp": "MCP servers", "agent_reach": "Agent Reach (YouTube, Reddit, X…)", "reverse_engineer": "Reverse Engineer mode",
@@ -42,12 +44,36 @@ FEATURE_LABELS = {
     "monitors": "Monitors", "briefing": "Morning briefing", "quiet_hours": "Quiet hours",
     "trace_learning": "Learning from history", "home": "Home (Home Assistant, presence, routines, rooms)",
     "cameras": "Cameras and doorbell",
+    "people": "Voice ID and profiles", "mail": "Email and calendars (IMAP, CalDAV)",
 }
 EXT = {"ready": False, "lock": threading.Lock()}
 EXTRA_ROUTES = []          # functions(routes, cfg, chats) that add web addresses (see 60_http.py)
 EXTRA_SELF_TESTS = []      # functions() run by --self-test after the built-in checks
 DOCTOR_EXTRAS = []         # functions(add) adding health-check lines (add(name, "ok"|"warn"|"fail", detail, fix))
 EXTRA_STARTUP = []         # functions(cfg) run once the hub is set up (not on a signpost left after a move)
+REPLY_STARTERS = []        # functions(run) run before each server reply (0.42: who is talking)
+TOOL_FILTERS = []          # functions(data, name) -> False hides a tool from this reply (0.42: profiles)
+TOOL_GATES = []            # functions(data, conv_id, name, args) -> None, or (result, summary) used instead of running
+TRANSCRIBE_EXTRAS = []     # functions(pcm, rate) -> dict added to /transcribe's answer (0.42: who spoke)
+REPLY_URL_HOOKS = []       # functions(run) -> another model address for the quick lane, or "" (0.42: gaming)
+
+
+def tool_visible(data, name):
+    for f in TOOL_FILTERS:
+        try:
+            if f(data or {}, name) is False:
+                return False
+        except Exception as e:   # noqa: BLE001 - a broken filter never hides everything
+            log(f"tool filter failed ({e})")
+    return True
+
+
+def tool_gate(data, conv_id, name, args):
+    for g in TOOL_GATES:
+        r = g(data or {}, conv_id, name, args)
+        if r is not None:
+            return r
+    return None
 
 
 def _ext_path(name):

@@ -31,6 +31,20 @@ def _mcp_save(servers):
     _write_json("mcp-servers.json", servers)
 
 
+MCP_TOKEN_REFRESH = []   # functions(name, force) -> a new access token or "" (OAuth, 53_mcp_oauth.py)
+
+
+def _mcp_fresh_token(name, force=False):
+    for f in MCP_TOKEN_REFRESH:
+        try:
+            t = f(name, force)
+            if t:
+                return t
+        except Exception as e:   # noqa: BLE001
+            log(f"mcp: {name}: couldn't refresh the sign-in ({e})")
+    return ""
+
+
 def _mcp_secrets():
     return _read_json("mcp-secrets.json", {})
 
@@ -213,6 +227,14 @@ class McpHttp:
         except urllib.error.HTTPError as e:
             detail = e.read()[:300].decode("utf-8", "replace")
             if e.code == 401:
+                fresh = "" if getattr(self, "_retried", False) else _mcp_fresh_token(self.name, True)
+                if fresh:            # an OAuth sign-in that expired: renewed, then once more
+                    self.headers["Authorization"] = f"Bearer {fresh}"
+                    self._retried = True
+                    try:
+                        return self.request(method, params, timeout)
+                    finally:
+                        self._retried = False
                 raise RuntimeError(f"{self.name} refused the token (HTTP 401); check it in Settings → MCP servers")
             raise RuntimeError(f"{self.name}: HTTP {e.code} {detail}")
 
@@ -270,7 +292,7 @@ def _mcp_answer_request(msg):
 def _mcp_transport(s):
     if s.get("transport") in ("http", "sse"):
         headers = dict(s.get("headers") or {})
-        token = _mcp_secrets().get(s["name"], "")
+        token = _mcp_fresh_token(s["name"]) or _mcp_secrets().get(s["name"], "")
         if token:
             headers["Authorization"] = f"Bearer {token}"
         return McpHttp(s["name"], s["url"], headers, sse=s.get("transport") == "sse")

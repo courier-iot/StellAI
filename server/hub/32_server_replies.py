@@ -205,6 +205,7 @@ def _reply_prepare(run, mode, auto, n_images):
             "project_id": project_id, "query": "\n".join(REPLY_PHOTO.sub("", t) for t in users[-2:]), "fixed": base,
             "images": n_images, "mode": mode["id"], "mode_tools": mode.get("tools") or "all", "split": True,
             "sticky": sorted(REPLY_STICKY.get(run.conv, ())), "thinking": think_pref, "room": d.get("room") or "",
+            "profile": d.get("profile") or "",
             "last": REPLY_PHOTO.sub("", users[-1]) if users else "", "chat_id": run.conv, "auto": auto,
             "messages": [{"role": h["role"], "content": h["content"]} for h in history]})
     except (ValueError, TypeError, AttributeError, OSError, urllib.error.URLError, KeyError) as e:
@@ -233,7 +234,7 @@ def _reply_prepare(run, mode, auto, n_images):
         refresh = sum(1 for h in history if h["role"] == "user") >= 2 and (start > 0 or used > limit * 0.85)
     else:
         start = max(0, len(history) - 24)
-    names = [n for n in (names if names is not None else SERVER_TOOLS) if n in SERVER_TOOLS]
+    names = [n for n in (names if names is not None else SERVER_TOOLS) if n in SERVER_TOOLS and tool_visible(d, n)]
     last_text = REPLY_PHOTO.sub("", users[-1]) if users else ""
     if not d.get("voice"):
         if skills_list() and "use_skill" not in names:
@@ -299,6 +300,13 @@ def _reply_compact(run, keep_user_turns, style):
 
 def _reply_stream(run, body, url=None):
     """One model call, streamed: {content, reasoning, tool_calls, finish}. Sends delta events as it goes."""
+    if url is None:
+        for hook in REPLY_URL_HOOKS:    # e.g. the small CPU model while a game has the graphics card (0.42)
+            alt = hook(run)
+            if alt:
+                url = alt
+                body = {k: v for k, v in body.items() if k != "id_slot"}
+                break
     req = urllib.request.Request((url or LLAMA_URL).rstrip("/") + "/v1/chat/completions", data=json.dumps(body).encode(),
                                  method="POST", headers={"Content-Type": "application/json",
                                                          "Authorization": f"Bearer {API_KEY}"})
@@ -578,6 +586,13 @@ def run_reply(run):
                     p["tools"].append(UPDATE_PLAN_DEF)
                 turn.append({"role": "tool", "tool_call_id": tc["id"], "name": name, "content": result_text})
                 continue
+            gated = tool_gate(run.data, run.conv, name, args)
+            if gated is not None:     # not for this person (0.42 profiles), or handled differently for them
+                result, summary = gated
+                line = _reply_tool_line(name, result, summary)
+                _reply_save(run, "tool", line)
+                turn.append({"role": "tool", "tool_call_id": tc["id"], "name": name, "content": json.dumps(result)})
+                continue
             must_ask = name in APPROVAL_TOOLS or (name in SERVER_TOOLS and extra_ok_needed(name, args))
             guarded = not must_ask and needs_guard(run.conv, name, is_phone=name not in SERVER_TOOLS)
             if guarded and (name in SERVER_TOOLS or name in client_names):
@@ -723,6 +738,11 @@ def start_reply(conv_id, data, send):
     with ACTIVITY["lock"]:
         ACTIVITY["active"] += 1
     mark = energy_mark()
+    for starter in REPLY_STARTERS:     # who is talking (0.42)
+        try:
+            starter(run)
+        except Exception as e:   # noqa: BLE001
+            log(f"reply: starter skipped ({e})")
     try:
         run_reply(run)
         if not run.stop.is_set() and not run.data.get("voice"):

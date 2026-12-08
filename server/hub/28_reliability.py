@@ -7,7 +7,7 @@ SETTINGS_IN_BACKUP = ("personality.json", "memory-settings.json", "self-check.js
                       "deep.json", "features.json", "mcp-servers.json", "skill-imports.json", "game-mode.json",
                       "agent-reach.json", "auto-modes.json", "retention.json", "energy.json", "monitors.json",
                       "quiet-hours.json", "briefing.json", "home.json", "mode-tips.json", "home-assistant.json",
-                      "routines.json", "cameras.json")
+                      "routines.json", "cameras.json", "people.json", "profile-memory.json", "mail.json")
 HEALTH_EXTRAS = []      # functions() -> dict merged into GET /health (game mode says it's busy there)
 
 

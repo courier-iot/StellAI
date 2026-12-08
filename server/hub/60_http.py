@@ -85,7 +85,13 @@ def make_http_handler(cfg, chats):
             log(f"whisper error: {e}")
             return self.send_json(503, {"error": "speech recognition unavailable"})
         log(f'phone: {seconds:.1f}s -> "{text}" ({time.time() - started:.1f}s)')
-        return self.send_json(200, {"text": text})
+        out = {"text": text}
+        for more in TRANSCRIBE_EXTRAS:     # who spoke (voice ID, 0.42)
+            try:
+                out.update(more(pcm, rate) or {})
+            except Exception as e:   # noqa: BLE001 - recognising the voice never costs the words
+                log(f"transcribe: {e}")
+        return self.send_json(200, out)
 
     @routes.add("POST", "/tts")
     def post_tts(self, path, m):

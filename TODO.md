@@ -15,7 +15,10 @@ Effort is a rough guide: **S** about an hour, **M** an afternoon, **L** a day or
 - [ ] **Check on real hardware** (S): REA + Ghidra on the Windows PC; game detection with a Steam game; phone notifications' Approve with the phone locked; failover to a second server.
 - [x] **Releases 3 and 4** (0.41.0): private chats, recent-work index, coding work log, record keeping, energy (smart plug), monitors, quiet hours, morning briefing with voice controls, learning from history, widget and tile; Home Assistant (security devices always ask), presence and routines, rooms and wake-word arbitration, announcements, find my phone, cameras and the doorbell.
 - [ ] **Check on real hardware** (S): Home Assistant's MCP server with a real token; a smart plug's power reading; Frigate events; two avatar screens hearing one wake word; the widget and tile on the Pixel; find my phone on silent.
-- [ ] **Release 5** (see docs/plan-next-update.md in the claude.ai project): People.
+- [x] **Release 5 "People"** (0.42.0): voice ID and profiles (owner, adults, kids, guests), email (IMAP/SMTP) and CalDAV calendars, the user's own apps through one documented intent; plus the leftovers: small model while gaming, MCP OAuth, Android feature switches, model on the widget, Tailscale presence, routine time windows, briefing on the phone with voice controls.
+- [ ] **Check on real hardware** (S): enrol three voices and try voice ID from the CM5 screen and the phone; a real IMAP account (Fastmail/Proton Bridge) and Nextcloud calendar; OAuth sign-in with a real MCP server; the helper model answering during a Steam game.
+- [ ] **Own apps** (M each): add the `.action.ASSIST` handler (docs/app-intents.md) to Twin Star S, AutoHub, Simulcast, Gallery, Terminal and File Space S; confirm each app's real package name.
+- [ ] **Back burner**: commercial kiosk/guest mode (plan §12).
 
 ### Cleanup (agreed)
 

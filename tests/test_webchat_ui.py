@@ -70,7 +70,8 @@ with sync_playwright() as p:
     for btn, words in (("#mcpBtn", "REA (reverse engineering)"), ("#setupBtn", "Ghidra"), ("#featBtn", "Game detect mode"),
                        ("#tlBtn", "Activity timeline"), ("#gameBtn", "Game detect mode"), ("#foBtn", "Backup servers"),
                        ("#homeBtn", "Home Assistant"), ("#briefBtn", "Morning briefing"), ("#monBtn", "Monitors"),
-                       ("#enBtn", "Energy"), ("#learnBtn", "Learning from history"), ("#keepBtn", "Keep records")):
+                       ("#enBtn", "Energy"), ("#learnBtn", "Learning from history"), ("#keepBtn", "Keep records"),
+                       ("#peopleBtn", "People and voice ID"), ("#mailBtn", "Email and calendar")):
         pg.keyboard.press("Escape")
         pg.evaluate("document.querySelectorAll('.overlay').forEach(o => o.remove())")
         pg.click("#openSettings")

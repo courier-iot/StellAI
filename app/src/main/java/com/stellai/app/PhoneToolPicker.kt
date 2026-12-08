@@ -31,6 +31,8 @@ object PhoneToolPicker {
         "read_notifications" to Regex("notification|\\bmessages?\\b|e-?mails?|whatsapp|unread|anyone (text|message)|did .* (text|message)"),
         "find_contact" to Regex("\\bcall\\b|\\btext\\b|\\bnumber|contact|message (to|for)"),
         "upcoming_events" to Regex("calendar|schedule|appointment|meeting|what'?s on|agenda|\\bbusy\\b|free (on|this|tomorrow|today)"),
+        "use_my_app" to Regex("twin ?star|\\bnotes?\\b|autohub|auto hub|\\bbuilds?\\b|simulcast|anime|airing|gallery|photos? of|" +
+            "terminal|\\bssh\\b|file ?space|starfarers|stellar"),
     )
 
     fun pick(text: String, fromVoice: Boolean): Set<String>? {

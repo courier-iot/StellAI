@@ -29,7 +29,8 @@ def game_settings():
     mode = d.get("mode") if d.get("mode") in ("auto", "off") else "auto"
     return {"mode": mode, "games": [str(x).lower() for x in d.get("games") or []][:100],
             "not_games": [str(x).lower() for x in d.get("not_games") or []][:100],
-            "hand_off": bool(d.get("hand_off", True)), "gpu_check": bool(d.get("gpu_check", True))}
+            "hand_off": bool(d.get("hand_off", True)), "gpu_check": bool(d.get("gpu_check", True)),
+            "while_gaming": d.get("while_gaming") if d.get("while_gaming") in ("pause", "small") else "small"}
 
 
 def save_game_settings(data):
@@ -42,6 +43,8 @@ def save_game_settings(data):
     for k in ("hand_off", "gpu_check"):
         if k in data:
             cur[k] = bool(data[k])
+    if data.get("while_gaming") in ("pause", "small"):
+        cur["while_gaming"] = data["while_gaming"]
     _write_json("game-mode.json", cur)
     return game_status()
 
@@ -278,6 +281,7 @@ def game_status():
     return {"pc": GAME["pc"], "available": GAME["pc"], "enabled": game_mode_wanted(), **s, "active": GAME["active"],
             "game": GAME["game"], "since": GAME["since"], "paused_model": GAME["paused_model"],
             "held": len(GAME["held"]), "override": GAME["override"], "error": GAME["error"],
+            "small_model": bool(HELPER["url"]), "small_model_up": bool(HELPER["url"]) and helper_up(),
             "can_pause": bool((SERVER_CONTROL is not None and hasattr(SERVER_CONTROL, "pause_model"))
                               or _can_pause_model())}
 
@@ -293,6 +297,19 @@ def _game_alert_hold(title, text, kind, conv_id, urgent):
 ALERT_HOLDERS.append(_game_alert_hold)
 
 
+def game_small_model_url(run=None):
+    """While a game has the graphics card: the small helper model (on the CPU) answers, if one runs."""
+    if GAME["active"] and GAME["paused_model"] and game_settings()["while_gaming"] == "small" and helper_up():
+        if run is not None and not getattr(run, "_small_said", False):
+            run._small_said = True
+            run.emit({"type": "status", "text": "A game is running: the small model answers for now…"})
+        return HELPER["url"]
+    return ""
+
+
+REPLY_URL_HOOKS.append(game_small_model_url)
+
+
 def _game_start(cfg):
     GAME["pc"] = _is_pc(cfg)
     if GAME["pc"] and not GAME["thread"]:
@@ -301,7 +318,8 @@ def _game_start(cfg):
 
 
 EXTRA_STARTUP.append(_game_start)
-HEALTH_EXTRAS.append(lambda: {"busy": "game", "game": GAME["game"]} if GAME["active"] and GAME["paused_model"] else {})
+HEALTH_EXTRAS.append(lambda: ({"game": GAME["game"], "small_model": True} if game_small_model_url() else
+                              {"busy": "game", "game": GAME["game"]}) if GAME["active"] and GAME["paused_model"] else {})
 
 
 def _game_routes(routes, cfg, chats):

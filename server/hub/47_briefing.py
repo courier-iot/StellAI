@@ -6,7 +6,9 @@
 # section ("skip", "repeat", "more on that", "stop" while she talks), saves it in the "Morning briefing" chat and
 # tells the phones it's ready. Everything is gathered without the AI; the model only words it (a plain version is
 # used if the model isn't available).
-BRIEFING_SECTIONS = ("calendar", "reminders", "weather", "news", "server", "alerts")
+BRIEFING_SECTIONS = ["calendar", "reminders", "weather", "news", "server", "alerts"]   # later parts add more
+BRIEFING_EXTRA = {}       # section id -> function() returning its facts (0.42: email)
+CALENDAR_EXTRA = []       # functions() returning today's events [{title, start|all_day}] (0.42: CalDAV)
 SECTION_TITLES = {"calendar": "Today's calendar", "reminders": "Reminders", "weather": "Weather", "news": "News",
                   "server": "Your server", "alerts": "While you slept"}
 BRIEFING_CHAT = "briefing"
@@ -109,9 +111,17 @@ def weather_today():
 # ---- gathering -------------------------------------------------------------------------------------------------
 def _calendar_today():
     d = _read_json("calendar-today.json", {})
-    if d.get("date") != time.strftime("%Y-%m-%d"):
-        return []
-    return [e for e in d.get("events") or [] if isinstance(e, dict)][:20]
+    out = [e for e in d.get("events") or [] if isinstance(e, dict)][:20] if d.get("date") == time.strftime("%Y-%m-%d") \
+        else []
+    for more in CALENDAR_EXTRA:       # calendars on the server too (CalDAV), without doubling what the phone sent
+        try:
+            for e in more():
+                if not any(str(x.get("title", "")).strip().lower() == str(e.get("title", "")).strip().lower() and
+                           x.get("start") == e.get("start") for x in out):
+                    out.append(e)
+        except Exception as e:   # noqa: BLE001
+            log(f"briefing: a calendar was skipped ({e})")
+    return sorted(out, key=lambda e: ("" if e.get("all_day") else str(e.get("start", ""))))[:25]
 
 
 def gather_briefing():
@@ -147,6 +157,8 @@ def gather_briefing():
                 fails = [m for m in monitors() if m["kind"] == "github_build" and (m.get("value") or {}).get("ok") is False]
                 out[sec] = "\n".join(bad[:6] + [f"Last build failing: {m['target']}" for m in fails]) or \
                     "Everything's healthy."
+            elif sec in BRIEFING_EXTRA:
+                out[sec] = BRIEFING_EXTRA[sec]()
             elif sec == "alerts":
                 held = quiet_take()
                 out[sec] = "\n".join(f"{a['title']}" + (f" ({a['text']})" if a.get("text") else "") for a in held[:15])

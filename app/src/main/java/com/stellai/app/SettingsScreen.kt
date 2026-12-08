@@ -386,6 +386,12 @@ fun SettingsScreen(onDone: () -> Unit, onOpenMemory: () -> Unit, onScan: () -> U
             SettingsSection("Home", LineIcons.Phone, "Presence and the morning briefing", startOpen = false) {
                 HomeSettings()
             }
+            SettingsSection("People", LineIcons.Mic, "Voice ID: who's talking", startOpen = false) {
+                PeopleSettings()
+            }
+            SettingsSection("Server features", LineIcons.Check, "Turn parts of the server on or off", startOpen = false) {
+                FeatureSettings()
+            }
             SettingsSection("Sync", LineIcons.Sync, app.sync.status, startOpen = false) {
                 Hint("Chats are stored on the server and shared by every phone or tablet set up with the same server and key.")
                 Text(app.sync.status, style = MaterialTheme.typography.bodyMedium)
@@ -428,6 +434,89 @@ private fun HomeSettings() {
         }
     }
     Hint("Routines, cameras, the briefing's time and quiet hours are set on the server: open the web chat → Settings → Home.")
+}
+
+/** People (0.42): record this phone owner's voice for voice ID; the rest is set up in the web chat. */
+@Composable
+private fun PeopleSettings() {
+    val app = App.instance
+    val s = app.settings
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var people by remember { mutableStateOf<List<String>>(emptyList()) }
+    var engine by remember { mutableStateOf("") }
+    var status by remember { mutableStateOf("") }
+    var recording by remember { mutableStateOf(false) }
+    suspend fun load() {
+        try {
+            val r = withContext(Dispatchers.IO) { HubApi.people(s.serverUrl, s.apiKey) }
+            val a = r.optJSONArray("profiles") ?: org.json.JSONArray()
+            people = (0 until a.length()).mapNotNull { a.optJSONObject(it) }.map {
+                "${it.optString("name")} · ${it.optString("label")} · " +
+                    if (it.optInt("samples") > 0) "${it.optInt("samples")} voice sample(s)" else "no voice yet"
+            }
+            engine = r.optString("engine")
+        } catch (e: Exception) {
+            status = app.engine.friendlyError(e)
+        }
+    }
+    LaunchedEffect(Unit) { load() }
+    Hint("When the server knows voices, a kid or guest talking to Stella can't use locks, projects, GitHub, email or your memories, and their chats are never learned from. Add people and their voices in the web chat (Settings → People); here you can record yours. Voiceprints stay on your server.")
+    if (engine.isNotBlank()) Text("Voice ID on the server: $engine", style = MaterialTheme.typography.bodyMedium)
+    people.forEach { Text(it, style = MaterialTheme.typography.bodyMedium) }
+    OutlinedButton(enabled = !recording, onClick = {
+        if (!app.voice.hasMicPermission()) {
+            status = "Allow the microphone first (Voice above)"
+            return@OutlinedButton
+        }
+        recording = true
+        status = "Recording 6 seconds: read out \"The quick brown fox jumps over the lazy dog. I'd like a cup of tea and a slice of toast.\""
+        scope.launch {
+            status = try {
+                val pcm = withContext(Dispatchers.IO) { VoiceId.record(context, 6) }
+                val r = withContext(Dispatchers.IO) { HubApi.enrollVoice(s.serverUrl, s.apiKey, "owner", pcm) }
+                load()
+                "Saved (${r.optInt("samples")} sample(s)). Three or more work best."
+            } catch (e: Exception) {
+                e.message ?: "Couldn't record"
+            }
+            recording = false
+        }
+    }) { Text(if (recording) "Listening…" else "Record my voice") }
+    if (status.isNotBlank()) Hint(status)
+}
+
+/** The server's feature switches (0.42: on the phone too, not only in the web chat). */
+@Composable
+private fun FeatureSettings() {
+    val app = App.instance
+    val s = app.settings
+    val scope = rememberCoroutineScope()
+    var items by remember { mutableStateOf<List<Triple<String, String, Boolean>>>(emptyList()) }
+    var error by remember { mutableStateOf("") }
+    LaunchedEffect(Unit) {
+        try {
+            val a = withContext(Dispatchers.IO) { HubApi.features(s.serverUrl, s.apiKey) }
+            items = (0 until a.length()).mapNotNull { a.optJSONObject(it) }
+                .map { Triple(it.optString("id"), it.optString("label"), it.optBoolean("on")) }
+        } catch (e: Exception) {
+            error = app.engine.friendlyError(e)
+        }
+    }
+    if (error.isNotBlank()) Hint(error)
+    items.forEach { (id, label, on) ->
+        SettingSwitch(label, "", on) { v ->
+            items = items.map { if (it.first == id) Triple(id, label, v) else it }
+            scope.launch {
+                try {
+                    withContext(Dispatchers.IO) { HubApi.setFeature(s.serverUrl, s.apiKey, id, v) }
+                } catch (e: Exception) {
+                    error = app.engine.friendlyError(e)
+                    items = items.map { if (it.first == id) Triple(id, label, on) else it }
+                }
+            }
+        }
+    }
 }
 
 /** A group of settings that folds open when its header is tapped. */

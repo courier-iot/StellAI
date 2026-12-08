@@ -261,7 +261,7 @@ class InboxManager(private val app: App) {
                     .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP),
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
             )
-            val n = NotificationCompat.Builder(context, CHANNEL_ALERTS)
+            val builder = NotificationCompat.Builder(context, CHANNEL_ALERTS)
                 .setSmallIcon(R.drawable.ic_stat_listen)
                 .setContentTitle(o.optString("title"))
                 .setContentText(o.optString("text"))
@@ -269,7 +269,9 @@ class InboxManager(private val app: App) {
                 .setPriority(if (o.optBoolean("urgent")) NotificationCompat.PRIORITY_HIGH else NotificationCompat.PRIORITY_DEFAULT)
                 .setContentIntent(open)
                 .setAutoCancel(true)
-                .build()
+            if (o.optString("kind") == "briefing")      // the morning briefing: Play says it here, section by section
+                builder.addAction(0, "Play", BriefingPlayer.playIntent(context))
+            val n = builder.build()
             try {
                 NotificationManagerCompat.from(context).notify(alertNotificationId(o.optString("id")), n)
             } catch (_: SecurityException) {

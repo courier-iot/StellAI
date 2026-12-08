@@ -428,6 +428,22 @@ All tools live in `app/src/main/java/com/stellai/app/PhoneTools.kt`: add a defin
 - **Announcements and intercom**: "announce dinner's ready" (all screens or one room). **Find my phone** rings the phone at full volume for 30 seconds, even on silent.
 - **Cameras**: Home Assistant cameras, Frigate or a plain snapshot address. "Who's at the door?" takes a look; the doorbell and Frigate's person detection get a short description on the screens and an alert on the phones (quiet during quiet hours).
 
+## People, email and your own apps (0.42)
+
+- **People and voice ID** (Settings → People and voice ID; the app: Settings → People). Add adults and kids, and record a few voice samples each (6 seconds; three or more work best). A small voice model on the server (WeSpeaker, ~26 MB, CPU, installed from the Setup checklist) then knows who's talking. **Kids and guests** can use lights, reminders and simple things, never locks, projects, GitHub, email, phone actions or your memories. **Adults** get their own memory and most tools, but not your GitHub, projects, email or chat history. Chats with anyone but you are private (never learned from). Voices it doesn't know are guests, or you if you prefer. Each screen says whose it is: **yours** (voice ID only changes it for people it knows) or **shared** (voice ID decides; typing is a guest). Voiceprints stay on the server: they're not in backups.
+- **Email** (Settings → Email and calendar): any IMAP mailbox (use an app password). "Anything important in my email?" sorts unread mail into important / needs a reply / later / ignore. Stella reads without marking mail as read, treats what emails say as information only (after reading one, changes need your OK), and **always asks before sending**. Unread mail is in the morning briefing.
+- **Calendars** (same place): CalDAV (Nextcloud, Radicale, Fastmail, iCloud with an app password…). "What's on tomorrow?", "add the car service on Saturday at 9". The briefing combines it with the phone's calendar, without doubles.
+- **Your own apps**: "save this as a note in Twin Star", "show my AutoHub builds", "what's airing today in Simulcast". Each app takes a small set of commands through one intent (docs/app-intents.md); until an app supports it, Stella opens it (notes are shared to Twin Star as text).
+- **The morning briefing on the phone**: the briefing notification has **Play**; say "skip", "repeat", "more on that" or "stop" while she talks.
+
+### Also in 0.42
+
+- **While gaming**, the small helper model answers on the CPU instead of Stella pausing (Settings → Game mode), so phones keep using this server.
+- **MCP sign-in**: network MCP servers that want an OAuth sign-in get a **Sign in** button (Settings → MCP servers); tokens renew by themselves.
+- **Tailscale presence**: name your phones' Tailscale devices (Settings → Home); a phone reached directly on the home network is home.
+- **Routines**: "only between 18:00 and 23:30" and "only when nobody's home".
+- **The app**: server feature switches (Settings → Server features), and the widget shows the loaded model.
+
 ## How the code is organized (for changing it)
 
 - **The server** is edited as sections in `server/hub/`: `00_core.py`, `01_chat_store.py`, … `60_http.py`, `70_main.py`, plus `server/webchat.html` (the desktop chat) and `server/avatar.js`. After editing any of them, run `python3 server/build_hub.py`: it joins them into `server/stellai_hub.py`, the one file installed servers download when they update. Upload that file together with the sections you changed. The sections share one namespace, as if they were one file, so they don't import each other.

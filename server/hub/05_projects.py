@@ -383,7 +383,8 @@ TOOL_GROUPS = {
     "code": ["run_python"],
     "avatar": ["set_wake_alarm", "avatar_gesture"],
 }
-CONTEXT_EXTRAS = []   # functions(plan data) -> (stable text, per-message text) added by later parts
+CONTEXT_EXTRAS = []
+PLAN_PROFILE = []    # functions(data) -> None, or {"allow": fn(name), "memory": (stable, turn), "no_project": bool}   # functions(plan data) -> (stable text, per-message text) added by later parts
 MODE_GROUPS = {}   # mode id -> extra tool groups always offered in that mode (filled in by later parts)
 TOOL_TRIGGERS = {
     "code": re.compile(r"\b(python|script|run (this|the|it|my) code|test (this|the|my) (code|function)|plot|graph|"
@@ -526,10 +527,21 @@ def plan_context(data):
         if "document" not in tools and (CHATS.docs(chat_id) or str(data.get("mode", "")) in ("programmer", "writer")
                                         or DOC_TRIGGER.search(str(data.get("last") or data.get("query") or ""))):
             tools.append("document")
+    prof = None
+    for hook in PLAN_PROFILE:     # who is talking (0.42): their tools, their memory, no projects for kids and guests
+        try:
+            prof = hook(data) or prof
+        except Exception as e:   # noqa: BLE001
+            log(f"context: profile skipped ({e})")
+    if prof and tools is not None:
+        tools = [t for t in tools if prof["allow"](t)]
     tools_json = json.dumps([SERVER_TOOLS[n][1] for n in tools]) if tools else ""
     split = bool(data.get("split"))   # newer clients: stable instructions + a per-message context block
     query = str(data.get("query", ""))
-    mem_stable, mem_turn = select_memories(query) if split else ("", "")
+    if prof and "memory" in prof:
+        mem_stable, mem_turn = prof["memory"] if split else ("", "")
+    else:
+        mem_stable, mem_turn = select_memories(query) if split else ("", "")
     notes = chat_notes_section(chat_id) if split else ""
     if notes:   # pinned notes: always included, with the stable instructions (they change rarely)
         mem_stable = (mem_stable + "\n\n" + notes).strip()
@@ -551,7 +563,7 @@ def plan_context(data):
     fixed_t += count_tokens(mem_stable) + count_tokens(mem_turn)
     avail = n_ctx - reply_reserve - fixed_t
     proj_text, proj_t, excerpts = "", 0, ""
-    pid = str(data.get("project_id") or "")
+    pid = "" if prof and prof.get("no_project") else str(data.get("project_id") or "")
     if pid:
         share = 0.2 if n_ctx <= 8192 else 0.3
         # capped: excerpts ride on the newest message and are re-read each time, so a 64K window mustn't

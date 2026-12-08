@@ -177,6 +177,10 @@
         <receiver
             android:name=".FindPhoneReceiver"
             android:exported="false" />
+        <!-- 0.42: Play on the morning briefing notification -->
+        <receiver
+            android:name=".BriefingReceiver"
+            android:exported="false" />
         <!-- Approve / Deny on approval notifications -->
         <receiver
             android:name=".InboxReceiver"

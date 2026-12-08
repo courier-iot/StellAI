@@ -137,10 +137,34 @@ def _doctor_energy(add):
 DOCTOR_EXTRAS.append(_doctor_energy)
 
 
+MODEL_LABEL = {"at": 0.0, "label": ""}
+
+
+def model_label():
+    """The loaded model's name, for the phone's widget (checked at most once a minute)."""
+    if time.time() - MODEL_LABEL["at"] < 60:
+        return MODEL_LABEL["label"]
+    label = ""
+    try:
+        if SERVER_CONTROL is not None:
+            label = str((SERVER_CONTROL.status() or {}).get("model") or "")
+    except Exception:   # noqa: BLE001
+        label = ""
+    if not label:
+        try:
+            label = os.path.basename(str(_llama("/props", timeout=3).get("model_path") or "")).rsplit(".gguf", 1)[0]
+        except (urllib.error.URLError, OSError, ValueError):
+            label = ""
+    if GAME.get("active") and game_small_model_url():
+        label = "small model (gaming)"
+    MODEL_LABEL.update(at=time.time(), label=label)
+    return label
+
+
 def _energy_routes(routes, cfg, chats):
     @routes.add("GET", "/energy")
     def get_energy(self, path, m):
-        return self.send_json(200, energy_status())
+        return self.send_json(200, {**energy_status(), "model": model_label()})
 
     @routes.add("POST", "/energy")   # {save_energy, power_sensor}
     def post_energy(self, path, m):
