@@ -209,6 +209,8 @@ def game_start(name):
 def game_end():
     name, held = GAME["game"], list(GAME["held"])
     GAME.update(active=False, game="", held=[])
+    for a in held:      # first, so nothing waits on the model loading again
+        alert_add(a["title"], a["text"], a["kind"], a["conv_id"], a["urgent"])
     if GAME["paused_model"]:
         try:
             _resume_ai()
@@ -217,8 +219,6 @@ def game_end():
     GAME["paused_model"] = False
     log(f"game mode: {name} closed; Stella is back")
     timeline_add("game", f"Game mode off: {name} closed", f"{len(held)} held alert(s) sent", why="the game ended")
-    for a in held:
-        alert_add(a["title"], a["text"], a["kind"], a["conv_id"], a["urgent"])
 
 
 def game_keep_paused():

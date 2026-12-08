@@ -402,7 +402,8 @@ titles = [a["title"] for a in h.alerts_since(0)]
 check("Urgent" in titles and "Can wait" not in titles, "alerts that can wait are held during the game", titles)
 playing["name"] = ""
 check(wait_for(lambda: not h.GAME["active"], 5) and FakeControl.resumed == 1, "the game closes: she's back", h.game_status())
-check("Can wait" in [a["title"] for a in h.alerts_since(0)], "and the held alerts arrive")
+check(wait_for(lambda: "Can wait" in [a["title"] for a in h.alerts_since(0)], 5), "and the held alerts arrive",
+      [a["title"] for a in h.alerts_since(0)])
 st, g = call(port, "POST", "/game", {"games": ["C:\\Games\\mygame.exe"], "not_games": ["blender.exe"]})
 check(g["games"] == ["mygame.exe"] and g["not_games"] == ["blender.exe"], "your own games and not-games lists", g)
 st, g = call(port, "POST", "/game", {"override": "on"})
