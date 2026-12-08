@@ -1466,6 +1466,7 @@ def hub_args(cfg):
     # the bigger "deep" model runs from the same llama.cpp and models folder; saved chats live in slots
     args += ["--models-dir", cfg.p("models"), "--llama-server", cfg.p("bin", "llama", "llama-server.exe"),
              "--slot-dir", cfg.p("slots")]
+    args += ["--pc", "no" if cfg.get("role") == "server" else "yes"]   # game detect mode: someone's own PC
     return args
 
 
@@ -1683,6 +1684,52 @@ class Servers:
                 pl = self.cfg.get("plan")
                 self._spawn("llama", llama_args(self.cfg, pl, api_key(self.cfg)), llama_env(pl))
 
+    # ---- game detect mode: the AI leaves the graphics card while a game runs, and comes back after -------------
+    AI_PARTS = ("llama", "helper", "embed", "whisper")
+
+    def pause_ai(self):
+        """Stops the model, the helper, file search and voice (the hub keeps running and answers phones)."""
+        try:
+            if self.hub and hasattr(self.hub, "deep_stop"):
+                self.hub.deep_stop()
+        except Exception:
+            pass
+        with self.lock:
+            self.paused = True
+            for name in self.AI_PARTS:
+                entry = self.procs.pop(name, None)
+                if entry:
+                    p, logf = entry
+                    if p.poll() is None:
+                        p.terminate()
+                        try:
+                            p.wait(10)
+                        except subprocess.TimeoutExpired:
+                            p.kill()
+                    logf.close()
+        self.log("Game detected: Stella's AI stepped aside to free the graphics card")
+
+    def resume_ai(self):
+        with self.lock:
+            if not getattr(self, "paused", False):
+                return
+            self.paused = False
+            if not self.wanted:
+                return
+            pl = self.cfg.get("plan")
+            self._spawn("llama", llama_args(self.cfg, pl, api_key(self.cfg)), llama_env(pl))
+            ha = helper_args(self.cfg, pl)
+            if ha:
+                self._spawn("helper", ha, {"CUDA_VISIBLE_DEVICES": str(pl.get("helper_gpu")) if
+                                           pl.get("helper_gpu") not in (None, "") else "-1"})
+            wa = whisper_args(self.cfg, pl)
+            if wa:
+                self._spawn("whisper", wa)
+            ea = embed_args(self.cfg)
+            if ea:
+                self._spawn("embed", ea)
+        self.log("Game closed: Stella's AI is loading again")
+
     def stop(self):
         try:
             if self.hub and hasattr(self.hub, "deep_stop"):
@@ -1730,7 +1777,7 @@ class Servers:
         procs = dict(self.procs)
         for name in ("llama", "whisper"):
             if name not in procs:
-                out[name] = "stopped"
+                out[name] = "paused" if getattr(self, "paused", False) else "stopped"
                 continue
             p = procs[name][0]
             if p.poll() is not None:
@@ -1876,10 +1923,26 @@ def latest_update(repo=UPDATE_REPO, get=http_json):
     return best
 
 
-def update_available(current=None, repo=UPDATE_REPO, get=http_json):
+def update_available(current=None, repo=UPDATE_REPO, get=http_json, skip=""):
+    """A newer release, or None. `skip`: a version that was rolled back (only something newer than it counts)."""
     info = latest_update(repo, get)
-    if info and version_tuple(info["version"]) > version_tuple(current or APP_VERSION):
+    floor = max(version_tuple(current or APP_VERSION), version_tuple(skip) if skip else (0,))
+    if info and version_tuple(info["version"]) > floor:
         return info
+    return None
+
+
+def release_for(version, repo=UPDATE_REPO, get=http_json):
+    """The Windows build of one exact version (for going back to it), or None."""
+    for rel in get(f"https://api.github.com/repos/{repo}/releases?per_page=50"):
+        if rel.get("tag_name") != f"windows-v{version}":
+            continue
+        assets = {a["name"]: a for a in rel.get("assets", [])}
+        exe = next((a for n, a in assets.items() if n.lower().endswith(".exe")), None)
+        sha = assets.get(exe["name"] + ".sha256") if exe else None
+        if exe and sha:
+            return {"version": version, "url": exe["browser_download_url"], "name": exe["name"],
+                    "sha_url": sha["browser_download_url"], "notes": ""}
     return None
 
 
@@ -1988,6 +2051,43 @@ class WinServerControl:
         pl = self.cfg.get("plan") or {}
         return {"model": pl.get("label", ""), "file": pl.get("model_file", ""), "backend": pl.get("backend", ""),
                 "can_switch": True}
+
+    def pause_model(self):
+        self.servers.pause_ai()
+
+    def resume_model(self):
+        self.servers.resume_ai()
+
+    def rollback_info(self):
+        prev = self.cfg.get("updated_from") or ""
+        if not can_self_update():
+            return {"possible": False, "note": "This copy wasn't installed by the installer, so it can't go back."}
+        if not prev or version_tuple(prev) >= version_tuple(APP_VERSION):
+            return {"possible": False, "note": "There's no earlier version to go back to yet (one is remembered from "
+                                               "the next update on)."}
+        return {"possible": True, "previous": prev,
+                "note": f"Installs version {prev} again. Chats and settings stay. This version is skipped until a "
+                        "newer one comes out."}
+
+    def rollback(self):
+        info = self.rollback_info()
+        if not info["possible"]:
+            raise ValueError(info["note"])
+        rel = release_for(info["previous"], self.cfg.get("update_repo") or UPDATE_REPO)
+        if not rel:
+            raise ValueError(f"version {info['previous']} isn't on GitHub any more")
+        self.cfg.set(skip_version=APP_VERSION)
+        hook = getattr(self.servers, "on_rollback", None)
+
+        def work():
+            path = download_update(self.cfg, rel)
+            if hook:
+                hook(path)
+            else:
+                self.servers.stop()
+                run_installer(path, self.cfg)
+                os._exit(0)
+        threading.Thread(target=work, daemon=True, name="rollback").start()
 
     def switch(self, key):
         if tune and "|" in key:

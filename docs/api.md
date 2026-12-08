@@ -9,6 +9,34 @@ This list is made by `python3 server/stellai_hub.py --list-routes`; the tests fa
 
 | Method | Path | Access |
 |---|---|---|
+| GET | `/mcp` | API key |
+| POST | `/mcp` | API key |
+| POST | `/mcp/([a-z][a-z0-9-]{1,23})` | API key |
+| POST | `/mcp/([a-z][a-z0-9-]{1,23})/(restart|upgrade)` | API key |
+| DELETE | `/mcp/([a-z][a-z0-9-]{1,23})` | API key |
+| GET | `/setup` | API key |
+| POST | `/setup/([a-z_]{2,20})/install` | API key |
+| PUT | `/reverse/files` | API key |
+| GET | `/reverse/files` | API key |
+| GET | `/skills/imports` | API key |
+| POST | `/skills/imports` | API key |
+| GET | `/features` | API key |
+| POST | `/features` | API key |
+| GET | `/inbox` | API key |
+| GET | `/approvals` | API key |
+| POST | `/approvals/([0-9a-f]{10})` | API key |
+| GET | `/timeline` | API key |
+| POST | `/timeline/([0-9a-f]{10})/undo` | API key |
+| GET | `/tasks` | API key |
+| POST | `/tasks/([0-9a-f]{8})/cancel` | API key |
+| GET | `/tasks/([0-9a-f]{8})` | API key |
+| GET | `/rollback` | API key |
+| POST | `/rollback` | API key |
+| GET | `/failover` | API key |
+| POST | `/failover` | API key |
+| POST | `/report` | API key |
+| GET | `/game` | API key |
+| POST | `/game` | API key |
 | POST | `/move/receive` | always |
 | POST | `/transcribe` | API key |
 | POST | `/tts` | API key |

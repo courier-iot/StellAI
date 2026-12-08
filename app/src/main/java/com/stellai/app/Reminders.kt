@@ -258,6 +258,7 @@ class ReminderManager(private val app: App) {
 
 class ReminderWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
     override suspend fun doWork(): Result = withContext(Dispatchers.IO) {
+        InboxManager.checkOnce(applicationContext)     // approvals and alerts that came in while the app was closed
         if (ReminderManager.fetchAndSchedule(applicationContext) != null) Result.success() else Result.retry()
     }
 }

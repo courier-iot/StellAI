@@ -3,6 +3,9 @@
     xmlns:tools="http://schemas.android.com/tools">
 
     <uses-permission android:name="android.permission.INTERNET" />
+    <!-- Scanning the pairing QR code (ZXing) -->
+    <uses-permission android:name="android.permission.CAMERA" />
+    <uses-feature android:name="android.hardware.camera" android:required="false" />
     <!-- On-phone brain: model downloads stay on Wi-Fi unless mobile data is allowed -->
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <!-- Reminders ring at the exact time, also after a reboot -->
@@ -54,10 +57,6 @@
         android:supportsRtl="true"
         android:usesCleartextTraffic="true"
         android:theme="@android:style/Theme.Material.NoActionBar">
-        <!-- Download the QR scanner with the app instead of on first use -->
-        <meta-data
-            android:name="com.google.mlkit.vision.DEPENDENCIES"
-            android:value="barcode_ui" />
 
         <activity
             android:name=".MainActivity"
@@ -83,6 +82,17 @@
             <intent-filter>
                 <action android:name="android.intent.action.VOICE_COMMAND" />
                 <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+            <!-- Share to Stella: links and text, pictures, and apps/programs/files for Reverse Engineer mode -->
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="*/*" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.SEND_MULTIPLE" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="*/*" />
             </intent-filter>
         </activity>
 
@@ -143,6 +153,10 @@
                 <action android:name="android.service.notification.NotificationListenerService" />
             </intent-filter>
         </service>
+        <!-- Approve / Deny on approval notifications -->
+        <receiver
+            android:name=".InboxReceiver"
+            android:exported="false" />
         <receiver
             android:name=".ReminderReceiver"
             android:exported="false">

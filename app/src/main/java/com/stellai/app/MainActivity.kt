@@ -23,9 +23,13 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
-import com.google.mlkit.vision.barcode.common.Barcode
-import com.google.mlkit.vision.codescanner.GmsBarcodeScannerOptions
-import com.google.mlkit.vision.codescanner.GmsBarcodeScanning
+import com.journeyapps.barcodescanner.ScanContract
+import okhttp3.MediaType.Companion.toMediaType
+import okio.source
+import com.journeyapps.barcodescanner.ScanOptions
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 class MainActivity : ComponentActivity() {
 
@@ -40,27 +44,26 @@ class MainActivity : ComponentActivity() {
     /** A problem with scanning, shown in a dialog. */
     private var scanMessage by mutableStateOf<String?>(null)
 
+    /** The QR scanner (ZXing: open source, works offline, no Google Play services). */
+    private val scanLauncher = registerForActivityResult(ScanContract()) { result ->
+        val raw = result.contents?.trim() ?: return@registerForActivityResult   // cancelled
+        if (!offerPair(Uri.parse(raw))) {
+            scanMessage = "That isn't a StellAI pairing code. Scan the QR code shown by StellAI Server " +
+                "(Windows: the server window; Linux: the StellAI Server terminal)."
+        }
+    }
+
     /** Opens the QR scanner for the pairing code shown by StellAI Server. */
     fun scanPairCode() {
-        val options = GmsBarcodeScannerOptions.Builder()
-            .setBarcodeFormats(Barcode.FORMAT_QR_CODE)
-            .enableAutoZoom()
-            .build()
+        val options = ScanOptions()
+            .setDesiredBarcodeFormats(ScanOptions.QR_CODE)
+            .setPrompt("Point at the QR code shown by StellAI Server")
+            .setBeepEnabled(false)
         try {
-            GmsBarcodeScanning.getClient(this, options).startScan()
-                .addOnSuccessListener { code ->
-                    val raw = code.rawValue.orEmpty().trim()
-                    if (!offerPair(Uri.parse(raw))) {
-                        scanMessage = "That isn't a StellAI pairing code. Scan the QR code shown by StellAI Server " +
-                            "(Windows: the server window; Linux: the StellAI Server terminal)."
-                    }
-                }
-                .addOnFailureListener { e ->
-                    scanMessage = "Couldn't open the scanner (${e.message ?: "Google Play services needed"}). " +
-                        "You can scan the code with the phone's camera app instead, or type the address and API key."
-                }
+            scanLauncher.launch(options)
         } catch (e: Exception) {
-            scanMessage = "Couldn't open the scanner: ${e.message}. Type the address and API key instead."
+            scanMessage = "Couldn't open the scanner: ${e.message}. You can scan the code with the phone's camera " +
+                "app instead, or type the address and API key."
         }
     }
 
@@ -96,7 +99,13 @@ class MainActivity : ComponentActivity() {
                 // A reminder notification asks for the reminders screen
                 LaunchedEffect(requestedScreen) {
                     requestedScreen?.let { s ->
-                        if (app.settings.apiKey.isNotBlank()) screen = s
+                        if (app.settings.apiKey.isNotBlank()) {
+                            if (s.startsWith("chat:")) {     // a notification about one chat (a finished task)
+                                app.sync.syncNow()
+                                app.engine.open(s.removePrefix("chat:"))
+                                screen = "chat"
+                            } else screen = s
+                        }
                         requestedScreen = null
                     }
                 }
@@ -108,6 +117,10 @@ class MainActivity : ComponentActivity() {
                     "tasks" -> {
                         BackHandler { screen = "chat" }
                         TasksScreen(onDone = { screen = "chat" })
+                    }
+                    "inbox" -> {
+                        BackHandler { screen = "chat" }
+                        InboxScreen(onDone = { screen = "chat" }, onOpenChat = { id -> app.engine.open(id); screen = "chat" })
                     }
                     "modes" -> {
                         BackHandler { screen = "chat" }
@@ -140,6 +153,7 @@ class MainActivity : ComponentActivity() {
                             onOpenProject = { id -> screen = "project:$id" },
                             onOpenModes = { screen = "modes" },
                             onOpenTasks = { screen = "tasks" },
+                            onOpenInbox = { screen = "inbox" },
                             onOpenServer = { screen = "server" },
                             onOpenAvatar = { screen = "avatar" },
                         )
@@ -197,6 +211,11 @@ class MainActivity : ComponentActivity() {
             requestedScreen = it
             intent.removeExtra(EXTRA_SCREEN)
         }
+        if (intent.action == Intent.ACTION_SEND || intent.action == Intent.ACTION_SEND_MULTIPLE) {
+            handleShare(intent)
+            setIntent(Intent(this, MainActivity::class.java))
+            return
+        }
         val data = intent.data
         if (intent.action == Intent.ACTION_VIEW && data?.scheme == "stellai" && data.host == "pair") {
             offerPair(data)
@@ -209,6 +228,90 @@ class MainActivity : ComponentActivity() {
         if (!listen) return
         intent.removeExtra(EXTRA_LISTEN)
         if (app.voice.hasMicPermission() && app.settings.apiKey.isNotBlank()) app.voice.listenNow()
+    }
+
+    /**
+     * Share to Stella: a link or text starts a chat about it (YouTube, Reddit… go through Agent Reach on the
+     * server); pictures are attached to a new message; apps, programs and other files go to the server's Reverse
+     * Engineer sandbox (never run) and open a Reverse Engineer chat about them.
+     */
+    private fun handleShare(intent: Intent) {
+        if (app.settings.apiKey.isBlank()) {
+            scanMessage = "Connect to your StellAI server first (Settings), then share again."
+            return
+        }
+        val uris = if (intent.action == Intent.ACTION_SEND_MULTIPLE) {
+            @Suppress("DEPRECATION")
+            intent.getParcelableArrayListExtra<Uri>(Intent.EXTRA_STREAM).orEmpty()
+        } else {
+            @Suppress("DEPRECATION")
+            listOfNotNull(intent.getParcelableExtra<Uri>(Intent.EXTRA_STREAM))
+        }
+        val text = intent.getStringExtra(Intent.EXTRA_TEXT).orEmpty().trim()
+        if (uris.isEmpty()) {
+            if (text.isBlank()) return
+            app.engine.newChat()
+            requestedScreen = "chat"
+            val link = Regex("https?://\\S+").find(text)?.value
+            app.engine.send(if (link != null && text.length < link.length + 80) "Have a look at this and tell me what it says: $text"
+                            else "About this:\n\n$text")
+            return
+        }
+        val images = uris.filter { (contentResolver.getType(it) ?: "").startsWith("image/") }
+        val files = uris - images.toSet()
+        app.engine.newChat()
+        requestedScreen = "chat"
+        app.scope.launch {
+            for (u in images.take(4)) {
+                try {
+                    app.engine.addPhoto(withContext(Dispatchers.IO) { Photos.prepare(this@MainActivity, u) })
+                } catch (_: Exception) {
+                }
+            }
+            if (files.isEmpty()) {
+                if (text.isNotBlank()) app.engine.draft = text
+                return@launch
+            }
+            android.widget.Toast.makeText(this@MainActivity, "Sending ${files.size} file(s) to your server…",
+                android.widget.Toast.LENGTH_SHORT).show()
+            val names = mutableListOf<String>()
+            for (u in files) {
+                try {
+                    names += withContext(Dispatchers.IO) { uploadForReverse(u) }
+                } catch (e: Exception) {
+                    android.widget.Toast.makeText(this@MainActivity, "Couldn't send a file: ${app.engine.friendlyError(e)}",
+                        android.widget.Toast.LENGTH_LONG).show()
+                }
+            }
+            if (names.isEmpty()) return@launch
+            app.engine.setMode("reverse")
+            app.engine.send("I shared " + names.joinToString { "“$it”" } + " (in the Reverse Engineer sandbox). " +
+                (if (text.isNotBlank()) text else "What is it, and what does it do?"))
+        }
+    }
+
+    /** Streams one shared file to the server's sandbox. Returns the name it got there. */
+    private fun uploadForReverse(uri: Uri): String {
+        var name = "shared-file"
+        var size = -1L
+        contentResolver.query(uri, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME, android.provider.OpenableColumns.SIZE),
+            null, null, null)?.use { c ->
+            if (c.moveToFirst()) {
+                name = c.getString(0) ?: name
+                if (!c.isNull(1)) size = c.getLong(1)
+            }
+        }
+        val type = contentResolver.getType(uri) ?: "application/octet-stream"
+        val body = object : okhttp3.RequestBody() {
+            override fun contentType() = "application/octet-stream".toMediaType()
+            override fun contentLength() = size
+            override fun writeTo(sink: okio.BufferedSink) {
+                val input = contentResolver.openInputStream(uri) ?: throw java.io.IOException("can't read $name")
+                input.use { sink.writeAll(it.source()) }
+            }
+        }
+        if (size < 0) throw java.io.IOException("$name: the sharing app didn't say how big it is ($type)")
+        return HubApi.uploadReverseFile(app.settings.serverUrl, app.settings.apiKey, name, body).optString("file", name)
     }
 
     companion object {

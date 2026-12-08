@@ -21,6 +21,9 @@ AUTO_MODES = {
     "pcb": ("PCB Designer", re.compile(
         r"\b(pcb|kicad|circuit board|schematic|gerbers?|footprints?|traces?|copper|drc|erc|silkscreen|"
         r"via|netlist|board layout|jlcpcb|pcbway)\b", re.I)),
+    "reverse": ("Reverse Engineer", re.compile(
+        r"\b(reverse[- ]engineer\w*|decompil\w*|disassembl\w*|ghidra|what does this (apk|exe|binary|app) do|"
+        r"inside (this|the|an?) (apk|app|exe|binary|program|firmware)|unpack (the|this) (apk|firmware))\b", re.I)),
     "writer": ("Writer", re.compile(
         r"\b(novel|chapter|short story|my story|character arc|plot|poem|fiction|manuscript|dialogue scene)\b", re.I)),
     "tutor": ("Tutor", re.compile(r"\b(teach me|explain like|help me (learn|understand)|quiz me|homework|study)\b",
@@ -89,7 +92,8 @@ def _mode_by_name(name):
                "electronics": "electronics", "3d": "modeler", "3d modeler": "modeler", "modeler": "modeler",
                "blender": "modeler", "modeling": "modeler", "cad": "cad", "freecad": "cad", "pcb": "pcb",
                "kicad": "pcb", "circuit board": "pcb", "writer": "writer", "writing": "writer", "tutor": "tutor",
-               "brainstorm": "brainstorm"}
+               "brainstorm": "brainstorm", "reverse": "reverse", "reverse engineer": "reverse",
+               "reverse engineering": "reverse", "rea": "reverse"}
     return aliases.get(n) or (n if n in AUTO_MODES else "")
 
 
@@ -131,7 +135,7 @@ def route_mode(data):
                 mode, reason = best_lane["mode"], "back to an earlier topic"
         elif level != "off":
             sens = level if level in AUTO_SENSITIVITY else "auto"
-            weight = {"modeler": 3, "cad": 3, "pcb": 3}
+            weight = {"modeler": 3, "cad": 3, "pcb": 3, "reverse": 3}
             hits = {m: len(rx.findall(text)) for m, (_n, rx) in AUTO_MODES.items() if rx}
             scores = {m: n * weight.get(m, 2) for m, n in hits.items()}
             words = _words(text)

@@ -21,7 +21,7 @@ REPLY_CONTINUE = ("(Automatic: your previous reply was cut off because your memo
 REPLY_PHOTO = re.compile(r"!\[[^\]]*\]\(image:([0-9a-f]{16})\)")
 REPLY_DIAGRAM = re.compile(r"!\[[^\]]*\]\(diagram:[0-9a-f]+\)")
 REPLY_THINK = re.compile(r"<think>[\s\S]*?(</think>|$)")
-REPLY_CODE_MODES = {"programmer", "electronics", "modeler", "cad", "pcb"}
+REPLY_CODE_MODES = {"programmer", "electronics", "modeler", "cad", "pcb", "reverse"}
 REPLY_QUICK_MODES = {"general", "programmer", "electronics"}
 REPLY_STICKY = {}          # chat -> tools used or loaded so far (kept offered until the mode changes)
 _REPLY_TS = {"last": 0}
@@ -63,8 +63,25 @@ class ReplyRun:
             self.stop.set()
 
     def ask(self, kind, payload, timeout=600):
-        """Asks the app something (a phone action, the user's OK) and waits for its answer (None = no answer)."""
+        """Asks the app something (a phone action, the user's OK) and waits for its answer (None = no answer).
+
+        An OK also goes into the approval inbox (18_safety_and_inbox.py), so a phone notification can answer it
+        too, and a job running by itself still reaches the user."""
         call_id = uuid.uuid4().hex[:10]
+        if kind == "approval":
+            name, args = payload.get("name", ""), payload.get("args") or {}
+            title, detail = describe_action(name, args)
+            if payload.get("reason"):
+                detail = (payload["reason"] + "\n" + detail).strip()
+            risk = "high" if name in HIGH_RISK_TOOLS or payload.get("reason") else "normal"
+            if self.data.get("unattended"):
+                timeout = max(timeout, APPROVAL_WAIT_UNATTENDED)
+            approval_request("tool", title, detail, tool=name, args=args, conv_id=self.conv, risk=risk,
+                             wait=timeout, aid=call_id)
+            self.emit({"type": kind, "call_id": call_id, "approval_id": call_id, "title": title, "detail": detail,
+                       "risk": risk, **payload})
+            ok = approval_wait(call_id, timeout, self.stop)
+            return None if ok is None else {"approved": ok}
         slot = {"event": threading.Event(), "answer": None}
         self.waiting[call_id] = slot
         self.emit({"type": kind, "call_id": call_id, **payload})
@@ -77,7 +94,9 @@ class ReplyRun:
 
     def answer(self, call_id, answer):
         slot = self.waiting.get(str(call_id))
-        if not slot:
+        if not slot:   # an OK: it lives in the approval inbox
+            if str(call_id) in INBOX["waiting"]:
+                return approval_decide(call_id, bool((answer or {}).get("approved")), "chat")
             return False
         slot["answer"] = answer if isinstance(answer, dict) else {}
         slot["event"].set()
@@ -340,6 +359,23 @@ def _reply_tool_line(name, result, summary):
     return line
 
 
+GUARD_REASON = "Outside content (a web page, another program or another person) is in this chat."
+HIGH_RISK_TOOLS = {"github_commit", "github_pull_request", "move_stella"}
+
+
+def tool_label(name):
+    if name.startswith("mcp__"):
+        srv, _, tool = name[5:].partition("__")
+        return f"{tool} ({srv})"
+    return name.replace("github_", "GitHub ").replace("_", " ")
+
+
+def _reply_why(run, guarded=False):
+    if run.data.get("unattended"):
+        return "background job"
+    return "approved after outside content" if guarded else "you asked in chat"
+
+
 def _reply_auto(run, fresh):
     """Auto mode: which mode this message goes to (None = Auto mode isn't used in this chat)."""
     d = run.data
@@ -542,6 +578,18 @@ def run_reply(run):
                     p["tools"].append(UPDATE_PLAN_DEF)
                 turn.append({"role": "tool", "tool_call_id": tc["id"], "name": name, "content": result_text})
                 continue
+            guarded = name not in APPROVAL_TOOLS and needs_guard(run.conv, name, is_phone=name not in SERVER_TOOLS)
+            if guarded and (name in SERVER_TOOLS or name in client_names):
+                ans = run.ask("approval", {"name": name, "args": args, "reason": GUARD_REASON}) or {}
+                if not ans.get("approved"):
+                    line = f"✗ Not done: {tool_label(name)} (outside content is in this chat, so it needed your OK)"
+                    _reply_save(run, "tool", line)
+                    timeline_add("blocked", line, json.dumps(args)[:300], run.conv, why=GUARD_REASON)
+                    turn.append({"role": "tool", "tool_call_id": tc["id"], "name": name, "content": json.dumps(
+                        {"ok": False, "error": "Not done: the user didn't approve it. Outside content (web pages, "
+                                               "other programs) is in this chat, so actions need the user's OK. "
+                                               "Don't try again unless the user asks for it themselves."})})
+                    continue
             if name in SERVER_TOOLS:
                 ok_to_run = True
                 if name in APPROVAL_TOOLS:
@@ -550,7 +598,7 @@ def run_reply(run):
                     if ok_to_run:
                         args["approved"] = True
                 if not ok_to_run:
-                    line = "✗ You declined: " + name.replace("github_", "GitHub ")
+                    line = "✗ You declined: " + tool_label(name)
                     result_text = json.dumps({"ok": False, "error": "The user declined this action."})
                 else:
                     if name in ("project_note", "project_search") and run.project_id:
@@ -566,6 +614,11 @@ def run_reply(run):
                     run.emit({"type": "tool", "name": name})
                     result, summary = run_server_tool(name, args)
                     line = _reply_tool_line(name, result, summary)
+                    if result.get("ok"):
+                        timeline_add("tool", line, summary, run.conv, why=_reply_why(run, guarded),
+                                     undo=_undo_for(name, args, result))
+                    if note_outside(run.conv, name):
+                        result = wrap_outside(result)
                     if not result.get("ok"):
                         note = failure_note(run, name, result)
                         if note == STOP_NOTE and run.lane == "fast" and deep_available():
@@ -579,6 +632,9 @@ def run_reply(run):
                 ans = run.ask("client_tool", {"name": name, "arguments": json.dumps(args)}) or {}
                 line = str(ans.get("summary") or "✗ The app didn't answer")
                 result_text = str(ans.get("result") or json.dumps({"ok": False, "error": "The app didn't answer."}))
+                if not line.startswith("✗"):
+                    timeline_add("phone", re.sub(r"\s*\[\[[^\]]*\]\]\s*$", "", line), "", run.conv,
+                                 why=_reply_why(run, guarded))
             else:
                 where = "on the desktop" if run.client == "web" else "here"
                 line = f"✗ {name} isn't available {where}"

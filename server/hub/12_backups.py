@@ -76,6 +76,16 @@ def backup_now():
                         ["bin/animations/" + a["file"] for a in list_animations()] if AVATAR["dir"] else []):
                     if AVATAR["dir"] and os.path.isfile(_avatar_path(*f.split("/"))):
                         z.write(_avatar_path(*f.split("/")), "avatar/" + f)
+                # settings of the newer parts (features, MCP servers without their tokens, imported skills, jobs…)
+                for f in SETTINGS_IN_BACKUP:
+                    p = os.path.join(MOVE["base"] or ".", f)
+                    if os.path.isfile(p):
+                        z.write(p, "settings/" + f)
+                sk = SKILLS_STATE["dir"] or os.path.join(MOVE["base"] or ".", "skills")
+                if os.path.isdir(sk):
+                    for f in os.listdir(sk):
+                        if f.endswith(".md"):
+                            z.write(os.path.join(sk, f), "skills/" + f)
                 gh = github_config()
                 gh.pop("token", None)   # never put the GitHub token in a backup
                 z.writestr("github.json", json.dumps(gh))
@@ -131,7 +141,9 @@ def restore_backup(zip_path, cfg):
         had_db = os.path.exists(cfg.db)
         targets = {"projects": cfg.project_dir or os.path.join(os.path.dirname(os.path.abspath(cfg.db)), "projects"),
                    "images": cfg.image_dir, "diagrams": cfg.diagram_dir, "wakewords": cfg.wakeword_dir,
-                   "avatar": getattr(cfg, "avatar_dir", "") or os.path.join(os.path.dirname(os.path.abspath(cfg.db)), "avatar")}
+                   "avatar": getattr(cfg, "avatar_dir", "") or os.path.join(os.path.dirname(os.path.abspath(cfg.db)), "avatar"),
+                   "settings": os.path.dirname(os.path.abspath(cfg.db)),
+                   "skills": os.path.join(os.path.dirname(os.path.abspath(cfg.db)), "skills")}
         if os.path.exists(cfg.db):
             os.replace(cfg.db, f"{cfg.db}.before-restore-{stamp}")
             for ext in ("-wal", "-shm"):
@@ -145,6 +157,8 @@ def restore_backup(zip_path, cfg):
                 if not n.startswith(label + "/") or n.endswith("/"):
                     continue
                 rel = n[len(label) + 1:]
+                if label == "settings" and (rel not in SETTINGS_IN_BACKUP or "/" in rel):
+                    continue    # only the known settings files go back next to the database
                 dest = os.path.realpath(os.path.join(target, rel))
                 if not dest.startswith(os.path.realpath(target) + os.sep):
                     continue

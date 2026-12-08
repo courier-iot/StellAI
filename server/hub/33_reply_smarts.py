@@ -18,6 +18,10 @@ TOOL_GROUP_LABELS = {   # what load_tools offers, in the words the model sees
     "pcb": "PCB Designer in KiCad",
     "history": "searching earlier chats",
     "skills": "saving a new skill",
+    "reach": "reading YouTube, Reddit, X, LinkedIn and similar sites (Agent Reach)",
+    "reverse": "the Reverse Engineer sandbox (files the user shared)",
+    "tasks": "checking background tasks and reading their results",
+    "skill_import": "importing skills from GitHub",
 }
 
 

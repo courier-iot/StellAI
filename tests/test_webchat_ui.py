@@ -66,6 +66,26 @@ with sync_playwright() as p:
     rows = h.CHATS.db.execute("SELECT role FROM messages WHERE conv_id='cU' AND deleted=0 ORDER BY created_at").fetchall()
     check([r[0] for r in rows][-3:] == ["user", "tool", "assistant"], "the message and reply are saved on the server", rows)
     check(not errors, "no script errors while replying", errors)
+    # 0.40: the new settings dialogs open, and the inbox answers an approval
+    for btn, words in (("#mcpBtn", "REA (reverse engineering)"), ("#setupBtn", "Ghidra"), ("#featBtn", "Game detect mode"),
+                       ("#tlBtn", "Activity timeline"), ("#gameBtn", "Game detect mode"), ("#foBtn", "Backup servers")):
+        pg.keyboard.press("Escape")
+        pg.evaluate("document.querySelectorAll('.overlay').forEach(o => o.remove())")
+        pg.click("#openSettings")
+        pg.wait_for_timeout(400)
+        pg.click(btn)
+        pg.wait_for_timeout(700)
+        txt = pg.inner_text(".dialog") if pg.locator(".dialog").count() else ""
+        check(words in txt, f"Settings → {btn} opens", txt[:200])
+    pg.evaluate("document.querySelectorAll('.overlay').forEach(o => o.remove())")
+    aid = h.approval_request("tool", "Commit the fix to a/b", "Files: main.py", tool="github_commit", risk="high", wait=60)
+    pg.click("#openInbox")
+    pg.wait_for_timeout(800)
+    check("Commit the fix to a/b" in pg.inner_text(".dialog"), "the inbox lists what's waiting")
+    pg.click(f"[data-yes='{aid}']")
+    pg.wait_for_timeout(800)
+    check(h.approvals_list("all")[0]["status"] == "approved", "and Approve answers it", h.approvals_list("all")[:1])
+    check(not errors, "no script errors in the new dialogs", errors)
     b.close()
 fl.terminate()
 check(h.CHATS.doc(r["doc"])["text"].endswith("The end, for now.") and h.CHATS.doc(r["doc"])["versions"][0]["by"] == "user",

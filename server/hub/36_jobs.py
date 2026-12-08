@@ -138,7 +138,7 @@ def run_job(jid, name="Stella"):
         CHATS.sync(0, [], [{"id": str(uuid.uuid4()), "conv_id": cid, "role": "user", "text": text, "created_at": ts,
                             "updated_at": ts, "deleted": False}])
         errors = []
-        start_reply(cid, {"client": "web", "name": name, "fresh": True, "now": now, "auto_level": "auto",
+        start_reply(cid, {"client": "web", "name": name, "fresh": True, "now": now, "auto_level": "auto", "unattended": True,
                           "now_line": "Current time: " + time.strftime("%A %Y-%m-%d %H:%M") + " (this server's time)"},
                     lambda ev: errors.append(ev.get("error")) if ev.get("type") == "done" and ev.get("error") else None)
         reply = next((m["text"] for m in reversed(_reply_messages(cid)) if m["role"] == "assistant"), "")

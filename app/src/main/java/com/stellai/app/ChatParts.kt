@@ -191,4 +191,4 @@ internal fun EmptyState(modifier: Modifier, app: App, name: String, project: Pro
 }
 
 /** Modes Auto can switch between (the chip's "Redo in …" choices). */
-internal val AUTO_CHOICES = listOf("general", "programmer", "electronics", "cad", "pcb", "modeler", "writer", "tutor", "brainstorm")
+internal val AUTO_CHOICES = listOf("general", "programmer", "electronics", "cad", "pcb", "modeler", "reverse", "writer", "tutor", "brainstorm")

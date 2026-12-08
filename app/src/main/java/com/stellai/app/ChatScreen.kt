@@ -121,6 +121,7 @@ fun ChatScreen(
     onOpenProject: (String) -> Unit,
     onOpenModes: () -> Unit,
     onOpenTasks: () -> Unit,
+    onOpenInbox: () -> Unit = {},
     onOpenServer: () -> Unit = {},
     onOpenAvatar: () -> Unit = {},
 ) {
@@ -223,7 +224,7 @@ fun ChatScreen(
                 ChatDrawerContent(
                     app, search, { search = it }, searchHits, searching, searchError,
                     onClose = { closeDrawer() }, onDelete = { confirmDelete = it },
-                    onOpenProject = onOpenProject, onOpenTasks = onOpenTasks, onOpenServer = onOpenServer, onOpenAvatar = onOpenAvatar,
+                    onOpenProject = onOpenProject, onOpenTasks = onOpenTasks, onOpenInbox = onOpenInbox, onOpenServer = onOpenServer, onOpenAvatar = onOpenAvatar,
                 )
             }
         },

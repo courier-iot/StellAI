@@ -383,6 +383,30 @@ Android 13+ and "restricted setting": because StellAI is installed from a file, 
 
 All tools live in `app/src/main/java/com/stellai/app/PhoneTools.kt`: add a definition in `definitions()` and a branch in `execute()`. Push, and GitHub builds a new APK.
 
+## MCP servers, REA and Agent Reach (0.40)
+
+- **MCP servers** (Settings → MCP servers, web chat): programs that give Stella more tools. Local ones (started by the server) and network ones (Home Assistant later). Adding one puts a request in the **approval inbox**; nothing runs before you approve it. Local servers run a **pinned version** (an exact npm version, or a script's checksum); a different version needs a new OK. Each server's tools load only in its modes or when a message mentions them, so they don't fill every message's context. Tools that can change things ask first (per server: every tool / changes / only programs and devices / never).
+- **REA** (one tap under "Ready to add"): reverse engineering of Android apps, Windows and Linux programs, Electron and .NET apps, firmware and websites, in the new **Reverse Engineer** mode. Files you share from the phone (or upload) go into a sandbox folder on the server and are only read, never run. Native code needs **Ghidra** (Setup checklist).
+- **Agent Reach**: Stella reads YouTube, Reddit, X, GitHub, LinkedIn, Bilibili and more (read-only). YouTube videos without captions are transcribed by the server's own speech recognition, not a paid API. Installed from its GitHub release (never PyPI), with its settings kept in StellAI's tools folder.
+- **Skill imports**: "import the skills from owner/repo" (or Settings → Skills). SKILL.md guides are read at one exact commit and saved after your OK; scripts that come with them are never run.
+- **Setup checklist** (Settings): Node.js, REA, Java, Ghidra, uv and Agent Reach, each with Install (asks first; downloads are checked against the publisher's checksum; everything goes into the `tools` folder next to the chat database).
+
+## Safety, the inbox and the timeline (0.40)
+
+- **Outside content is information, never instructions.** After a web page, Agent Reach, an MCP server or GitHub brought text into a chat, anything that changes things (memory, reminders, lists, GitHub, jobs, skills, phone actions, MCP tools that aren't read-only) needs your OK. The tests feed Stella pages with hidden instructions to prove it.
+- **Approval inbox**: every "ask first" request, from any chat, a background job or an install, is a phone notification with Approve / Deny (risky ones need the phone unlocked), and is listed in the app (menu → Inbox) and the web chat (Inbox). The chat that asked shows it too; whichever answers first wins.
+- **Activity timeline**: what Stella did and why, with Undo for memories, reminders, jobs, skills and MCP servers (phone actions keep their own Undo button in the chat).
+- **Background tasks**: anything slow (a big REA analysis, a transcription, an install) carries on in the background after about 45 seconds; the chat moves on, a `[task:…]` line appears when it's done and the phones get an alert.
+- **Feature switches** (Settings → Features): every 0.40 part can be turned off on its own.
+
+## Game detect mode, backup servers, rollback (0.40)
+
+- **Game detect mode** (Windows app and Linux computers with a desktop; not servers): when a game runs (Steam, Epic, GOG, Xbox, Riot, Battle.net, EA, Ubisoft, Proton/Wine, your own list, or a full-screen Direct3D program that isn't a browser or video player), the model leaves the graphics card, the avatar screen and wake word on that PC pause, and alerts that can wait are held. Reminders, alarms and approvals still come through. Windows tray: "Game mode: pause Stella now".
+- **Backup servers** (Settings → Backup servers): phones switch to the first one that answers when the main server is down or busy with a game, and back when it's free. Each server keeps its own chats.
+- **Go back to the previous version** (app: Inbox & activity; web chat: Server): undoes the last update; that version is skipped until a newer one comes out. Linux also goes back by itself when a new version won't start.
+- **Report a problem**: bundles the health check, recent log and last build error (keys and tokens removed) into a Programmer chat where Stella looks for the cause.
+- **QR pairing** now uses ZXing (open source, offline) instead of Google Play services.
+
 ## How the code is organized (for changing it)
 
 - **The server** is edited as sections in `server/hub/`: `00_core.py`, `01_chat_store.py`, … `60_http.py`, `70_main.py`, plus `server/webchat.html` (the desktop chat) and `server/avatar.js`. After editing any of them, run `python3 server/build_hub.py`: it joins them into `server/stellai_hub.py`, the one file installed servers download when they update. Upload that file together with the sections you changed. The sections share one namespace, as if they were one file, so they don't import each other.

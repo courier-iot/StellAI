@@ -43,6 +43,12 @@ class App : Application() {
     /** Speech to text on this phone (whisper.cpp), for when the server can't be reached. */
     lateinit var speech: OnPhoneSpeech
         private set
+    /** The server's approval inbox and alerts, as notifications (Approve / Deny). */
+    lateinit var inbox: InboxManager
+        private set
+    /** Switches to a backup server when the main one is down or busy with a game, and back. */
+    lateinit var failover: FailoverManager
+        private set
 
     /** The background service is running (keeps the connection when you switch apps). */
     var assistantRunning by mutableStateOf(false)
@@ -94,11 +100,14 @@ class App : Application() {
         reminders = ReminderManager(this)
         ReminderManager.createChannel(this)
         ReminderManager.startBackgroundSync(this)
+        InboxManager.createChannels(this)
         onPhone = OnPhoneBrain(this)
         speech = OnPhoneSpeech(this)
         store = ChatStore(this)
         sync = SyncManager(this)
         engine = ChatEngine(this)
+        inbox = InboxManager(this)
+        failover = FailoverManager(this)
         voice = VoiceController(this)
         speaker = Speaker(this)
         speaker.onStartTalking = { if (::voice.isInitialized) voice.watchWhileSpeaking() }   // interrupting her by talking
@@ -176,6 +185,8 @@ class App : Application() {
     /** Sync every minute while the app is open or the assistant is listening. */
     private fun refreshPeriodicSync() {
         val active = appVisible || assistantRunning
+        inbox.refreshPolling(active)
+        failover.refreshWatching(active)
         if (active && periodicSync?.isActive != true) {
             periodicSync = scope.launch {
                 while (isActive) {

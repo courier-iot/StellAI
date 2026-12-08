@@ -803,7 +803,8 @@ class AvatarBus:
 
     def since(self, seq):
         with self.lock:
-            return {"seq": self.seq, "now": time.time(), "events": [e for e in self.events if e["seq"] > seq and time.time() - e["ts"] < 120]}
+            return {"seq": self.seq, "now": time.time(), "game": bool(GAME["active"]),
+                    "events": [e for e in self.events if e["seq"] > seq and time.time() - e["ts"] < 120]}
 
 
 AVATAR_BUS = AvatarBus()

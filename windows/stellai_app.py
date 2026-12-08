@@ -119,6 +119,9 @@ class App:
                              "follow her there by themselves."), self._notify(f"Stella moved to {info.get('name')}"))))
         self.servers.on_arrived = lambda: self.q.put(("call", lambda: (
             self.show_dashboard(), self._notify("Stella moved to this PC"))))
+        # "Go back to the previous version" (phone app or web chat → Server): install it like an update
+        self.servers.on_rollback = lambda path: self.q.put(("call", lambda: (
+            self.log("Going back to the previous version…"), self._apply_update(path))))
         if self.cfg.get("client"):
             self.show_client()
             if self.cfg.get("moved") and ws.is_installed(self.cfg):
@@ -830,8 +833,9 @@ class App:
                                f"{old_new[1]}.\n\nPaired phones switch over by themselves. Windows' firewall needs to "
                                f"allow the new port so they can reach it (one administrator prompt).\n\nOpen it now?"):
                 self.limit_firewall()
-        colors = {"running": GREEN, "starting": AMBER, "stopped": MUTED, "crashed": RED}
-        words = {"running": "ready", "starting": "loading…", "stopped": "stopped", "crashed": "stopped with an error"}
+        colors = {"running": GREEN, "starting": AMBER, "stopped": MUTED, "crashed": RED, "paused": AMBER}
+        words = {"running": "ready", "starting": "loading…", "stopped": "stopped", "crashed": "stopped with an error",
+                 "paused": "paused while you play"}
         for name, (dot, txt, label) in self.status_dots.items():
             s = st.get(name, "stopped")
             dot.config(fg=colors[s])
@@ -1077,7 +1081,8 @@ class App:
         try:
             self._set_update_state("checking for updates…")
             try:
-                info = ws.update_available(ws.APP_VERSION, self.cfg.get("update_repo") or ws.UPDATE_REPO)
+                info = ws.update_available(ws.APP_VERSION, self.cfg.get("update_repo") or ws.UPDATE_REPO,
+                                           skip=self.cfg.get("skip_version") or "")
             except Exception as e:
                 self._set_update_state(f"couldn't check for updates ({type(e).__name__})")
                 return
@@ -1240,6 +1245,7 @@ class App:
               lambda: self.q.put(("call", self.toggle_servers))),
             M("Open chat in browser", lambda: webbrowser.open(ws.client_url(self.cfg) if self.cfg.get("client")
                                                               else ws.web_chat_url(self.cfg))),
+            M(lambda item: self._game_label(), lambda: self._game_toggle()),
             pystray.Menu.SEPARATOR,
             M("Quit", lambda: self.q.put(("call", self.quit))),
         )
@@ -1248,6 +1254,24 @@ class App:
             self.tray.run_detached()
         except Exception:
             self.tray = None
+
+    # ---- game detect mode from the tray: "I'm playing" pauses Stella now; "Stella can come back" resumes her ------
+    def _game_label(self):
+        try:
+            g = stellai_hub.GAME
+            if g.get("active"):
+                return f"Game mode on ({g.get('game') or 'playing'}): resume Stella"
+            return "Game mode: pause Stella now" if self.servers.wanted else "Game mode (server stopped)"
+        except Exception:
+            return "Game mode"
+
+    def _game_toggle(self):
+        try:
+            g = stellai_hub.GAME
+            stellai_hub.game_override("off" if g.get("active") else "on")
+        except Exception as e:
+            self.log_threadsafe(f"Game mode: {e}")
+        self._update_tray()
 
     def _update_tray(self):
         if self.tray:

@@ -6,6 +6,16 @@ Effort is a rough guide: **S** about an hour, **M** an afternoon, **L** a day or
 1. [ ] **Quick launch** (app, S)
    A Quick Settings tile and a home-screen widget to talk to Stella in one tap.
 
+### Tools, safety and PC features (0.40.0 = planned Releases 1 and 2)
+
+- [x] **MCP client** (stdio, streamable HTTP, SSE), install approval, pinned versions, ask-first tools, per-mode loading.
+- [x] **REA + Reverse Engineer mode**, sandbox for shared files; **Agent Reach** tools; **skill imports** from GitHub.
+- [x] **Outside-content guard**, **approval inbox** (phone notifications), **activity timeline** with Undo, **background tasks**.
+- [x] **Feature switches**, **rollback**, **backup servers (failover)**, **Report a problem**, **setup checklist**, backups of the new settings.
+- [x] **Game detect mode** (Windows app, Linux desktops), **share to Stella**, **ZXing** instead of Google's scanner.
+- [ ] **Check on real hardware** (S): REA + Ghidra on the Windows PC; game detection with a Steam game; phone notifications' Approve with the phone locked; failover to a second server.
+- [ ] **Releases 3–5** (see docs/plan-next-update.md in the claude.ai project): memory upgrades, energy tracking, monitor jobs, morning briefing, quiet hours, widget; then Home and People.
+
 ### Cleanup (agreed)
 
 - [x] **Tests in the project** (0.27.0): `tests/run_tests.py`, run by GitHub on every upload.

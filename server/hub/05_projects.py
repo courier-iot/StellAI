@@ -383,6 +383,7 @@ TOOL_GROUPS = {
     "code": ["run_python"],
     "avatar": ["set_wake_alarm", "avatar_gesture"],
 }
+MODE_GROUPS = {}   # mode id -> extra tool groups always offered in that mode (filled in by later parts)
 TOOL_TRIGGERS = {
     "code": re.compile(r"\b(python|script|run (this|the|it|my) code|test (this|the|my) (code|function)|plot|graph|"
                        r"chart|simulat|csv|spreadsheet|analy[sz]e (the |this )?(data|file|numbers)|compute|"
@@ -433,6 +434,8 @@ def select_tools(query, mode="", mode_tools="all", in_project=False, sticky=()):
             names += TOOL_GROUPS["cad"]
         if mode == "pcb":
             names += TOOL_GROUPS["pcb"]
+        for g in MODE_GROUPS.get(mode, ()):     # groups added later (MCP servers, Reverse Engineer, Agent Reach)
+            names += TOOL_GROUPS.get(g, [])
     if in_project:
         names += TOOL_GROUPS["project"]
     if CHATS.library()["files"]:

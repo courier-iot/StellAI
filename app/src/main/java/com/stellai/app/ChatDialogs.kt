@@ -130,9 +130,34 @@ internal fun ProjectChoice(label: String, color: Color, selected: Boolean, onCli
     }
 }
 
-/** Asks before Stella changes anything on GitHub. Shows exactly what would be committed. */
+/**
+ * Asks before Stella does something that needs an OK: GitHub changes (showing exactly what would be committed), MCP
+ * tools that ask first, and anything after outside content came into the chat. The same request is in the server's
+ * approval inbox, so a notification may answer it first (then this closes by itself).
+ */
 @Composable
 internal fun ApprovalDialog(a: Approval, name: String) {
+    if (a.tool != "github_commit" && a.tool != "github_pull_request") {
+        AlertDialog(
+            onDismissRequest = { a.decline() },
+            containerColor = Space.Panel,
+            title = { Text(a.title.ifBlank { "$name wants to do this" }) },
+            text = {
+                LazyColumn(Modifier.heightIn(max = 420.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    item { Text("$name asks for your OK:", color = Space.Muted) }
+                    if (a.detail.isNotBlank()) item {
+                        Text(a.detail.take(4000), fontFamily = FontFamily.Monospace, fontSize = 12.sp, color = Space.Text)
+                    }
+                    if (a.risk == "high") item {
+                        Text("Look closely: this may not be undoable.", color = Space.Gold, style = MaterialTheme.typography.bodySmall)
+                    }
+                }
+            },
+            confirmButton = { TextButton(onClick = { a.approve() }) { Text("Approve") } },
+            dismissButton = { TextButton(onClick = { a.decline() }) { Text("Decline", color = Space.Red) } },
+        )
+        return
+    }
     val args = a.args
     val repo = args.optString("repo").ifBlank { "your default repository" }
     AlertDialog(

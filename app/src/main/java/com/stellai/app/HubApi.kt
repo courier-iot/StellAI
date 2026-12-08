@@ -501,6 +501,65 @@ object HubApi {
         false
     }
 
+    // ---- 0.40: approval inbox, alerts, background tasks, timeline, backup servers, sharing, reports ------------
+    /** Long poll (up to [waitS] seconds): pending approvals, alerts newer than [since], running tasks, and `seq`. */
+    private val inboxHttp = OkHttpClient.Builder()
+        .connectTimeout(5, TimeUnit.SECONDS)
+        .readTimeout(75, TimeUnit.SECONDS)
+        .build()
+
+    fun inbox(serverUrl: String, apiKey: String, since: Long, waitS: Int = 0, seq: Int = -1): JSONObject {
+        val q = "/inbox?since=$since&wait=$waitS" + (if (seq >= 0) "&seq=$seq" else "")
+        return JSONObject(execute(authed(serverUrl, apiKey, q).get().build(), inboxHttp))
+    }
+
+    /** Answers an approval (from a notification button or the inbox screen). False if it was already answered. */
+    fun decideApproval(serverUrl: String, apiKey: String, id: String, approved: Boolean): Boolean = try {
+        postJson(serverUrl, apiKey, "/approvals/$id", JSONObject().put("approved", approved).put("by", "phone"))
+            .optBoolean("ok")
+    } catch (e: IOException) {
+        if (e.message.orEmpty().startsWith("HTTP 409")) false else throw e
+    }
+
+    fun timeline(serverUrl: String, apiKey: String, before: Long = 0): JSONArray =
+        getJson(serverUrl, apiKey, "/timeline?limit=60" + (if (before > 0) "&before=$before" else ""))
+            .optJSONArray("items") ?: JSONArray()
+
+    fun undoTimeline(serverUrl: String, apiKey: String, id: String): JSONObject =
+        postJson(serverUrl, apiKey, "/timeline/$id/undo", JSONObject())
+
+    fun cancelTask(serverUrl: String, apiKey: String, id: String) {
+        postJson(serverUrl, apiKey, "/tasks/$id/cancel", JSONObject())
+    }
+
+    /** The backup servers set up on this server: [{name, url, key}]. */
+    fun failover(serverUrl: String, apiKey: String): JSONArray =
+        getJson(serverUrl, apiKey, "/failover").optJSONArray("servers") ?: JSONArray()
+
+    /** {"ok": true, "busy": "game"} when a server is up but busy, or throws. Quick (a few seconds). */
+    fun healthInfo(serverUrl: String): JSONObject {
+        val request = Request.Builder().url("${url(serverUrl)}/health").get().build()
+        reachHttp.newCall(request).execute().use { r ->
+            if (!r.isSuccessful) throw IOException("HTTP ${r.code}")
+            return JSONObject(r.body?.string().orEmpty().ifBlank { "{}" })
+        }
+    }
+
+    /** A file for Reverse Engineer mode: goes into the server's sandbox (never run). Returns {path, file}. */
+    fun uploadReverseFile(serverUrl: String, apiKey: String, name: String, body: okhttp3.RequestBody): JSONObject {
+        val q = java.net.URLEncoder.encode(name, "UTF-8")
+        val long = http.newBuilder().writeTimeout(30, TimeUnit.MINUTES).readTimeout(5, TimeUnit.MINUTES).build()
+        return JSONObject(execute(authed(serverUrl, apiKey, "/reverse/files?name=$q").put(body).build(), long))
+    }
+
+    /** Report a problem: the server makes a Programmer chat with the report. Returns {conversation_id}. */
+    fun reportProblem(serverUrl: String, apiKey: String, note: String, name: String): JSONObject =
+        postJson(serverUrl, apiKey, "/report", JSONObject().put("note", note).put("name", name))
+
+    fun rollbackInfo(serverUrl: String, apiKey: String): JSONObject = getJson(serverUrl, apiKey, "/rollback")
+
+    fun rollback(serverUrl: String, apiKey: String): JSONObject = postJson(serverUrl, apiKey, "/rollback", JSONObject())
+
     /**
      * Set by the app: Stella moved to another server ("move yourself to the server"). The old server answers
      * 410 with her new address; this is called with the new AI server address (http://HOST:8080) and its name.

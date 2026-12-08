@@ -57,6 +57,8 @@ def routes_markdown():
 
 def make_http_handler(cfg, chats):
     routes = Routes()
+    for add_routes in EXTRA_ROUTES:     # web addresses of the parts added in 0.40.0 (18_… to 29_…, 39_…)
+        add_routes(routes, cfg, chats)
 
     # ---- Every web address the hub answers, in the order they're checked. --------------------------------------
     # access="first": answered even after Stella moved away; "open": no API key needed (pages, the avatar's
@@ -468,7 +470,13 @@ def make_http_handler(cfg, chats):
     @routes.add("GET", "/health", access="first")
     def get_health(self, path, m):
         # llama_port: where the model listens on this computer, so phones follow it if it had to move off a busy port
-        return self.send_json(200, {"ok": True, "llama_port": llama_port()})
+        extra = {}
+        for more in HEALTH_EXTRAS:
+            try:
+                extra.update(more())
+            except Exception:   # noqa: BLE001 - /health must always answer
+                pass
+        return self.send_json(200, {"ok": True, "llama_port": llama_port(), **extra})
 
     # One-time pairing codes (the StellAI window, desktop shortcuts): asked for on this computer with the key,
     # swapped once for the key by the web chat page

@@ -343,6 +343,11 @@ def run_doctor():
         security_checks(add)
     if DOCTOR["update"]:
         add("Updates", "ok", DOCTOR["update"])
+    for more in DOCTOR_EXTRAS:     # MCP servers, helper programs, disk use (28_reliability.py and later parts)
+        try:
+            more(add)
+        except Exception as e:   # noqa: BLE001 - one check that breaks never hides the others
+            add("Check", "warn", f"{getattr(more, '__name__', 'a check')} couldn't run ({e})")
     worst = "fail" if any(c["state"] == "fail" for c in checks) else "warn" if any(c["state"] == "warn" for c in checks) else "ok"
     return {"state": worst, "checks": checks, "time": int(time.time() * 1000)}
 

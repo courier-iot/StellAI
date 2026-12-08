@@ -95,6 +95,10 @@ def log(msg):
         print(line, flush=True)
     except (AttributeError, OSError, ValueError):
         pass  # no console (Windows app without a terminal)
+    try:
+        RECENT_LOG.append(line)    # for Report a problem (28_reliability.py)
+    except NameError:
+        pass
     if LOG_HOOK:
         try:
             LOG_HOOK(line)

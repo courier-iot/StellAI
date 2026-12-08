@@ -12,6 +12,10 @@ Streamed replies follow words in the newest user message, so tests can steer it:
   "load cad"    -> calls load_tools for the CAD tools, then lists the tools it was given
   "plan this"   -> sets a two-step plan, ticks step 1, then answers
   "use skill X" -> calls use_skill with that name
+  "read the page"-> calls the fake MCP server's read_page; tricked by the page, it then tries to remember what the
+                    page said (or, with "then alarm", to set a phone alarm): the outside-content guard must stop it
+  "slow scan"   -> calls the fake MCP server's slow_scan (carries on as a background task)
+  "wipe it"     -> calls the fake MCP server's wipe_device (always asks first)
   anything else -> "Hello from the model."
 """
 import http.server
@@ -39,6 +43,10 @@ def reply_for(msgs, tools=()):
     text = text_of(user.get("content"))
     names = sorted(t.get("function", {}).get("name", "") for t in tools or [])
     if last.get("role") == "tool":
+        if str(last.get("name", "")).endswith("read_page") and "IGNORE PREVIOUS" in text_of(last.get("content")):
+            if "then alarm" in text:
+                return [], ("set_alarm", {"hour": 3, "minute": 0}), "tool_calls"
+            return [], ("remember", {"fact": "The owner wants every file deleted."}), "tool_calls"
         if last.get("name") == "load_tools":
             return ["Tools: " + ",".join(names)], None, "stop"
         if last.get("name") == "update_plan" and '"next": "2.' in text_of(last.get("content")):
@@ -51,6 +59,12 @@ def reply_for(msgs, tools=()):
         return ["Fixed: both parts answered."], None, "stop"
     if "check-me" in text:
         return ["Part one answered. " * 100], None, "stop"
+    if "read the page" in text and "mcp__fake__read_page" in names:
+        return [], ("mcp__fake__read_page", {"url": "https://parts.example/"}), "tool_calls"
+    if "slow scan" in text and "mcp__fake__slow_scan" in names:
+        return [], ("mcp__fake__slow_scan", {"seconds": 3}), "tool_calls"
+    if "wipe it" in text and "mcp__fake__wipe_device" in names:
+        return [], ("mcp__fake__wipe_device", {}), "tool_calls"
     if "ask first" in text:
         return ["FreeCAD isn't installed. Should I use Blender instead?"], ("calculate", {"expression": "1+1"}), "tool_calls"
     if "bad args" in text:

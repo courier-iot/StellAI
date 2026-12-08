@@ -123,6 +123,8 @@ def self_test():
     assert h.find("GET", "/health", "first")[0] and h.find("GET", "/chat", "open")[0]
     started, msg = request_update_check()
     assert not started and msg and not UPDATE_WAKE.is_set()
+    for check in EXTRA_SELF_TESTS:
+        check()
     print("self-test ok")
 
 

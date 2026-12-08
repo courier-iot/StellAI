@@ -166,6 +166,7 @@ body.inapp[data-cap=below] #avatarHost,body.inapp[data-cap=side] #avatarHost{bot
       <button class="ghost" id="openLibrary"><span data-ic="library"></span>Library</button>
       <button class="ghost" id="openTasks"><span data-ic="alarm"></span>Reminders</button>
       <button class="ghost" id="openMemory"><span data-ic="memory"></span>Memory</button>
+      <button class="ghost" id="openInbox"><span data-ic="check"></span>Inbox<span id="inboxCount" class="hud" style="margin-left:6px;color:var(--gold)"></span></button>
       <button class="ghost" id="openServer"><span data-ic="server"></span>Server</button>
       <button class="ghost" id="openSettings"><span data-ic="settings"></span>Settings</button>
       <div class="sub" id="syncState" style="width:100%"></div>
@@ -790,7 +791,7 @@ async function runOnServer(convId, photos, voice = false, fresh = false) {
         else if (ev.type === "context") { S.context = { used: ev.used, limit: ev.limit }; renderBar(); }
         else if (ev.type === "changed") loadMeta();
         else if (ev.type === "approval" || ev.type === "client_tool") {
-          const answer = ev.type === "approval" ? { approved: await approve(ev.name, ev.args || {}) }
+          const answer = ev.type === "approval" ? { approved: await approve(ev.name, ev.args || {}, ev) }
             : { summary: "✗ " + ev.name + " isn't available on the desktop", result: JSON.stringify({ ok: false, error: "That's a phone action; it isn't available in the desktop chat." }) };
           api(`/replies/${runId}/answer`, { method: "POST", json: { call_id: ev.call_id, answer } }).catch(() => {});
         } else if (ev.type === "done" && ev.error && !ev.stopped) S.error = ev.error;
@@ -967,9 +968,18 @@ async function stream(body) {
 }
 
 // ---------------------------------------------------------------- approvals (GitHub commits and pull requests)
-function approve(name, args) {
+function approve(name, args, ev) {
   return new Promise(resolve => {
     let body;
+    if (ev && ev.approval_id) INBOX.shown.add(ev.approval_id);
+    if (name !== "github_commit" && name !== "github_pull_request" && ev) {
+      body = `<p><b>${esc(ev.title || name)}</b></p>${ev.detail ? `<pre style="white-space:pre-wrap;max-height:260px;overflow:auto">${esc(ev.detail)}</pre>` : ""}
+        ${ev.risk === "high" ? `<p class="sub" style="color:var(--gold)">${icon("warn")}Look closely: this can't always be undone.</p>` : ""}`;
+      const d = dialog(`<h2>${esc(NAME())} wants to do this</h2>${body}<div class="btns"><button id="no">Decline</button><button class="primary" id="yes">Approve</button></div>`);
+      d.querySelector("#yes").onclick = () => { d.remove(); resolve(true); };
+      d.querySelector("#no").onclick = () => { d.remove(); resolve(false); };
+      return;
+    }
     if (name === "github_commit") {
       const files = (args.files || []).map((f, i) => `<details><summary>${esc(f.path)} <span class="sub">(${(f.content || "").split("\n").length} lines)</span></summary><pre style="max-height:300px;overflow:auto"><code>${esc(f.content || "")}</code></pre></details>`).join("");
       body = `<p>${esc(NAME())} wants to <b>commit</b> to <code>${esc(args.repo || "your default repo")}</code>, branch <code>${esc(args.branch)}</code>:</p>
@@ -1109,6 +1119,10 @@ async function openSettings() {
     <div class="btns" style="justify-content:flex-start;flex-wrap:wrap"><button class="ghost" id="skillsBtn">${icon("book")}Skills and lessons</button>
       <button class="ghost" id="deepBtn">${icon("brain")}Bigger brain</button><button class="ghost" id="evalBtn">${icon("check")}Test set</button>
       <button class="ghost" id="jobsBtn">${icon("clock")}Background jobs</button></div>
+    <div class="btns" style="justify-content:flex-start;flex-wrap:wrap;margin-top:0"><button class="ghost" id="mcpBtn">${icon("plug")}MCP servers</button>
+      <button class="ghost" id="setupBtn">${icon("wrench")}Setup checklist</button><button class="ghost" id="featBtn">${icon("bolt")}Features</button>
+      <button class="ghost" id="tlBtn">${icon("scroll")}Activity timeline</button><button class="ghost" id="gameBtn">${icon("game")}Game mode</button>
+      <button class="ghost" id="foBtn">${icon("server")}Backup servers</button></div>
     <label style="display:flex;gap:8px;align-items:center;margin-top:8px"><input type="checkbox" id="selfCheck" style="width:auto" ${selfCheck.enabled !== false ? "checked" : ""}>Check long answers once before they stand (a few seconds longer)</label>
     <label class="sub" style="display:block;margin-top:10px">Thinking before answering</label>
     <select id="th">${[["auto", "Auto: only for hard questions"], ["on", "Always"], ["off", "Never"]].map(([v, l]) => `<option value="${v}" ${thinkPref({}) === v ? "selected" : ""}>${l}</option>`).join("")}</select>
@@ -1129,6 +1143,8 @@ async function openSettings() {
   d.querySelector("#deepBtn").onclick = () => { d.remove(); openDeep(); };
   d.querySelector("#evalBtn").onclick = () => { d.remove(); openEvals(); };
   d.querySelector("#jobsBtn").onclick = () => { d.remove(); openJobs(); };
+  for (const [id, fn] of [["#mcpBtn", openMcp], ["#setupBtn", openSetup], ["#featBtn", openFeatures], ["#tlBtn", openTimeline], ["#gameBtn", openGame], ["#foBtn", openFailover]])
+    d.querySelector(id).onclick = () => { d.remove(); fn(); };
   d.querySelector("#selfCheck").onchange = async e => { try { await api("/self-check", { method: "POST", json: { enabled: e.target.checked } }); } catch (er) { notice(er.message); } };
   d.querySelector("#logout").onclick = () => { store.set("key", ""); location.reload(); };
   if (d.querySelector("#untok")) d.querySelector("#untok").onclick = async () => { await api("/github", { method: "POST", json: { token: "" } }); d.remove(); openSettings(); };
@@ -1249,6 +1265,156 @@ async function openJobs() {
     } catch (er) { notice(er.message); } };
 }
 
+// ---------------------------------------------------------------- inbox, MCP servers, setup, features, timeline, game mode
+// The inbox: approvals waiting for an OK (from any chat, a background job or an install), alerts and running tasks.
+const INBOX = { since: Date.now() - 3600_000, pending: [], tasks: [], shown: new Set(), timer: 0 };
+const when = ms => new Date(ms).toLocaleString([], { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" });
+async function pollInbox() {
+  if (!KEY) return;
+  try {
+    const r = await api("/inbox?since=" + INBOX.since);
+    INBOX.pending = r.approvals || []; INBOX.tasks = r.tasks || [];
+    for (const a of (r.alerts || []).slice().reverse()) if (a.ts > INBOX.since) { INBOX.since = a.ts; if (!AVATAR_MODE) notice(a.title + (a.text ? ": " + a.text : "")); }
+    const fresh = INBOX.pending.filter(a => !INBOX.shown.has(a.id));
+    $("#inboxCount").textContent = INBOX.pending.length ? String(INBOX.pending.length) : (INBOX.tasks.length ? "…" : "");
+    if (fresh.length && !AVATAR_MODE && !document.querySelector(".overlay")) { fresh.forEach(a => INBOX.shown.add(a.id)); openInbox(); }
+  } catch {}
+}
+async function decide(id, approved) { try { await api("/approvals/" + id, { method: "POST", json: { approved, by: "web" } }); } catch (e) { notice(e.message); } }
+async function openInbox() {
+  const d = dialog(`<h2>${icon("check")}Inbox</h2><div id="ib"><p class="sub">Loading…</p></div><div class="btns"><button id="tl">Activity timeline</button><button id="close">Close</button></div>`);
+  d.querySelector("#close").onclick = () => d.remove();
+  d.querySelector("#tl").onclick = () => { d.remove(); openTimeline(); };
+  const draw = async () => {
+    let r = { approvals: [], alerts: [], tasks: [] };
+    try { r = await api("/inbox?since=" + (Date.now() - 86400_000)); } catch (e) { notice(e.message); }
+    INBOX.pending = r.approvals || []; $("#inboxCount").textContent = INBOX.pending.length ? String(INBOX.pending.length) : "";
+    const ap = INBOX.pending.map(a => `<div class="row" style="flex-wrap:wrap;align-items:flex-start"><div class="t"><b>${esc(a.title)}</b>${a.risk === "high" ? ` <span style="color:var(--gold)">${icon("warn", "solo")}</span>` : ""}
+        <div class="sub">${esc(when(a.created_at))} · ${esc(a.kind)}</div>${a.detail ? `<pre style="white-space:pre-wrap;max-height:180px;overflow:auto;margin:6px 0">${esc(a.detail)}</pre>` : ""}</div>
+        <button data-no="${a.id}">Decline</button><button class="primary" data-yes="${a.id}">Approve</button></div>`).join("");
+    const tk = (r.tasks || []).map(t => `<div class="row"><span class="t">${esc(t.title)}<div class="sub">${esc(t.status || "")}${t.progress != null ? " · " + Math.round(t.progress * 100) + "%" : ""}</div></span><button class="ghost" data-cancel="${t.id}">Cancel</button></div>`).join("");
+    const al = (r.alerts || []).slice(0, 12).map(a => `<div class="row"><span class="t">${esc(a.title)}<div class="sub">${esc(when(a.ts))}${a.text ? " · " + esc(a.text) : ""}</div></span>${a.conv_id ? `<button class="ghost" data-open="${esc(a.conv_id)}">Open</button>` : ""}</div>`).join("");
+    d.querySelector("#ib").innerHTML = `<h3 class="hud">Waiting for your OK</h3><div class="list">${ap || `<p class="sub">Nothing waiting.</p>`}</div>
+      ${tk ? `<h3 class="hud" style="margin-top:14px">Running in the background</h3><div class="list">${tk}</div>` : ""}
+      <h3 class="hud" style="margin-top:14px">Recent alerts</h3><div class="list">${al || `<p class="sub">None in the last day.</p>`}</div>`;
+  };
+  draw();
+  d.onclick = async e => { const b = e.target.closest("button"); if (!b) return; const t = b.dataset;
+    if (t.yes || t.no) { b.disabled = true; await decide(t.yes || t.no, !!t.yes); draw(); }
+    else if (t.cancel) { await api(`/tasks/${t.cancel}/cancel`, { method: "POST", json: {} }).catch(() => {}); draw(); }
+    else if (t.open) { d.remove(); await sync(); openChat(t.open); } };
+}
+async function openFeatures() {
+  const d = dialog(`<h2>${icon("bolt")}Features</h2><p class="sub">Every part added in 0.40 can be switched off here (for every device) if it misbehaves, without going back a version.</p><div class="list" id="fl"></div><div class="btns"><button id="close">Close</button></div>`);
+  d.querySelector("#close").onclick = () => d.remove();
+  const draw = r => { d.querySelector("#fl").innerHTML = r.features.map(f => `<label class="row" style="gap:10px"><input type="checkbox" data-f="${f.id}" style="width:auto" ${f.on ? "checked" : ""}><span class="t">${esc(f.label)}</span></label>`).join(""); };
+  try { draw(await api("/features")); } catch (e) { d.querySelector("#fl").innerHTML = `<p class="err">${esc(e.message)}</p>`; }
+  d.onchange = async e => { const f = e.target.dataset.f; if (!f) return; try { draw(await api("/features", { method: "POST", json: { [f]: e.target.checked } })); } catch (er) { notice(er.message); } };
+}
+async function openMcp() {
+  const d = dialog(`<h2>${icon("plug")}MCP servers</h2><p class="sub">Programs that give ${esc(NAME())} more tools. Adding one waits for your OK in the inbox, local ones run a pinned version, and tools that can change things ask first. Their tools load only in their modes or when a message mentions them.</p>
+    <div id="ml"><p class="sub">Loading…</p></div>
+    <h3 class="hud" style="margin-top:14px">Add your own</h3>
+    <input id="mn" placeholder="Name, e.g. home-assistant"><input id="mw" style="margin-top:6px" placeholder="Command (npx -y package@1.2.3 …) or address (http://…/api/mcp)">
+    <input id="mt" type="password" style="margin-top:6px" placeholder="Token (network servers, optional)" autocomplete="off">
+    <input id="mk" style="margin-top:6px" placeholder="Words that load its tools, e.g. light, thermostat (optional)">
+    <select id="ma" style="margin-top:6px">${[["changes", "Ask before tools that can change things"], ["destructive", "Ask only before running programs, changing devices or deleting"], ["all", "Ask before every tool"], ["none", "Never ask"]].map(([v, l]) => `<option value="${v}">${l}</option>`).join("")}</select>
+    <div class="btns"><button id="close">Close</button><button class="primary" id="add">Add (asks for your OK)</button></div>`);
+  d.querySelector("#close").onclick = () => d.remove();
+  const draw = async () => {
+    let r; try { r = await api("/mcp"); } catch (e) { d.querySelector("#ml").innerHTML = `<p class="err">${esc(e.message)}</p>`; return; }
+    const pre = r.presets.filter(p => !p.added).map(p => `<div class="row"><span class="t"><b>${esc(p.label)}</b><div class="sub">${esc(p.about)}</div></span><button data-preset="${esc(p.id)}">Add</button></div>`).join("");
+    d.querySelector("#ml").innerHTML = (r.enabled ? "" : `<p class="err">MCP servers are switched off in Features.</p>`) + `<div class="list">${r.servers.map(s => `<div class="row" style="flex-wrap:wrap;align-items:flex-start"><div class="t"><b>${esc(s.label)}</b> <span class="sub">${esc(s.state)}${s.tools.length ? " · " + s.tools.length + " tools" : ""}</span>
+      <div class="sub">${esc(s.where)}<br>${esc(s.pinned)}</div>${s.error ? `<div class="sub" style="color:var(--red)">${esc(s.error)}</div>` : ""}
+      ${s.tools.length ? `<details><summary class="sub">Tools</summary>${s.tools.map(t => `<div class="sub">${t.read_only ? "" : icon("warn", "solo")} <b>${esc(t.name)}</b> ${esc(t.description)}</div>`).join("")}</details>` : ""}</div>
+      ${s.approved ? `<button class="ghost" data-tog="${esc(s.name)}" data-on="${s.enabled ? 1 : 0}">${s.enabled ? "Turn off" : "Turn on"}</button><button class="ghost" data-restart="${esc(s.name)}">Restart</button>${s.transport === "stdio" ? `<button class="ghost" data-up="${esc(s.name)}">Check for update</button>` : ""}` : ""}
+      <button class="ghost" data-del="${esc(s.name)}">${icon("trash", "solo")}</button></div>`).join("") || `<p class="sub">None yet.</p>`}</div>` +
+      (pre ? `<h3 class="hud" style="margin-top:12px">Ready to add</h3><div class="list">${pre}</div>` : "");
+  };
+  draw();
+  d.querySelector("#add").onclick = async () => {
+    const w = d.querySelector("#mw").value.trim(), body = { name: d.querySelector("#mn").value.trim(), triggers: d.querySelector("#mk").value.trim(), ask_first: d.querySelector("#ma").value };
+    if (/^https?:\/\//.test(w)) body.url = w; else body.command = w;
+    const t = d.querySelector("#mt").value.trim(); if (t) body.token = t;
+    try { await api("/mcp", { method: "POST", json: body }); notice("Added: approve it in the inbox to start it."); draw(); pollInbox(); } catch (e) { alertBox(e.message); } };
+  d.onclick = async e => { const b = e.target.closest("button"); if (!b) return; const t = b.dataset;
+    try {
+      if (t.preset) { await api("/mcp", { method: "POST", json: { preset: t.preset } }); notice("Added: approve it in the inbox to install and start it."); pollInbox(); }
+      else if (t.tog) await api("/mcp/" + t.tog, { method: "POST", json: { enabled: t.on !== "1" } });
+      else if (t.restart) await api(`/mcp/${t.restart}/restart`, { method: "POST", json: {} });
+      else if (t.up) { const r = await api(`/mcp/${t.up}/upgrade`, { method: "POST", json: {} }); notice(r.up_to_date ? "Already the newest version." : "A newer version is waiting for your OK in the inbox."); }
+      else if (t.del) { if (!(await confirmBox("Remove this MCP server?"))) return; await api("/mcp/" + t.del, { method: "DELETE" }); }
+      else return;
+      draw();
+    } catch (er) { alertBox(er.message); } };
+}
+async function openSetup() {
+  const d = dialog(`<h2>${icon("wrench")}Setup checklist</h2><p class="sub">Helper programs some features need. Install downloads from the publisher, checks the checksum and installs into StellAI's own tools folder on the server; it asks for your OK first.</p><div class="list" id="sl"></div><div class="btns"><button id="close">Close</button></div>`);
+  let timer = 0;
+  d.querySelector("#close").onclick = () => { clearTimeout(timer); d.remove(); };
+  const draw = async () => {
+    if (!d.isConnected) return;
+    let r; try { r = await api("/setup"); } catch (e) { d.querySelector("#sl").innerHTML = `<p class="err">${esc(e.message)}</p>`; return; }
+    d.querySelector("#sl").innerHTML = r.items.map(i => `<div class="row"><span class="t"><b>${esc(i.label)}</b> <span class="sub">for ${esc(i.for)}</span>
+      <div class="sub">${i.installed ? icon("check", "solo") + " installed " + esc(i.detail || "") : i.installing ? esc(i.status) + (i.progress != null ? " · " + Math.round(i.progress * 100) + "%" : "") : esc(i.size)}${i.error ? ` <span style="color:var(--red)">${esc(i.error)}</span>` : ""}</div></span>
+      ${i.installed || i.installing ? "" : `<button data-inst="${i.id}">Install</button>`}</div>`).join("");
+    if (r.items.some(i => i.installing)) timer = setTimeout(draw, 2000);
+  };
+  draw();
+  d.onclick = async e => { const b = e.target.closest("[data-inst]"); if (!b) return;
+    try { await api(`/setup/${b.dataset.inst}/install`, { method: "POST", json: {} }); notice("Approve it in the inbox to start installing."); pollInbox(); setTimeout(draw, 1500); } catch (er) { alertBox(er.message); } };
+}
+async function openTimeline() {
+  const d = dialog(`<h2>${icon("scroll")}Activity timeline</h2><p class="sub">What ${esc(NAME())} did and why: tools, phone actions, approvals, background work. Undo takes back what can be taken back; phone actions keep their own Undo button in the chat.</p><div class="list" id="tl"><p class="sub">Loading…</p></div><div class="btns"><button id="more">Older</button><button id="close">Close</button></div>`);
+  let before = 0;
+  d.querySelector("#close").onclick = () => d.remove();
+  const load = async (append) => {
+    let r; try { r = await api("/timeline?limit=60" + (before ? "&before=" + before : "")); } catch (e) { d.querySelector("#tl").innerHTML = `<p class="err">${esc(e.message)}</p>`; return; }
+    const html = r.items.map(x => `<div class="row"><span class="t">${esc(x.title)}<div class="sub">${esc(when(x.ts))}${x.why ? " · " + esc(x.why) : ""}${x.detail ? " · " + esc(x.detail.slice(0, 160)) : ""}</div></span>
+      ${x.can_undo ? `<button class="ghost" data-undo="${x.id}">Undo</button>` : x.undone ? `<span class="sub">undone</span>` : ""}${x.conv_id ? `<button class="ghost" data-open="${esc(x.conv_id)}">Chat</button>` : ""}</div>`).join("");
+    if (r.items.length) before = r.items[r.items.length - 1].ts;
+    d.querySelector("#tl").innerHTML = (append ? d.querySelector("#tl").innerHTML : "") + (html || (append ? "" : `<p class="sub">${r.enabled ? "Nothing yet." : "The timeline is switched off in Features."}</p>`));
+  };
+  load(false);
+  d.querySelector("#more").onclick = () => load(true);
+  d.onclick = async e => { const b = e.target.closest("button"); if (!b) return; const t = b.dataset;
+    if (t.undo) { try { await api(`/timeline/${t.undo}/undo`, { method: "POST", json: {} }); before = 0; load(false); loadMeta(); } catch (er) { alertBox(er.message); } }
+    else if (t.open) { d.remove(); await sync(); openChat(t.open); } };
+}
+async function openGame() {
+  let g; try { g = await api("/game"); } catch (e) { alertBox(e.message); return; }
+  const d = dialog(`<h2>${icon("game")}Game detect mode</h2>${g.pc ? `<p class="sub">When a game runs on the PC Stella lives on, her model leaves the graphics card, her avatar and wake word on that PC pause, and alerts that can wait are held. Phones move to a backup server if you have one.</p>
+    <p>${g.active ? `<b style="color:var(--gold)">Paused for ${esc(g.game)}</b> since ${esc(when(g.since))}` : "Not playing right now."}${g.can_pause ? "" : ` <span class="sub">(this setup can't unload the model; the rest still happens)</span>`}</p>
+    <label style="display:flex;gap:8px;align-items:center"><input type="checkbox" id="gon" style="width:auto" ${g.mode !== "off" ? "checked" : ""}>Detect games by themselves</label>
+    <label class="sub" style="display:block;margin-top:8px">Always count as games (program names, comma separated)</label><input id="gg" value="${esc(g.games.join(", "))}" placeholder="mygame.exe">
+    <label class="sub" style="display:block;margin-top:8px">Never count as games</label><input id="gn" value="${esc(g.not_games.join(", "))}" placeholder="blender.exe">
+    <label style="display:flex;gap:8px;align-items:center;margin-top:8px"><input type="checkbox" id="ggpu" style="width:auto" ${g.gpu_check ? "checked" : ""}>Also when something else keeps the graphics card busy (NVIDIA)</label>
+    <div class="btns"><button id="now">${g.active ? "Resume Stella now" : "Pause Stella now"}</button><button id="close">Close</button><button class="primary" id="save">Save</button></div>`
+    : `<p>This server isn't someone's own PC, so game detect mode is off here. (It works in the Windows app and on Linux computers with a desktop.)</p><div class="btns"><button id="close">Close</button></div>`}`);
+  d.querySelector("#close").onclick = () => d.remove();
+  if (!g.pc) return;
+  const list = v => v.split(",").map(x => x.trim()).filter(Boolean);
+  d.querySelector("#now").onclick = async () => { try { await api("/game", { method: "POST", json: { override: g.active ? "off" : "on" } }); d.remove(); openGame(); } catch (e) { alertBox(e.message); } };
+  d.querySelector("#save").onclick = async () => {
+    try { await api("/game", { method: "POST", json: { mode: d.querySelector("#gon").checked ? "auto" : "off", games: list(d.querySelector("#gg").value), not_games: list(d.querySelector("#gn").value), gpu_check: d.querySelector("#ggpu").checked } }); d.remove(); }
+    catch (e) { alertBox(e.message); } };
+}
+async function openFailover() {
+  let r; try { r = await api("/failover"); } catch (e) { alertBox(e.message); return; }
+  const row = (s = {}) => `<div class="row fo" style="gap:6px"><input placeholder="Name" value="${esc(s.name || "")}" style="width:110px"><input placeholder="http://100.x.x.x:8080" value="${esc(s.url || "")}"><input type="password" placeholder="Its API key" value="${esc(s.key || "")}" autocomplete="off"></div>`;
+  const d = dialog(`<h2>${icon("server")}Backup servers</h2><p class="sub">Other StellAI servers (same Tailscale network) that phones and screens switch to when this one is down or busy with a game, and switch back from when it returns. Each one keeps its own chats.</p>
+    <div class="list" id="fl">${(r.servers.length ? r.servers : [{}]).map(row).join("")}</div><button class="ghost" id="addfo">+ Another</button><div id="fres"></div>
+    <div class="btns"><button id="test">Test</button><button id="close">Close</button><button class="primary" id="save">Save</button></div>`);
+  d.querySelector("#close").onclick = () => d.remove();
+  d.querySelector("#addfo").onclick = () => d.querySelector("#fl").insertAdjacentHTML("beforeend", row());
+  const collect = () => [...d.querySelectorAll(".fo")].map(el => { const [n, u, k] = el.querySelectorAll("input"); return { name: n.value.trim(), url: u.value.trim(), key: k.value.trim() }; }).filter(s => s.url);
+  d.querySelector("#save").onclick = async () => { try { await api("/failover", { method: "POST", json: { servers: collect() } }); d.remove(); notice("Saved: phones pick it up on their next sync."); } catch (e) { alertBox(e.message); } };
+  d.querySelector("#test").onclick = async () => { try { await api("/failover", { method: "POST", json: { servers: collect() } }); const t = await api("/failover", { method: "POST", json: { test: true } });
+    d.querySelector("#fres").innerHTML = t.results.map(x => `<p class="sub">${x.ok ? icon("check", "solo") : icon("cross", "solo")} ${esc(x.name)} ${x.ok ? (x.busy ? "(busy: " + esc(x.busy) + ")" : "ready") : esc(x.error || "not reachable")}</p>`).join(""); } catch (e) { alertBox(e.message); } };
+}
+setInterval(pollInbox, 15000);
+setTimeout(pollInbox, 3000);
+
 // ---------------------------------------------------------------- search past chats
 let searchTimer = 0, searchSeq = 0;
 function renderSearch(q, hits, note) {
@@ -1279,8 +1445,19 @@ async function openServer() {
   const d = dialog(`<h2>${icon("server")}Server</h2><div id="sv">Loading…</div>
     <h3 class="hud" style="margin-top:18px">Health check</h3><button id="doc">Check everything</button> <button id="spd">Speed test</button><div id="docOut"></div>
     <h3 class="hud" style="margin-top:18px">Backups</h3><div id="bk">Loading…</div>
+    <h3 class="hud" style="margin-top:18px">Something wrong?</h3><p class="sub">Report a problem bundles the health check, recent log and last build error (keys removed) into a Programmer chat where ${esc(NAME())} works out the cause. Going back undoes the last update.</p>
+    <button id="report">${icon("warn")}Report a problem</button> <button id="rollback">${icon("redo")}Go back to the previous version</button><p class="sub" id="rbInfo"></p>
     <div class="btns"><button id="close">Close</button></div>`);
   let timer = 0, closed = false;
+  api("/rollback").then(r => { d.querySelector("#rbInfo").textContent = r.note || ""; d.querySelector("#rollback").disabled = !r.possible; }).catch(() => {});
+  d.querySelector("#report").onclick = async () => {
+    const note = prompt("What went wrong? (optional)") ;
+    if (note === null) return;
+    try { const r = await api("/report", { method: "POST", json: { note, name: NAME() } }); d.remove(); await sync(); openChat(r.conversation_id); notice(`${NAME()} is looking at the report.`); }
+    catch (e) { alertBox(e.message); } };
+  d.querySelector("#rollback").onclick = async () => {
+    if (!(await confirmBox("Go back to the version before the last update? Chats and settings stay; this version is skipped until a newer one comes out."))) return;
+    try { const r = await api("/rollback", { method: "POST", json: {} }); alertBox(r.note || "Going back…"); } catch (e) { alertBox(e.message); } };
   d.querySelector("#close").onclick = () => { closed = true; clearTimeout(timer); d.remove(); };
   const msg = (t, bad) => { const n = document.createElement("p"); n.className = "sub"; n.style.color = bad ? "var(--red)" : "var(--gold)"; n.textContent = t; d.querySelector("#sv").prepend(n); };
   const fmtUp = s => s < 3600 ? Math.floor(s / 60) + " min" : s < 86400 ? Math.floor(s / 3600) + " h " + Math.floor(s % 3600 / 60) + " min" : Math.floor(s / 86400) + " days";
@@ -1374,6 +1551,7 @@ $("#openLibrary").onclick = () => openProject("library");
 $("#openTasks").onclick = openTasks;
 $("#openSettings").onclick = openSettings;
 $("#openServer").onclick = openServer;
+$("#openInbox").onclick = openInbox;
 $("#search").addEventListener("input", onSearch);
 $("#search").addEventListener("keydown", e => { if (e.key === "Escape") { $("#search").value = ""; onSearch(); } });
 $("#searchResults").onclick = e => { const el = e.target.closest("[data-c]"); if (el) { $("#search").value = ""; onSearch(); openChat(el.dataset.c); } };
@@ -1883,12 +2061,23 @@ function speaksFor(ev) {
   const f = speakFrom();
   return f === "all" || (f === "phone" && ev.device === "phone");
 }
+// Game detect mode: an avatar screen on the gaming PC itself (opened from this computer) pauses its 3D character and
+// wake word while the game runs, so the game gets the graphics card; screens elsewhere (the CM5 display) carry on.
+const ON_THIS_PC = ["127.0.0.1", "localhost", "[::1]", "::1"].includes(location.hostname);
+function gamePause(on) {
+  if (!AVATAR_MODE || !ON_THIS_PC || !!AV.gamePaused === on) return;
+  AV.gamePaused = on;
+  if (on) { try { AV.avatar && AV.avatar.destroy && AV.avatar.destroy(); } catch {} AV.avatar = null;
+    if (WAKE.det) { WAKE.det.stop(); WAKE.det = null; } WAKE.sig = ""; avatarStatus("Paused while you play"); }
+  else { avatarStatus(""); startAvatarScreen().catch(e => avatarStatus("Avatar: " + e.message)); }
+}
 async function pollAvatarEvents() {
   try {
     const r = await api("/avatar/events?since=" + AV.since);
     const first = !AV.polled; AV.polled = true; AV.since = r.seq;
     // something changed in the shared bin or the settings (on any screen, or files dropped on the server): reload
     if (r.avatar_rev && AV.rev && r.avatar_rev !== AV.rev && AV.avatar && !document.querySelector(".overlay")) { AV.rev = r.avatar_rev; loadAvatarConfig(); }
+    gamePause(!!r.game);
     if (first) return;      // don't replay what happened before this screen opened
     for (const ev of r.events) {
       if (ev.source === CLIENT_ID) continue;

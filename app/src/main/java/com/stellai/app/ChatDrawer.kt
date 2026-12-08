@@ -61,6 +61,7 @@ import androidx.compose.material.icons.outlined.PhotoCamera
 import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.WarningAmber
 import androidx.compose.material.icons.outlined.Dns
+import androidx.compose.material.icons.outlined.Inbox
 import androidx.compose.material.icons.outlined.LocalLibrary
 import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.Add
@@ -131,6 +132,7 @@ internal fun ColumnScope.ChatDrawerContent(
     onDelete: (Conversation) -> Unit,
     onOpenProject: (String) -> Unit,
     onOpenTasks: () -> Unit,
+    onOpenInbox: () -> Unit,
     onOpenServer: () -> Unit,
     onOpenAvatar: () -> Unit,
 ) {
@@ -290,6 +292,11 @@ internal fun ColumnScope.ChatDrawerContent(
     Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp)) {
         TextButton(onClick = { onOpenProject(ProjectManager.LIBRARY); onClose() }) { IconText(Icons.Outlined.LocalLibrary, "Library", color = Space.Accent) }
         TextButton(onClick = { onOpenTasks(); onClose() }) { IconText(LineIcons.Reminder, "Reminders", color = Space.Accent) }
+        val waiting = App.instance.inbox.pending.size
+        TextButton(onClick = { onOpenInbox(); onClose() }) {
+            IconText(Icons.Outlined.Inbox, if (waiting > 0) "Inbox ($waiting)" else "Inbox",
+                color = if (waiting > 0) Space.Gold else Space.Accent)
+        }
     }
     Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp)) {
         TextButton(onClick = { onOpenServer(); onClose() }) { IconText(Icons.Outlined.Dns, "Server", color = Space.Accent) }

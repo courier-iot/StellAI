@@ -22,6 +22,7 @@ class SyncManager(private val app: App) {
         private set
 
     private val mutex = Mutex()
+    private var lastFailoverFetch = 0L
     @Volatile
     private var again = false
 
@@ -49,6 +50,15 @@ class SyncManager(private val app: App) {
                     false
                 }
                 if (changed) app.engine.onRemoteChanges()
+                // backup servers this server knows about (Settings → Backup servers), kept for when it's away
+                if (System.currentTimeMillis() - lastFailoverFetch > 30 * 60_000L) {
+                    lastFailoverFetch = System.currentTimeMillis()
+                    try {
+                        val list = withContext(Dispatchers.IO) { HubApi.failover(app.settings.serverUrl, app.settings.apiKey) }
+                        app.failover.remember(list)
+                    } catch (_: Exception) {
+                    }
+                }
             } while (again)
         } finally {
             mutex.unlock()

@@ -39,6 +39,9 @@ def parse_args(argv=None):
                                                       "chat database)")
     p.add_argument("--update-repo", default="", help="owner/repo to self-update from every 12 hours (Linux)")
     p.add_argument("--update-token-file", default="", help="GitHub token for a private update repo")
+    p.add_argument("--pc", default="auto", choices=("auto", "yes", "no"),
+                   help="this is someone's own PC (game detect mode can pause Stella while a game runs); auto: yes "
+                        "for the Windows app and Linux computers with a desktop, no for servers")
     return p.parse_args(argv)
 
 
@@ -118,6 +121,13 @@ def start(cfg):
     web.daemon_threads = True
     WEB = web
     CHAT_SEARCH.start()
+    ext_schema()
+    if not MOVE["signpost"]:
+        for begin in EXTRA_STARTUP:
+            try:
+                begin(cfg)
+            except Exception as e:   # noqa: BLE001 - one add-on that can't start never stops Stella
+                log(f"start-up: {getattr(begin, '__name__', 'an add-on')} failed ({e})")
     if not BACKUP.get("loop"):
         BACKUP["loop"] = True
         threading.Thread(target=backup_loop, daemon=True, name="backups").start()

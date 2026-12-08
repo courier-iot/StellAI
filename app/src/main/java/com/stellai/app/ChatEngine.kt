@@ -23,10 +23,16 @@ import kotlin.coroutines.cancellation.CancellationException
 enum class Role { USER, ASSISTANT, TOOL, ERROR, SUMMARY }
 
 /** A server action waiting for the user's OK (e.g. a GitHub commit). */
-class Approval(val tool: String, val args: JSONObject) {
-    internal val answer = CompletableDeferred<Boolean>()
+class Approval(
+    val tool: String, val args: JSONObject, val title: String = "", val detail: String = "", val risk: String = "",
+    /** Its id in the server's approval inbox (empty for older servers): a notification can answer it too. */
+    val inboxId: String = "",
+) {
+    /** true = approved, false = declined, null = answered somewhere else (a notification, another device). */
+    internal val answer = CompletableDeferred<Boolean?>()
     fun approve() = answer.complete(true)
     fun decline() = answer.complete(false)
+    fun dismiss() = answer.complete(null)
 }
 
 /** How full Stella's context window is for the open chat, in tokens. */
@@ -129,15 +135,23 @@ class ChatEngine(private val app: App) {
     var pendingApproval by mutableStateOf<Approval?>(null)
         private set
 
-    private suspend fun askApproval(tool: String, args: JSONObject): Boolean {
-        if (!app.isVisible) return false   // e.g. a voice command with the screen off: never commit unseen
-        val a = Approval(tool, args)
+    private suspend fun askApproval(tool: String, args: JSONObject, title: String = "", detail: String = "",
+                                    risk: String = "", inboxId: String = ""): Boolean? {
+        // e.g. a voice command with the screen off: never approve unseen. With the inbox, the notification asks.
+        if (!app.isVisible) return if (inboxId.isNotEmpty()) null else false
+        val a = Approval(tool, args, title, detail, risk, inboxId)
         pendingApproval = a
         return try {
             a.answer.await()
         } finally {
             if (pendingApproval === a) pendingApproval = null
         }
+    }
+
+    /** The inbox says this request was answered elsewhere (a notification, another device): close its dialog. */
+    fun dropAnsweredApproval(stillPending: Set<String>) {
+        val a = pendingApproval ?: return
+        if (a.inboxId.isNotEmpty() && a.inboxId !in stillPending) a.dismiss()
     }
 
     /** Title of the open chat, or "" for a new one. */
@@ -460,8 +474,9 @@ class ChatEngine(private val app: App) {
                     answer(ev, JSONObject().put("summary", ActionButtons.attach(o.summary, o.button)).put("result", o.result))
                 }
                 "approval" -> {
-                    val ok = askApproval(ev.optString("name"), ev.optJSONObject("args") ?: JSONObject())
-                    answer(ev, JSONObject().put("approved", ok))
+                    val ok = askApproval(ev.optString("name"), ev.optJSONObject("args") ?: JSONObject(),
+                        ev.optString("title"), ev.optString("detail"), ev.optString("risk"), ev.optString("approval_id"))
+                    if (ok != null) answer(ev, JSONObject().put("approved", ok))   // null: answered elsewhere
                 }
                 "done" -> if (!ev.isNull("error") && ev.optString("error").isNotBlank() && !ev.optBoolean("stopped") &&
                     !stopRequested) {
@@ -712,7 +727,7 @@ class ChatEngine(private val app: App) {
                     // chat tools (pinned notes, recall, Auto mode) need to know which chat this is
                     if (!argsJson.has("conversation_id")) argsJson.put("conversation_id", convId)
                     val needsOk = onServer && ServerTools.needsApproval(tc.name)
-                    val outcome = if (needsOk && !askApproval(tc.name, argsJson)) {
+                    val outcome = if (needsOk && askApproval(tc.name, argsJson) != true) {
                         val why = if (app.isVisible) "The user declined this action." else
                             "This needs the user's approval on screen; ask them to open the app and try again."
                         PhoneTools.Outcome("✗ Not approved: ${ServerTools.displayName(tc.name).lowercase()}",
@@ -1416,7 +1431,7 @@ class ChatEngine(private val app: App) {
         turn.forEach { all.put(it) }
         // Qwen's recommended sampling for Qwen3.5 (model card): precise for code, a presence penalty elsewhere
         // to avoid the repetition loops quantized models can fall into. A mode's creativity overrides temperature.
-        val code = mode.id in setOf("programmer", "electronics", "modeler", "cad", "pcb")
+        val code = mode.id in setOf("programmer", "electronics", "modeler", "cad", "pcb", "reverse")
         val temperature = mode.temperature ?: if (thinking) (if (code) 0.6 else 1.0) else 0.7
         return JSONObject()
             .put("model", "local")
