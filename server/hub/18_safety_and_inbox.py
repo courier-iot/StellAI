@@ -39,6 +39,10 @@ FEATURES_DEFAULT = {
     "problems": True,        # the problems page and the monthly "what's outdated" check
     "screens": True,         # 0.45: showing pictures, charts, pages, cameras and the dashboard on the avatar screens
     "hardware": True,        # robot arms and other devices plugged into the server (USB) or on the network
+    "firmware": True,        # 0.46: Stella writing and flashing board firmware (arduino-cli)
+    "proxmox": True,         # the Proxmox host she runs on (once it's set up)
+    "ntfy": True,            # phone notifications through ntfy (once it's switched on)
+    "immich": True,          # the Immich photo library (once it's set up)
 }
 FEATURE_LABELS = {
     "mcp": "MCP servers", "agent_reach": "Agent Reach (YouTube, Reddit, X…)", "reverse_engineer": "Reverse Engineer mode",
@@ -54,6 +58,8 @@ FEATURE_LABELS = {
     "training": "Personality training", "model_guard": "Test a new model before keeping it",
     "offsite": "Off-site backup copies", "problems": "Problems page and update check",
     "screens": "Show things on the avatar screens", "hardware": "Robot arms and other hardware",
+    "firmware": "Writing and flashing board firmware", "proxmox": "Proxmox host", "ntfy": "Phone notifications (ntfy)",
+    "immich": "Photo library (Immich)",
 }
 EXT = {"ready": False, "lock": threading.Lock()}
 def _ext_path(name):
@@ -175,6 +181,7 @@ def approval_request(kind, title, detail="", tool="", args=None, conv_id="", ris
         INBOX["actions"][aid] = on_decide
     timeline_add("approval", "Asked: " + title, detail[:300], conv_id, why=kind)
     _inbox_changed()
+    _notify_out("Needs your OK: " + title, detail[:300], "approval", risk == "high")
     return aid
 
 
@@ -277,7 +284,16 @@ def alert_add(title, text="", kind="info", conv_id="", urgent=False):
         CHATS.db.execute("DELETE FROM alerts WHERE ts<?", (_now_ms() - 14 * 86400_000,))
         CHATS.db.commit()
     _inbox_changed()
+    _notify_out(title, text, kind, urgent)
     return aid
+
+
+def _notify_out(title, text, kind, urgent):
+    for send in NOTIFY_SENDERS:          # e.g. ntfy: the phone hears it even when the app is closed
+        try:
+            send(title, text, kind, urgent)
+        except Exception as e:   # noqa: BLE001 - a push that fails never stops an alert
+            log(f"notify: {e}")
 
 
 def alerts_since(since=0, limit=30):

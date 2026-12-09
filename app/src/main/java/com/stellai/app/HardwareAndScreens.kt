@@ -154,3 +154,52 @@ fun ScreensSettings() {
     }) { Text(tr("Show the page")) }
     if (status.isNotBlank()) Text(status, style = MaterialTheme.typography.bodySmall)
 }
+
+/**
+ * Settings → Notifications (ntfy), 0.46: Stella's alerts, requests for your OK and reminders ring through the ntfy
+ * app even when StellAI is closed, without Google's push service. The topic is made by the server.
+ */
+@Composable
+fun NtfySettings() {
+    val s = App.instance.settings
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val scope = rememberCoroutineScope()
+    var info by remember { mutableStateOf<JSONObject?>(null) }
+    var status by remember { mutableStateOf("") }
+    fun load(body: JSONObject? = null) {
+        scope.launch {
+            try {
+                info = withContext(Dispatchers.IO) {
+                    if (body == null) HubApi.ntfyInfo(s.serverUrl, s.apiKey) else HubApi.ntfySet(s.serverUrl, s.apiKey, body)
+                }
+                status = if (body?.optBoolean("test") == true) tr("Saved.") else ""
+            } catch (e: Exception) {
+                status = App.instance.engine.friendlyError(e)
+            }
+        }
+    }
+    LaunchedEffect(Unit) { load() }
+    Text(tr("Alerts, requests for your OK and reminders ring on this phone even when StellAI is closed, through the ntfy app (no Google push service)."),
+        style = MaterialTheme.typography.bodySmall)
+    val i = info
+    if (i != null) {
+        val sub = i.optJSONObject("subscribe")
+        Text(sub?.optString("web").orEmpty(), style = MaterialTheme.typography.bodySmall)
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Button(onClick = { load(JSONObject().put("on", !i.optBoolean("on"))) }) {
+                Text(tr(if (i.optBoolean("on")) "Turn off" else "Turn on"))
+            }
+            OutlinedButton(onClick = {
+                val app = android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(sub?.optString("app")))
+                try {
+                    context.startActivity(app)
+                } catch (e: Exception) {      // no ntfy app yet: its page on F-Droid
+                    context.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW,
+                        android.net.Uri.parse("https://f-droid.org/packages/io.heckel.ntfy/")))
+                }
+            }) { Text(tr("Subscribe in ntfy")) }
+        }
+        OutlinedButton(onClick = { load(JSONObject().put("test", true)) }) { Text(tr("Send a test")) }
+    }
+    if (status.isNotBlank()) Text(status, style = MaterialTheme.typography.bodySmall)
+}

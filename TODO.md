@@ -5,6 +5,7 @@ Effort is a rough guide: **S** about an hour, **M** an afternoon, **L** a day or
 
 ## Check on real hardware
 
+- [ ] **0.46** (S): arduino-cli install and a real ESP32 flash; Proxmox token on the DL380p (status, snapshot); ntfy on the phone (alert, approval, reminder); Immich search and a slideshow on a TV.
 - [ ] **0.45** (S): an avatar screen on a TV showing a chart, the dashboard and a camera; the ESP32 arm firmware flashed and found over USB and Wi-Fi; STOP from the phone, the web chat and the board's button; the Proxmox container seeing a USB arm.
 - [ ] **0.44** (S): the Easy setup on a fresh Linux PC and on Proxmox; the StellAI window in Japanese (fonts) and with "Show more"; a bug report from the phone (Gmail-free mail app, e.g. K-9/Thunderbird), the web chat and the window (xdg-email with Thunderbird); the welcome on a new browser; Stella answering in Spanish, and speech with the multilingual Whisper model.
 - [ ] **0.43** (S): a kid's tablet with its own key; HTTPS over Tailscale with the phone app; a release key with the GitHub secret (the first signed release); personality training on the NVIDIA card (Linux); a model switch with a real test set; an off-site copy to the NAS and to a second server; the first real-model check run in Actions.
@@ -27,6 +28,8 @@ Effort is a rough guide: **S** about an hour, **M** an afternoon, **L** a day or
 - [ ] **Linux/Proxmox port fallback** (S): stellai-setup.sh still uses 8080; same idea as Windows if it's ever needed.
 
 ## Later
+
+- [ ] **Integrations, next bursts**: OctoPrint/Moonraker, ROS 2/LeRobot bridge, Uptime Kuma, Forgejo/Gitea, MQTT + ESPHome/Zigbee2MQTT, Matrix/Signal, Paperless-ngx, Navidrome/Jellyfin, Kiwix, ComfyUI, Mocap Trainer S link.
 
 - [ ] **Arm + camera** (L): let Stella see the arm's work area (a camera on the arm or above the bench) to pick things up by sight, not just by saved poses.
 - [ ] **Commercial arm bridges** (M): ready bridges for myCobot, uFactory xArm/Lite 6 and LeRobot SO-101, from tools/stellai_device_sim.py.

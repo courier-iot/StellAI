@@ -625,6 +625,12 @@ object HubApi {
         postJson(serverUrl, apiKey, "/screens/back", JSONObject().put("room", room))
     }
 
+    // ---- 0.46: ntfy notifications -----------------------------------------------------------------------------
+    fun ntfyInfo(serverUrl: String, apiKey: String): JSONObject = getJson(serverUrl, apiKey, "/integrations/ntfy")
+
+    fun ntfySet(serverUrl: String, apiKey: String, body: JSONObject): JSONObject =
+        postJson(serverUrl, apiKey, "/integrations/ntfy", body)
+
     // ---- 0.44: bug reports, the server's language -------------------------------------------------------------
     /** The report as {zip (base64), subject, body, email}: description, screenshots and the server's diagnostics. */
     fun bugReport(serverUrl: String, apiKey: String, body: JSONObject): JSONObject =

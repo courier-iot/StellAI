@@ -128,7 +128,7 @@ async function openSettings() {
     <div class="btns" style="justify-content:flex-start;flex-wrap:wrap;margin-top:0"><button class="ghost" id="langBtn">${icon("chat")}Language</button>
       <button class="ghost" id="bugBtn">${icon("warn")}Report a bug</button><button class="ghost" id="legalBtn">${icon("book")}Privacy and licences</button>
       <button class="ghost" id="welBtn">${icon("sparkle")}Welcome</button><button class="ghost" id="hwBtn">${icon("wrench")}Hardware</button>
-      <button class="ghost" id="scrBtn">${icon("chart")}Screens</button></div>
+      <button class="ghost" id="scrBtn">${icon("chart")}Screens</button><button class="ghost" id="intBtn">${icon("link")}Integrations</button></div>
     <label class="sub" style="display:block;margin-top:10px">Who uses this screen</label>
     <select id="screenUser"><option value="owner" ${store.get("screenUser", "owner") !== "shared" ? "selected" : ""}>Me: it's mine (voice ID only changes it for people it knows)</option>
       <option value="shared" ${store.get("screenUser", "owner") === "shared" ? "selected" : ""}>Shared: voice ID decides; typing and unknown voices are guests</option></select>
@@ -159,7 +159,7 @@ async function openSettings() {
                           ["#peopleBtn", openPeople], ["#mailBtn", openMail],
                           ["#secBtn", openSecurity], ["#trainBtn", openTraining], ["#dataBtn", openData], ["#probBtn", openProblems],
                           ["#langBtn", openLanguage], ["#bugBtn", openBugReport], ["#legalBtn", openLegal], ["#welBtn", () => openWelcome(true)],
-                          ["#hwBtn", openHardware], ["#scrBtn", openScreensDialog]])
+                          ["#hwBtn", openHardware], ["#scrBtn", openScreensDialog], ["#intBtn", openIntegrations]])
     d.querySelector(id).onclick = () => { d.remove(); fn(); };
   d.querySelector("#roomIn").onchange = e => store.set("room", e.target.value.trim());
   d.querySelector("#screenUser").onchange = e => store.set("screenUser", e.target.value);

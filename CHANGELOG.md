@@ -2,6 +2,31 @@
 
 Newest first. What's still open is in [TODO.md](TODO.md).
 
+## 0.46.0
+
+**Added**
+- **Firmware (arduino-cli)**: Stella writes, compiles and flashes firmware for ESP32 and Arduino boards plugged into the server.
+  - She starts from the StellAI arm firmware (now carried inside the server) and reads compiler errors to fix them.
+  - Flashing always asks first. The board reconnects as a device afterwards.
+  - arduino-cli, the board cores and libraries go into StellAI's tools folder (Setup checklist → arduino-cli).
+- **Proxmox**: Stella checks the host and every VM and container (status, CPU, memory, storage, tasks, snapshots). She can start, shut down, stop, reboot, snapshot or back up a guest.
+  - Every change asks first, and she won't stop the guest she runs in.
+  - The API token is stored encrypted, and Proxmox's own certificate is pinned at the first test.
+  - The health check warns about full storage.
+- **Phone notifications by ntfy**: alerts, requests for your OK and due reminders ring through the ntfy app, even when StellAI is closed and without Google's push service.
+  - The topic is long and random; short notifications keep details off the lock screen; access tokens and your own ntfy server work.
+  - Stella can send one herself ("ping me when it's done"), and the phone app subscribes in one tap.
+- **Immich photos**: Stella searches your photo library by what's in the pictures, by place and date, by person or by album, and shows them as a slideshow on the TVs and projectors. Only the owner can use it.
+- **Slideshows** on the avatar screens (show on screen: `slideshow`).
+- Web chat: Settings → Integrations. Phone: Settings → Notifications (ntfy). Guide: `docs/integrations.md`.
+
+**Changed**
+- Each new integration has its own feature switch.
+- The phone notification path is shared, so other push services can be added later.
+
+**Removed**
+- Nothing.
+
 ## 0.45.0
 
 **Added**

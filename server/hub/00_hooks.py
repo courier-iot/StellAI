@@ -15,6 +15,7 @@ HEALTH_EXTRAS = []         # fn() -> dict merged into GET /health (game mode say
 APPROVAL_CHECKS = []       # fn(tool name, args) -> True when this call must ask first (Home security devices)
 APPROVAL_HANDLERS = {}     # tool name -> fn(args, approved), for requests nobody waits on (installs)
 ALERT_HOLDERS = []         # fn(title, text, kind, conv_id, urgent) -> True to hold an alert for later (quiet hours, games)
+NOTIFY_SENDERS = []        # fn(title, text, kind, urgent) -> push it to phones outside StellAI (ntfy, 0.46)
 
 # Replies: who they're for, which tools, which model
 REPLY_STARTERS = []        # fn(run), before each server reply (who is talking)

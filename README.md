@@ -118,6 +118,15 @@ Both servers keep themselves up to date from this GitHub repo's releases (GitHub
 - **Show on screen**: "show my calendar on the living room TV", "put that diagram on the projector", "show the front door camera", "back to you". Stella puts pictures, charts, documents, web pages, videos, cameras or the home dashboard full-screen on the avatar screens (any TV, projector or display showing `/avatar`), one room or all of them. Settings → Screens does it by hand.
 - **Hardware**: robot arms and other devices plug into the server (USB) or join over the network, and Stella can use them. They speak the StellAI device protocol, and a home-made ESP32 arm works like a commercial one. There are a STOP button on every screen, joint limits, a speed cap and a watchdog. See [docs/devices.md](docs/devices.md) for the firmware, wiring, safety and protocol, and `tools/stellai_device_sim.py` for an arm to try without hardware.
 
+## Integrations
+
+Set up in the web chat, Settings → Integrations ([guide](docs/integrations.md)):
+
+- **Firmware (arduino-cli)**: Stella writes, compiles and flashes ESP32/Arduino firmware herself. Flashing asks first.
+- **Proxmox**: the host and its VMs and containers. Changes ask first.
+- **ntfy**: phone notifications without Google's push service.
+- **Immich**: your photo library, searchable and shown on the TVs as slideshows.
+
 ## Languages, help and legal
 
 - **Languages**: English (the default), Spanish, French, German, Portuguese, Japanese and Chinese. The web chat (Settings → Language), the phone app (Settings → Language) and the StellAI window (the picker next to *Show more*) translate their main screens, and Stella answers in the chosen language. Translations live in `server/i18n/` ([how to add one](server/i18n/README.md)).

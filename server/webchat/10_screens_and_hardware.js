@@ -52,6 +52,15 @@ function showOpen(s) {
         n.onload = () => { img.src = n.src; busy = false; }; n.onerror = () => { busy = false; };
         n.src = withKey(s.src) + "&t=" + Date.now(); }, Math.max(500, s.refresh * 1000)));
     }
+  } else if (s.kind === "slideshow") {
+    const a = document.createElement("img"), b = document.createElement("img");
+    for (const im of [a, b]) { im.style.cssText = "position:absolute;max-width:100%;max-height:100%;object-fit:contain;transition:opacity 1.2s;opacity:0"; body.appendChild(im); }
+    body.style.position = "relative";
+    let i = 0, front = a;
+    const next = () => { const back = front === a ? b : a; back.onload = () => { back.style.opacity = 1; front.style.opacity = 0; front = back; };
+      back.src = withKey(s.srcs[i % s.srcs.length]); i++; };
+    next();
+    if (s.srcs.length > 1) SHOW.timers.push(setInterval(next, (s.interval || 8) * 1000));
   } else if (s.kind === "chart") {
     const c = document.createElement("canvas");
     c.style.cssText = "width:94%;height:86%";

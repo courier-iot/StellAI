@@ -1,0 +1,44 @@
+#!/usr/bin/env python3
+"""Stands in for arduino-cli in the tests: board list, core/lib installs, compile (a sketch containing
+STELLAI_FAKE_ERROR fails like a real compile error) and upload. Calls are logged to $FAKE_ARDUINO_LOG."""
+import glob
+import json
+import os
+import sys
+
+a = sys.argv[1:]
+log = os.environ.get("FAKE_ARDUINO_LOG")
+if log:
+    with open(log, "a") as f:
+        f.write(json.dumps({"args": a, "data": os.environ.get("ARDUINO_DIRECTORIES_DATA", "")}) + "\n")
+state = os.path.join(os.environ.get("ARDUINO_DIRECTORIES_DATA", "/tmp"), "fake-cores.json")
+cores = json.load(open(state)) if os.path.exists(state) else []
+if a[:1] == ["version"]:
+    print(json.dumps({"VersionString": "1.3.1"}))
+elif a[:2] == ["board", "list"]:
+    port = os.environ.get("FAKE_ARDUINO_PORT", "/dev/ttyUSB7")
+    print(json.dumps({"detected_ports": [{"matching_boards": [{"name": "ESP32 Dev Module", "fqbn": "esp32:esp32:esp32"}],
+                                          "port": {"address": port, "protocol": "serial"}}]}))
+elif a[:2] == ["core", "update-index"]:
+    print("Downloading index")
+elif a[:2] == ["core", "install"]:
+    os.makedirs(os.path.dirname(state), exist_ok=True)
+    json.dump(sorted(set(cores + [a[2]])), open(state, "w"))
+    print(f"Platform {a[2]} installed")
+elif a[:2] == ["core", "list"]:
+    print(json.dumps({"platforms": [{"id": c} for c in cores]}))
+elif a[:2] == ["lib", "install"]:
+    print(f"Installed {a[2]}")
+elif a[:1] == ["compile"]:
+    sketch = a[-1]
+    src = "".join(open(p).read() for p in glob.glob(os.path.join(sketch, "*.ino")))
+    if "STELLAI_FAKE_ERROR" in src:
+        print(f"{sketch}/x.ino:12:5: error: 'STELLAI_FAKE_ERROR' was not declared in this scope", file=sys.stderr)
+        print("Compilation error: exit status 1", file=sys.stderr)
+        sys.exit(1)
+    print("Sketch uses 287654 bytes (21%) of program storage space. Maximum is 1310720 bytes.")
+elif a[:1] == ["upload"]:
+    print("Writing at 0x00010000... (100 %)\nHard resetting via RTS pin...")
+else:
+    print("unknown command", a, file=sys.stderr)
+    sys.exit(2)

@@ -7,7 +7,7 @@
 # you"), then the screen shows her avatar again. Screens hear about it the way they hear announcements
 # (AvatarBus events, state "show" / "show_end"), so nothing new has to be set up on a screen.
 
-SHOW_KINDS = ("image", "chart", "text", "document", "web", "video", "camera", "dashboard")
+SHOW_KINDS = ("image", "slideshow", "chart", "text", "document", "web", "video", "camera", "dashboard")
 SCREEN_SHOWS = {"current": {}, "lock": threading.Lock()}       # room ("" = every screen) -> what's showing
 MAX_SHOW_SECONDS = 6 * 3600
 
@@ -15,6 +15,9 @@ MAX_SHOW_SECONDS = 6 * 3600
 def _media_src(ref):
     """A chat picture or diagram ("image:<id>", "diagram:<id>", a bare id) as a path the screen can load."""
     ref = str(ref or "").strip().strip("[]")
+    im = re.fullmatch(r"immich:([0-9a-f-]{36})", ref)
+    if im:
+        return f"/immich/asset/{im.group(1)}.jpg"        # a photo from Immich (66_immich), through this server
     m = re.fullmatch(r"(?:(image|photo|diagram):)?([0-9a-f]{16}|[0-9a-f]{12})", ref)
     if not m:
         return ""
@@ -64,6 +67,16 @@ def build_show(args):
             raise ValueError("which picture? Give its reference from the chat, like image:0123456789abcdef or "
                              "diagram:…, or a web address")
         show["src"] = src
+    elif kind == "slideshow":
+        srcs = [x for x in (_media_src(r) or (r if re.match(r"https?://", str(r)) else "")
+                            for r in (args.get("images") or [])[:100]) if x]
+        if not srcs:
+            raise ValueError("which pictures? images = a list of image:…, diagram:…, immich:… references")
+        try:
+            interval = int(args.get("interval") or 8)
+        except (TypeError, ValueError):
+            interval = 8
+        show.update(srcs=srcs, interval=max(2, min(600, interval)))
     elif kind == "chart":
         show.update(_chart(args))
     elif kind == "text":
@@ -112,7 +125,7 @@ def show_on_screen(args):
     except (TypeError, ValueError):
         seconds = 0
     seconds = max(0, min(MAX_SHOW_SECONDS, seconds)) or (0 if show["kind"] in ("dashboard", "camera", "web", "video",
-                                                                               "document") else 120)
+                                                                               "document", "slideshow") else 120)
     show["seconds"] = seconds
     show["id"] = uuid.uuid4().hex[:10]
     show["at"] = time.time()
@@ -210,7 +223,7 @@ TOOL_FILTERS.append(lambda data, name: feature_on("screens") if name in ("show_o
 SERVER_TOOLS["show_on_screen"] = (tool_show_on_screen, _fn(
     "show_on_screen",
     "Show something full-screen on the avatar screens (TVs, projectors, displays): what=image (a picture or diagram "
-    "from the chat: image=its reference), chart (title, labels, series=[{name, values}], chart_type bar|line, unit), "
+    "from the chat: image=its reference), slideshow (images=[references], interval seconds), chart (title, labels, series=[{name, values}], chart_type bar|line, unit), "
     "text (Markdown), document (one of this chat's documents), web (url), video (url, YouTube works), camera "
     "(camera=name, live), dashboard (clock, weather, today's calendar and reminders, devices). room = only that "
     "screen (leave empty for every screen; 'here' means the room the user is in). seconds = how long (0 = until "
@@ -218,6 +231,8 @@ SERVER_TOOLS["show_on_screen"] = (tool_show_on_screen, _fn(
     {"what": _p("image | chart | text | document | web | video | camera | dashboard"),
      "room": _p("Only the screen in this room (optional)"), "title": _p("A title to show (optional)"),
      "image": _p("For image: image:<id> or diagram:<id> from the chat, or a web address"),
+     "images": {"type": "array", "items": {"type": "string"}, "description": "For slideshow: picture references"},
+     "interval": _p("For slideshow: seconds per picture", "integer"),
      "url": _p("For web or video"), "text": _p("For text: what to show (Markdown)"),
      "document": _p("For document: its title or doc:<id>"), "camera": _p("For camera: its name"),
      "labels": {"type": "array", "items": {"type": "string"}, "description": "For chart: the x labels"},

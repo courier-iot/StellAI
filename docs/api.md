@@ -129,6 +129,14 @@ This list is made by `python3 server/stellai_hub.py --list-routes`; the tests fa
 | POST | `/welcome` | API key |
 | GET | `/support` | API key |
 | POST | `/support/report` | API key |
+| GET | `/firmware` | API key |
+| GET | `/integrations/proxmox` | API key |
+| POST | `/integrations/proxmox` | API key |
+| GET | `/integrations/ntfy` | API key |
+| POST | `/integrations/ntfy` | API key |
+| GET | `/integrations/immich` | API key |
+| POST | `/integrations/immich` | API key |
+| GET | `/immich/asset/([0-9a-f-]{36})\.jpg` | API key |
 | POST | `/move/receive` | always |
 | POST | `/transcribe` | API key |
 | POST | `/tts` | API key |

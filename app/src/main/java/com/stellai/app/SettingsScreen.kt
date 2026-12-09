@@ -404,6 +404,9 @@ fun SettingsScreen(onDone: () -> Unit, onOpenMemory: () -> Unit, onScan: () -> U
             SettingsSection("Hardware", LineIcons.Code, "Robot arms, devices, the STOP button", startOpen = false) {
                 HardwareSettings()
             }
+            SettingsSection("Notifications (ntfy)", LineIcons.Sparkle, "Rings even when the app is closed", startOpen = false) {
+                NtfySettings()
+            }
             SettingsSection("Screens", LineIcons.Sparkle, "TVs, projectors, displays", startOpen = false) {
                 ScreensSettings()
             }
