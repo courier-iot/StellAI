@@ -9,6 +9,13 @@ This list is made by `python3 server/stellai_hub.py --list-routes`; the tests fa
 
 | Method | Path | Access |
 |---|---|---|
+| GET | `/auth/status` | no key |
+| POST | `/auth/login` | no key |
+| GET | `/auth/me` | API key |
+| POST | `/auth/logout` | API key |
+| POST | `/auth/password` | API key |
+| GET | `/accounts` | API key |
+| POST | `/accounts` | API key |
 | GET | `/mcp` | API key |
 | POST | `/mcp` | API key |
 | POST | `/mcp/([a-z][a-z0-9-]{1,23})` | API key |

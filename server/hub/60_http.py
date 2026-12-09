@@ -335,13 +335,17 @@ def make_http_handler(cfg, chats):
     def post_reminders(self, path, m):
         try:
             data = json_body(self, 200_000)
+            dev = getattr(self, "device", None)
+            mine = dev["profile"] if device_restricted(dev) else None
             if path == "/reminders":
                 due = int(data["due_at"]) if data.get("due_at") else _parse_when(data.get("when", ""))
                 return self.send_json(200, chats.add_reminder(data.get("text", ""), due, data.get("repeat", "none"),
-                                                               alarm=bool(data.get("alarm"))))
+                                                               alarm=bool(data.get("alarm")), profile=mine or "owner"))
             if path == "/github":
                 return self.send_json(200, save_github_config(data))
             m = re.fullmatch(r"/reminders/([0-9a-f]{10})", path)
+            if m and mine and chats.reminder_profile(m.group(1)) != mine:
+                return self.send_json(404, {"error": "no such reminder"})
             if m:
                 r = chats.update_reminder(m.group(1), done=data.get("done"),
                                           snooze_minutes=data.get("snooze_minutes"), cancel=bool(data.get("cancel")))
@@ -594,7 +598,9 @@ def make_http_handler(cfg, chats):
 
     @routes.add("GET", "/reminders")
     def get_reminders(self, path, m):
-        return self.send_json(200, {"reminders": chats.reminders(), "now": int(time.time() * 1000)})
+        dev = getattr(self, "device", None)        # a person's own device: only their reminders (0.49)
+        return self.send_json(200, {"reminders": chats.reminders(profile=dev["profile"] if device_restricted(dev) else None),
+                                    "now": int(time.time() * 1000)})
 
     @routes.add("GET", "/lists")
     def get_lists(self, path, m):
@@ -672,11 +678,14 @@ def make_http_handler(cfg, chats):
         except ValueError as e:
             return self.send_json(400, {"error": f"bad request: {e}"})
         dev = getattr(self, "device", None)
+        shared = shared_screen_person(dev, data.get("profile"))   # a shared screen: only the people it lists (0.49)
         if device_restricted(dev):             # a device tied to a person: always that person, only their chats
             if not device_owns_chat(dev, m.group(1)):
                 return self.send_json(403, {"error": "that chat belongs to someone else"})
             data["profile"] = dev["profile"]
             data.pop("client_tools", None)
+        if shared is not None:
+            data["profile"] = shared
         self.send_response(200)
         self.send_header("Content-Type", "application/x-ndjson; charset=utf-8")
         self.send_header("Cache-Control", "no-cache")
@@ -952,14 +961,16 @@ def make_http_handler(cfg, chats):
 
         def authorized(self):
             self.device = None
+            self.sign_in_needed = False
             auth = self.headers.get("Authorization", "")
             given = auth[7:].strip() if auth.startswith("Bearer ") else ""
-            if given and key_ok(given, cfg.key):
-                return True
             qs = parse_qs(urlparse(self.path).query)
             given = given or qs.get("key", [""])[0]
-            if key_ok(given, cfg.key):
-                return True
+            if given and key_ok(given, cfg.key):
+                if main_key_allowed(self):       # sign-in required (0.49): the main key only on this computer
+                    return True
+                self.sign_in_needed = True
+                return False
             dev = device_for_key(given) if given else None      # a device's own key (0.43)
             if dev:
                 self.device = dev
@@ -1015,6 +1026,8 @@ def make_http_handler(cfg, chats):
             if fn:
                 return fn(self, path, m)
             if not self.authorized():
+                if getattr(self, "sign_in_needed", False):
+                    return self.send_json(401, {"error": "sign in with your user name and password", "sign_in": True})
                 return self.send_json(401, {"error": "wrong API key"})
             if not device_allows(self.device, path):      # a kid's tablet, a guest screen: chatting only
                 return self.send_json(403, {"error": f"this device is {self.device['name']}'s; it can't change settings"})

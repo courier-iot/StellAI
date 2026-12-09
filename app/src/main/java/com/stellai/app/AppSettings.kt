@@ -13,6 +13,8 @@ class AppSettings(context: Context) {
     var serverUrl by stringPref("server_url", "")          // set by scanning the server's QR code (0.44: no sample address)
     var language by stringPref("language", "")              // "" follows the phone (English if it isn't supported)
     var apiKey by stringPref("api_key", "")
+    /** Who this phone is signed in as (0.49), "" when it uses an API key instead. */
+    var signedInAs by stringPref("signed_in_as", "")
     /** "auto" (think on hard questions only), "on" or "off". Older versions had an on/off switch. */
     var thinkingMode by stringPref("thinking_mode", if (prefs.getBoolean("thinking", false)) "on" else "auto")
     var assistantName by stringPref("assistant_name", "Stella")

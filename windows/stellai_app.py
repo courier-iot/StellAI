@@ -639,20 +639,37 @@ class App:
         self.label(d, "API key (shown by StellAI Server on that computer):").pack(anchor="w", padx=14, pady=(10, 2))
         key = tk.Entry(d, width=40, show="•", bg=BG, fg=TEXT, insertbackground=TEXT, relief="flat")
         key.pack(anchor="w", padx=14)
+        self.label(d, "Or sign in with your user name and password:").pack(anchor="w", padx=14, pady=(10, 2))
+        urow = tk.Frame(d, bg=BG)
+        urow.pack(anchor="w", padx=14)
+        user = tk.Entry(urow, width=18, bg=BG, fg=TEXT, insertbackground=TEXT, relief="flat")
+        user.pack(side="left")
+        pw = tk.Entry(urow, width=18, show="•", bg=BG, fg=TEXT, insertbackground=TEXT, relief="flat")
+        pw.pack(side="left", padx=(8, 0))
         msg = self.label(d, "", fg=MUTED, size=9)
         msg.pack(anchor="w", padx=14, pady=6)
 
         def save():
             server = srv.get().strip().replace("http://", "").replace("https://", "").split("/")[0].split(":")[0]
-            if not server or not key.get().strip():
-                msg.config(text=T("Enter both."), fg=RED)
+            the_key, who = key.get().strip(), ""
+            if server and not the_key and user.get().strip() and pw.get():
+                msg.config(text=T("Signing in…"), fg=MUTED)
+                d.update()
+                try:
+                    r = ws.login(server, user.get().strip(), pw.get(), "Windows · " + os.environ.get("COMPUTERNAME", "PC"))
+                except RuntimeError as e:
+                    msg.config(text=str(e), fg=RED)
+                    return
+                the_key, who = r["key"], r["person"]["name"]
+            if not server or not the_key:
+                msg.config(text=T("Enter the server, and the API key or your user name and password."), fg=RED)
                 return
             msg.config(text=T("Checking…"), fg=MUTED)
             d.update()
             ok = ws.check_server(server)
             if self.servers.wanted:
                 self.servers.stop()
-            self.cfg.set(client={"server": server, "key": key.get().strip()})
+            self.cfg.set(client={"server": server, "key": the_key, **({"signed_in_as": who} if who else {})})
             d.destroy()
             self.show_client(None if ok else f"Couldn't reach {server} right now; make sure StellAI Server is running there.")
         ttk.Button(d, text=T("Use this server"), style="Accent.TButton", command=save).pack(anchor="e", padx=14, pady=(0, 14))

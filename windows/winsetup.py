@@ -2001,6 +2001,24 @@ def check_server(server, timeout=5):
         return False
 
 
+def login(server, username, password, device="Windows app"):
+    """Signs in on another StellAI server (0.49): a user name and password -> this PC's own key there."""
+    body = json.dumps({"username": username, "password": password, "device": device}).encode()
+    req = urllib.request.Request(f"http://{server}:{HUB_PORT}/auth/login", data=body, method="POST",
+                                 headers={"Content-Type": "application/json"})
+    try:
+        with urllib.request.urlopen(req, timeout=15) as r:
+            return json.loads(r.read())
+    except urllib.error.HTTPError as e:
+        try:
+            msg = json.loads(e.read() or b"{}").get("error")
+        except ValueError:
+            msg = ""
+        raise RuntimeError(msg or f"the server said HTTP {e.code}")
+    except (urllib.error.URLError, OSError) as e:
+        raise RuntimeError(f"couldn't reach {server}: {e}")
+
+
 # ============================================================================ model switching from the phone
 class WinServerControl:
     """The hub's server-control interface for the Windows app: list, download and switch models."""

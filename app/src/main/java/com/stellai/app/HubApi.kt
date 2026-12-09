@@ -631,6 +631,19 @@ object HubApi {
     fun ntfySet(serverUrl: String, apiKey: String, body: JSONObject): JSONObject =
         postJson(serverUrl, apiKey, "/integrations/ntfy", body)
 
+    // ---- 0.49: signing in with a user name and password ------------------------------------------------------------
+    /** Returns {key, person: {id, name, role}}: the key is this phone's own, tied to that person. */
+    fun login(serverUrl: String, username: String, password: String, device: String): JSONObject =
+        postJson(serverUrl, "", "/auth/login",
+            JSONObject().put("username", username).put("password", password).put("device", device))
+
+    fun logout(serverUrl: String, apiKey: String): JSONObject = postJson(serverUrl, apiKey, "/auth/logout", JSONObject())
+
+    fun me(serverUrl: String, apiKey: String): JSONObject = getJson(serverUrl, apiKey, "/auth/me")
+
+    fun changePassword(serverUrl: String, apiKey: String, old: String, new: String): JSONObject =
+        postJson(serverUrl, apiKey, "/auth/password", JSONObject().put("old", old).put("new", new))
+
     // ---- 0.48: every integration, from the server's list ----------------------------------------------------------
     fun integrations(serverUrl: String, apiKey: String): JSONObject = getJson(serverUrl, apiKey, "/integrations")
 

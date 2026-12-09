@@ -194,11 +194,12 @@ fun SettingsScreen(onDone: () -> Unit, onOpenMemory: () -> Unit, onScan: () -> U
                     },
                     modifier = Modifier.fillMaxWidth(),
                 )
+                SignInBox(url, onKey = { newKey -> key = newKey; s.serverUrl = AppSettings.normalizeUrl(url); s.apiKey = newKey })
                 OutlinedButton(onClick = {
                     testResult = "Connecting…"
                     scope.launch {
                         val server = AppSettings.normalizeUrl(url)
-                        val ai = if (server.startsWith("https://")) "✓ AI is reached through the server (HTTPS)" else try {
+                        val ai = if (server.startsWith("https://") || key.startsWith("sk-dev-")) "✓ AI is reached through the server" else try {
                             val model = withContext(Dispatchers.IO) { LlamaClient().testConnection(server, key) }
                             "✓ AI connected — model: $model"
                         } catch (e: Exception) {

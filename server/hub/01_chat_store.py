@@ -64,8 +64,11 @@ class TaskStoreMixin:
         if "alarm" not in {r[1] for r in self.db.execute("PRAGMA table_info(reminders)")}:
             # 1 = a wake-up alarm Stella rings herself on her avatar screens (phones ring it as a reminder too)
             self.db.execute("ALTER TABLE reminders ADD COLUMN alarm INTEGER NOT NULL DEFAULT 0")
+        if "profile" not in {r[1] for r in self.db.execute("PRAGMA table_info(reminders)")}:
+            # whose reminder it is (0.49): each person's phone shows and rings only their own
+            self.db.execute("ALTER TABLE reminders ADD COLUMN profile TEXT NOT NULL DEFAULT 'owner'")
 
-    def reminders(self, include_done_days=3):
+    def reminders(self, include_done_days=3, profile=None):
         now = int(time.time() * 1000)
         with self.lock:
             # Repeating reminders that went by without being marked done move on to their next time
@@ -77,12 +80,17 @@ class TaskStoreMixin:
             self.db.execute("DELETE FROM reminders WHERE done=1 AND updated_at < ?", (now - 30 * 86400_000,))
             self.db.commit()
             rows = self.db.execute(
-                "SELECT id, text, due_at, repeat, done, updated_at, alarm FROM reminders WHERE done=0 OR updated_at > ? "
-                "ORDER BY due_at", (now - include_done_days * 86400_000,)).fetchall()
+                "SELECT id, text, due_at, repeat, done, updated_at, alarm, profile FROM reminders WHERE (done=0 OR updated_at > ?) "
+                "AND (? IS NULL OR profile=?) ORDER BY due_at", (now - include_done_days * 86400_000, profile, profile)).fetchall()
         return [{"id": r[0], "text": r[1], "due_at": r[2], "repeat": r[3], "done": bool(r[4]), "updated_at": r[5],
-                 "alarm": bool(r[6])} for r in rows]
+                 "alarm": bool(r[6]), "for": r[7]} for r in rows]
 
-    def add_reminder(self, text, due_at, repeat="none", alarm=False):
+    def reminder_profile(self, rid):
+        with self.lock:
+            r = self.db.execute("SELECT profile FROM reminders WHERE id=?", (rid,)).fetchone()
+        return r[0] if r else None
+
+    def add_reminder(self, text, due_at, repeat="none", alarm=False, profile=None):
         text = " ".join(str(text).split())[:300]
         if not text:
             raise ValueError("what should the reminder say?")
@@ -94,8 +102,9 @@ class TaskStoreMixin:
             due_at = _next_due(due_at, repeat, now)
         rid = uuid.uuid4().hex[:10]
         with self.lock:
-            self.db.execute("INSERT INTO reminders(id, text, due_at, repeat, done, created_at, updated_at, alarm) "
-                            "VALUES(?,?,?,?,?,?,?,?)", (rid, text, int(due_at), repeat, 0, now, now, 1 if alarm else 0))
+            who = profile or current_person()       # in a reply: the person Stella is talking with (19_accounts)
+            self.db.execute("INSERT INTO reminders(id, text, due_at, repeat, done, created_at, updated_at, alarm, profile) "
+                            "VALUES(?,?,?,?,?,?,?,?,?)", (rid, text, int(due_at), repeat, 0, now, now, 1 if alarm else 0, who))
             self.db.commit()
         return {"id": rid, "text": text, "due_at": int(due_at), "repeat": repeat, "done": False, "updated_at": now,
                 "alarm": bool(alarm)}

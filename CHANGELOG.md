@@ -2,6 +2,27 @@
 
 Newest first. What's still open is in [TODO.md](TODO.md).
 
+## 0.49.0
+
+**Added**
+- **Accounts**: a user name and password for each person, you included. Signing in gives that device its own key, tied to that person, so the server decides who's talking.
+  - Sign in from the web chat, the phone app (Settings → Connection) and the Windows app (using another server).
+  - Settings → My account: change your password, optionally signing out everywhere else; sign out.
+  - People and voice ID: set up, change or remove anyone's sign-in, and sign them out everywhere.
+  - **Sign-in required** (optional): the main API key then works only on the server's own computer.
+  - Passwords are scrypt hashes in an encrypted file. Five wrong ones lock that user name for ten minutes.
+- **Reminders per person**: everyone sees and changes only their own. Reminders Stella sets in a conversation belong to whoever she's talking with. The owner sees all of them, marked.
+- **Shared screens**: a device key can list who voice ID may pick on it; anyone else is the screen's own person.
+- `docs/accounts.md`.
+
+**Changed**
+- Matrix and Signal: mark your own account `=owner`; anyone listed without a name is now a guest (before, they had owner rights). Only `=owner` can approve requests.
+- Signed-in devices show in Security and devices, marked "signed in".
+- The phone's connection test doesn't try to reach the AI directly with a sign-in key (it goes through the server).
+
+**Removed**
+- Nothing.
+
 ## 0.48.0
 
 **Added**

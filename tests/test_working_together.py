@@ -101,7 +101,7 @@ class Sig(BaseHTTPRequestHandler):
 srv = ThreadingHTTPServer(("127.0.0.1", 0), Sig)
 threading.Thread(target=srv.serve_forever, daemon=True).start()
 st, r = call(port, "POST", "/integrations/signal", {"url": f"http://127.0.0.1:{srv.server_address[1]}", "number": "+1000",
-                                                    "allowed": "+1555, +1777=Sam", "alerts_to": "+1555"})
+                                                    "allowed": "+1555=owner, +1777=Sam", "alerts_to": "+1555"})
 check(st == 200, "Signal set up with an alerts number", r)
 
 
@@ -124,11 +124,11 @@ h.bridge_handle("signal", "+1777", "yes", {"+1777": "kid-1"}, replies.append)
 time.sleep(0.3)
 check(h.pending_approvals() and h.pending_approvals()[0]["id"] == aid, "a kid's yes doesn't approve anything")
 aid2 = h.approval_request("test", "Start the furnace")
-h.bridge_handle("signal", "+1555", "yes", {}, replies.append)
+h.bridge_handle("signal", "+1555", "yes", {"+1555": "owner"}, replies.append)
 check(replies and "Which one?" in replies[-1] and aid[:4] in replies[-1], "with two waiting, she asks which", replies)
-h.bridge_handle("signal", "+1555", f"no {aid[:4]}", {}, replies.append)
+h.bridge_handle("signal", "+1555", f"no {aid[:4]}", {"+1555": "owner"}, replies.append)
 check(replies[-1] == "Declined: Unlock the shed", "a code picks one", replies[-1])
-h.bridge_handle("signal", "+1555", "Yes!", {}, replies.append)
+h.bridge_handle("signal", "+1555", "Yes!", {"+1555": "owner"}, replies.append)
 check(replies[-1] == "Approved: Start the furnace" and not h.pending_approvals(), "and a plain yes answers the last one", replies)
 
 # ---- the printer watch ------------------------------------------------------------------------------------------------------

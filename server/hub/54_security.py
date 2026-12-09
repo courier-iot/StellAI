@@ -17,7 +17,7 @@
 # (RELEASE_SIGNING_KEY, e.g. with Stellar AutoHub), where build.yml signs each release's checksum list; the public
 # half is pinned here, and from then on updates without a valid signature are refused.
 
-SECRET_FILES = {"mcp-secrets.json", "mail-secrets.json", "mcp-oauth.json", "voiceprints.json"}
+SECRET_FILES = {"mcp-secrets.json", "mail-secrets.json", "mcp-oauth.json", "voiceprints.json", "accounts.json"}
 SECRET_MAGIC = b"STELLAI-SECRET-1\n"
 SECRETS = {"key": None, "error": ""}
 
@@ -112,7 +112,7 @@ DEVICE_KEY_PREFIX = "sk-dev-"
 DEVICE_ROUTES = re.compile(r"^(/health|/prompts|/modes|/sync|/chats/[^/]+/reply|/replies/[0-9a-f]{12}/(answer|stop)|"
                            r"/transcribe|/tts|/avatar(/.*)?|/wakewords(/.*)?|/images/[0-9a-f]{16}\.jpg|"
                            r"/diagrams/[0-9a-f]{16}\.png|/reminders(/.*)?|/lists(/.*)?|/people/identify|/messages/[^/]+/rate|"
-                           r"/devices/me|/peripherals/stop|"   # the emergency stop works from every phone and screen
+                           r"/devices/me|/peripherals/stop|/auth/(me|logout|password)|"   # the emergency stop works from every phone and screen
                            # what Stella puts on a screen (0.48): a screen with a limited key can still show it
                            r"/screens|/screens/dashboard|/screens/camera/[^/]{1,80}\.jpg|/media/(art/)?(navidrome|jellyfin)/[\w-]{1,80}|"
                            r"/media/now|/printer/camera\.jpg|/immich/asset/[0-9a-f-]{36}\.jpg|/paperless/\d{1,9}\.png)$")
@@ -126,23 +126,28 @@ def devices():
     return [d for d in _read_json("devices.json", []) if isinstance(d, dict) and d.get("id")]
 
 
-def device_add(name, profile="owner"):
+def device_add(name, profile="owner", kind="device", people=None):
+    """kind: "device" (a key you give a phone or screen) or "session" (a sign-in with a user name and password).
+    people: for a shared screen, who voice ID may pick there (anyone else is the device's own person)."""
     import secrets as _s
     name = " ".join(str(name or "").split())[:40]
     if not name:
         raise ValueError("name the device (e.g. Sam's tablet)")
     if profile != "owner" and not profile_get(profile):
         raise ValueError("no such person")
+    people = [str(x) for x in (people or []) if x == "owner" or profile_get(x)][:PROFILES_MAX + 1]
     with DEVICES["lock"]:
         items = devices()
-        if len(items) >= 40:
-            raise ValueError("there are already 40 devices; remove some first")
+        if len(items) >= 100:
+            raise ValueError("there are already 100 devices and sign-ins; remove some first")
         key = DEVICE_KEY_PREFIX + _s.token_urlsafe(32)
         d = {"id": uuid.uuid4().hex[:10], "name": name, "profile": profile or "owner", "hash": _key_hash(key),
-             "created": _now_ms(), "last_used": 0, "last_ip": ""}
+             "created": _now_ms(), "last_used": 0, "last_ip": "", "kind": "session" if kind == "session" else "device",
+             "people": people}
         items.append(d)
         _write_json("devices.json", items, private=True)
-    timeline_add("settings", f"Added the device {name}", f"for {profile_get(profile)['name'] if profile != 'owner' else 'you'}")
+    if kind != "session":
+        timeline_add("settings", f"Added the device {name}", f"for {profile_get(profile)['name'] if profile != 'owner' else 'you'}")
     return {**_device_public(d), "key": key}
 
 
@@ -184,7 +189,8 @@ def device_seen(d, ip):
 def _device_public(d):
     p = profile_get(d.get("profile")) if d.get("profile") != "owner" else None
     return {k: d.get(k) for k in ("id", "name", "profile", "created", "last_used", "last_ip")} | \
-        {"person": p["name"] if p else "Owner", "restricted": bool(p)}
+        {"person": p["name"] if p else "Owner", "restricted": bool(p), "kind": d.get("kind") or "device",
+         "people": d.get("people") or []}
 
 
 def device_restricted(d):
@@ -335,11 +341,12 @@ def _security_routes(routes, cfg, chats):
         d = getattr(self, "device", None)
         return self.send_json(200, {"device": _device_public(d) if d else None})
 
-    @routes.add("POST", "/devices")   # {name, profile?} -> the new key (shown once)
+    @routes.add("POST", "/devices")   # {name, profile?, people?} -> the new key (shown once)
     def post_devices(self, path, m):
         try:
             b = json_body(self, 2000)
-            return self.send_json(200, device_add(b.get("name"), str(b.get("profile") or "owner")))
+            return self.send_json(200, device_add(b.get("name"), str(b.get("profile") or "owner"),
+                                                  people=b.get("people") if isinstance(b.get("people"), list) else None))
         except ValueError as e:
             return self.send_json(400, {"error": str(e)})
 

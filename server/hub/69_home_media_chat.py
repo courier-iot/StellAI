@@ -619,9 +619,7 @@ def bridge_reply(network, sender, text, people_map):
     data = {"client": "web", "fresh": False, "auto_level": "auto", "via": network,
             "now_line": "Current time: " + time.strftime("%A %Y-%m-%d %H:%M") + f" (this server's time). The user is "
                         f"writing from {network.capitalize()}: answer in plain text, no pictures or buttons."}
-    prof = people_map.get(sender)
-    if prof:
-        data["profile"] = prof
+    data["profile"] = people_map.get(sender) or "guest"
     errors = []
     start_reply(cid, data, lambda ev: errors.append(ev.get("error")) if ev.get("type") == "done" and ev.get("error") else None)
     reply = next((m["text"] for m in reversed(_reply_messages(cid)) if m["role"] == "assistant"), "")
@@ -635,17 +633,22 @@ def hashlib_hex(s):
 
 
 def _allowed(conf):
-    """{sender: profile id or ""} from 'alice:@alice:matrix.org, +15551234567=Sam'."""
+    """{sender: profile id} from '@you:example.org=owner, +15551234567=Sam, @friend:example.org'.
+    =owner (or your name or user name) is you; =Name or =username ties one to a person; no name: a guest (0.49)."""
     out = {}
+    people = people_settings()["profiles"]
+    users = accounts_settings()["users"]
     for part in re.split(r"[,\n]", conf.get("allowed") or ""):
         part = part.strip()
         if not part:
             continue
         who, _, person = part.partition("=")
-        pid = ""
-        if person.strip():
-            p = next((x for x in people_settings()["profiles"] if x["name"].lower() == person.strip().lower()), None)
-            pid = p["id"] if p else ""
+        want = person.strip().lower()
+        pid = "guest"
+        if want:
+            p = next((x for x in people if x["name"].lower() == want or (x["role"] == "owner" and want == "owner")), None)
+            uid = next((k for k, v in users.items() if v["username"] == want), None)
+            pid = p["id"] if p else uid or "guest"
         out[who.strip()] = pid
     return out
 
@@ -757,7 +760,7 @@ def bridge_handle(network, sender, text, people_map, send):
     """One incoming message: a yes/no to a waiting request (owner only), or a reply from Stella in a thread of its
     own, so a reply that waits for your OK doesn't stop the next message (your "yes") from coming in."""
     m = APPROVAL_REPLY.match(str(text or ""))
-    if m and not people_map.get(sender):          # no profile tied: the owner's own account
+    if m and people_map.get(sender) == "owner":    # only your own account answers requests for your OK
         pend = pending_approvals()
         code = (m.group(3) or "").lower()
         pick = [p for p in pend if p["id"].startswith(code)] if code else pend
@@ -836,8 +839,8 @@ service("matrix", "Matrix (Element)", "Chat with Stella from Element or any Matr
         "your homeserver, then invite her to an unencrypted room from one of the allowed accounts.",
         [{"name": "url", "label": "Homeserver address", "placeholder": "https://matrix.example.org"},
          {"name": "token", "label": "Stella's access token (Element: Settings → Help & About → Access token)", "secret": True},
-         {"name": "allowed", "label": "Who may talk to her (comma-separated; =Name ties one to a person)",
-          "placeholder": "@you:example.org, @kid:example.org=Sam"},
+         {"name": "allowed", "label": "Who may talk to her (comma-separated: =owner is you, =Name ties one to a person, the rest are guests)",
+          "placeholder": "@you:example.org=owner, @kid:example.org=Sam"},
          {"name": "alerts_to", "label": "Send alerts and requests for your OK to (your Matrix ID, optional)",
           "placeholder": "@you:example.org", "optional": True}],
         _matrix_test, "docs/integrations.md#matrix-and-signal")
@@ -845,8 +848,8 @@ service("signal", "Signal", "Chat with Stella from Signal, through a signal-cli 
         "phone number.",
         [{"name": "url", "label": "signal-cli REST API address", "placeholder": "http://192.168.1.10:8080"},
          {"name": "number", "label": "Stella's Signal number", "placeholder": "+15551234567"},
-         {"name": "allowed", "label": "Who may talk to her (numbers, comma-separated; =Name ties one to a person)",
-          "placeholder": "+15557654321, +15550001111=Sam"},
+         {"name": "allowed", "label": "Who may talk to her (numbers, comma-separated: =owner is you, =Name ties one to a person, the rest are guests)",
+          "placeholder": "+15557654321=owner, +15550001111=Sam"},
          {"name": "alerts_to", "label": "Send alerts and requests for your OK to (your number, optional)",
           "placeholder": "+15557654321", "optional": True}],
         _signal_test, "docs/integrations.md#matrix-and-signal")

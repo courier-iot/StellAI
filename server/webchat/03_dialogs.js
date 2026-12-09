@@ -6,13 +6,39 @@ function dialog(html, onClose) {
   document.body.appendChild(o); return o;
 }
 function notice(text) { const n = $("#notice"); n.innerHTML = icon("sparkle") + esc(text + "  (click to dismiss)"); n.style.display = "block"; }
-function askKey() {
+async function askKey() {
+  if (document.querySelector("#keyDlg") || askKey.busy) return;
+  askKey.busy = true;
+  let st = { accounts: false };
+  try { st = await fetch("/auth/status").then(r => r.json()); } catch {}
+  askKey.busy = false;
   if (document.querySelector("#keyDlg")) return;
-  const d = dialog(`<h2 id="keyDlg">Connect to Stella</h2><p class="sub">Enter the API key shown by StellAI Server (Windows: the server window; Linux: the StellAI Server terminal).</p>
-    <input id="k" type="password" placeholder="API key" autocomplete="off"><div class="btns"><button class="primary" id="ok">Connect</button></div>`);
-  const go = () => { KEY = d.querySelector("#k").value.trim(); store.set("key", KEY); d.remove(); start(); };
-  d.querySelector("#ok").onclick = go; d.querySelector("#k").onkeydown = e => { if (e.key === "Enter") go(); };
-  setTimeout(() => d.querySelector("#k").focus(), 50);
+  // 0.49: people sign in with a user name and password; the API key is still there for your own devices
+  const d = dialog(`<h2 id="keyDlg">Connect to Stella</h2>
+    <div id="siBox" ${st.accounts ? "" : "hidden"}><p class="sub">Sign in with your user name and password.</p>
+      <input id="su" autocomplete="username" autocapitalize="none" placeholder="User name">
+      <input id="sp" type="password" autocomplete="current-password" placeholder="Password" style="margin-top:6px">
+      <div id="siMsg" class="sub" style="margin-top:6px"></div>
+      <div class="btns"><button class="ghost" id="useKey">Use an API key instead</button><button class="primary" id="siGo">Sign in</button></div></div>
+    <div id="keyBox" ${st.accounts ? "hidden" : ""}><p class="sub">Enter the API key shown by StellAI Server (Windows: the server window; Linux: the StellAI Server terminal).${st.require ? " This server asks for a sign-in: the main key only works on the server's own computer; a device key from Settings → Security works anywhere." : ""}</p>
+      <input id="k" type="password" placeholder="API key" autocomplete="off"><div class="btns">${st.accounts ? `<button class="ghost" id="useSi">Sign in instead</button>` : ""}<button class="primary" id="ok">Connect</button></div></div>`);
+  const q = s => d.querySelector(s);
+  const go = () => { KEY = q("#k").value.trim(); store.set("key", KEY); d.remove(); start(); };
+  const signIn = async () => {
+    q("#siMsg").textContent = T("Signing in…");
+    try {
+      const r = await fetch("/auth/login", { method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ username: q("#su").value.trim(), password: q("#sp").value, device: (AVATAR_MODE ? "Screen" : "Web chat") + " · " + (navigator.platform || "browser") }) });
+      const x = await r.json();
+      if (!r.ok) { q("#siMsg").textContent = x.error || ("HTTP " + r.status); return; }
+      KEY = x.key; store.set("key", KEY); store.set("signedIn", x.person); d.remove(); start();
+    } catch (e) { q("#siMsg").textContent = e.message; }
+  };
+  q("#ok").onclick = go; q("#k").onkeydown = e => { if (e.key === "Enter") go(); };
+  q("#siGo").onclick = signIn; q("#sp").onkeydown = e => { if (e.key === "Enter") signIn(); };
+  q("#useKey").onclick = () => { q("#siBox").hidden = true; q("#keyBox").hidden = false; q("#k").focus(); };
+  if (q("#useSi")) q("#useSi").onclick = () => { q("#keyBox").hidden = true; q("#siBox").hidden = false; q("#su").focus(); };
+  setTimeout(() => (st.accounts ? q("#su") : q("#k")).focus(), 50);
 }
 function pickMode() {
   const cur = curMode();
@@ -147,7 +173,8 @@ async function openSettings() {
     <input id="repo" style="margin-top:8px" placeholder="Default repository, e.g. owner/repo" value="${esc(gh.default_repo || "")}">
     <div class="btns" style="justify-content:flex-start">${gh.token_set ? `<button class="ghost" id="untok">Remove token</button>` : ""}</div>
     <h3 class="hud" style="margin-top:18px">This browser</h3>
-    <button id="logout">Forget the API key here</button>
+    <div class="btns" style="justify-content:flex-start;flex-wrap:wrap;margin-top:0"><button class="ghost" id="acctBtn">${icon("people")}My account</button></div>
+    <button id="logout">${store.get("signedIn", null) ? "Sign out here" : "Forget the API key here"}</button>
     <div class="btns"><button id="close">Cancel</button><button class="primary" id="save">Save</button></div>`);
   d.querySelector("#close").onclick = () => d.remove();
   d.querySelector("#skillsBtn").onclick = () => { d.remove(); openSkills(); };
@@ -159,12 +186,15 @@ async function openSettings() {
                           ["#peopleBtn", openPeople], ["#mailBtn", openMail],
                           ["#secBtn", openSecurity], ["#trainBtn", openTraining], ["#dataBtn", openData], ["#probBtn", openProblems],
                           ["#langBtn", openLanguage], ["#bugBtn", openBugReport], ["#legalBtn", openLegal], ["#welBtn", () => openWelcome(true)],
-                          ["#hwBtn", openHardware], ["#scrBtn", openScreensDialog], ["#intBtn", openIntegrations]])
+                          ["#hwBtn", openHardware], ["#acctBtn", openAccount], ["#scrBtn", openScreensDialog], ["#intBtn", openIntegrations]])
     d.querySelector(id).onclick = () => { d.remove(); fn(); };
   d.querySelector("#roomIn").onchange = e => store.set("room", e.target.value.trim());
   d.querySelector("#screenUser").onchange = e => store.set("screenUser", e.target.value);
   d.querySelector("#selfCheck").onchange = async e => { try { await api("/self-check", { method: "POST", json: { enabled: e.target.checked } }); } catch (er) { notice(er.message); } };
-  d.querySelector("#logout").onclick = () => { store.set("key", ""); location.reload(); };
+  d.querySelector("#logout").onclick = async () => {
+    if (store.get("signedIn", null)) await api("/auth/logout", { method: "POST", json: {} }).catch(() => {});   // the key stops working everywhere
+    store.set("key", ""); store.set("signedIn", null); location.reload();
+  };
   if (d.querySelector("#untok")) d.querySelector("#untok").onclick = async () => { await api("/github", { method: "POST", json: { token: "" } }); d.remove(); openSettings(); };
   d.querySelector("#save").onclick = async () => {
     store.set("name", d.querySelector("#nm").value.trim() || "Stella"); store.set("thinkingMode", d.querySelector("#th").value); store.set("autoModes", d.querySelector("#am").value);

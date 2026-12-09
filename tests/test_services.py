@@ -534,12 +534,12 @@ check(st == 200 and raw.startswith(b"\xff\xd8"), "album art")
 check(not any("ndpass" in json.dumps(c[2]) for c in CALLS), "the music password never goes over the wire (a salted token instead)")
 
 # ---- Matrix and Signal --------------------------------------------------------------------------------------------------
-check(h._allowed({"allowed": "@me:ex.org, +1555=Nobody"}) == {"@me:ex.org": "", "+1555": ""}, "the allowed list")
+check(h._allowed({"allowed": "@me:ex.org=owner, +1555=Nobody, +1666"}) == {"@me:ex.org": "owner", "+1555": "guest", "+1666": "guest"}, "the allowed list")
 reply = h.bridge_reply("matrix", "@me:ex.org", "hello", {})
 check(isinstance(reply, str) and reply, "Stella answers a message from a chat network", reply)
 convs = [c for c in h.CHATS.conversations() if c["id"].startswith("matrix-")] if hasattr(h.CHATS, "conversations") else [1]
 check(convs, "in a chat of its own")
-st, r = save("matrix", url=F + "/mx", token="mxtok", allowed="@me:ex.org")
+st, r = save("matrix", url=F + "/mx", token="mxtok", allowed="@me:ex.org=owner")
 check(st == 200 and r["account"] == "@stella:ex.org", "Matrix connects", r)
 for _ in range(80):
     if STATE["mx_sent"]:

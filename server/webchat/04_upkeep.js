@@ -7,9 +7,11 @@ async function openSecurity() {
   catch (e) { alertBox(e.message); return; }
   const who = [{ id: "owner", name: "Me (everything)" }, ...people.profiles.filter(p => p.role !== "owner").map(p => ({ id: p.id, name: `${p.name} (${p.label.toLowerCase()} — chatting only)` }))];
   const d = dialog(`<h2>${icon("lock")}Security and devices</h2>
-    <h3 class="hud">Devices</h3><p class="sub">Give each phone, tablet or screen its own key, so a lost one can be turned off alone. A device tied to someone else (a kid's tablet) is always them: it only sees their chats and can't change settings. The main key keeps working everywhere.</p>
+    <h3 class="hud">Devices</h3><p class="sub">Give each phone, tablet or screen its own key, so a lost one can be turned off alone. A device tied to someone else (a kid's tablet) is always them: it only sees their chats and can't change settings. Sign-ins show up here too. The main key keeps working everywhere unless sign-in is required (People and voice ID).</p>
     <div class="list" id="devs"></div>
     <div class="row" style="gap:6px;margin-top:6px"><input id="dName" placeholder="Name, e.g. Kitchen screen"><select id="dWho" style="width:auto">${who.map(w => `<option value="${w.id}">${esc(w.name)}</option>`).join("")}</select><button id="dAdd">Add</button></div>
+    <div class="sub" style="margin-top:6px">Shared screen (optional): voice ID may pick these people on it; anyone else is the person above.
+      ${[{ id: "owner", name: "Me" }, ...people.profiles.filter(p => p.role !== "owner")].map(p => `<label style="display:inline-flex;gap:4px;align-items:center;margin-right:10px"><input type="checkbox" data-sh="${p.id}" style="width:auto">${esc(p.name)}</label>`).join("")}</div>
     <div id="dNew" class="sub" style="margin-top:8px"></div>
     <h3 class="hud" style="margin-top:14px">HTTPS over Tailscale</h3>
     <p class="sub">${sec.https.available ? (sec.https.on ? `On: <b>${esc(sec.https.url)}</b>. In the phone app, use that address (no port).` : `Off. Turning it on gives this server a real HTTPS address on your tailnet${sec.https.url ? ` (${esc(sec.https.url)})` : ""}.`) : esc(sec.https.note)}${sec.https.note && sec.https.available ? `<br>${esc(sec.https.note)}` : ""}</p>
@@ -20,12 +22,13 @@ async function openSecurity() {
     <div id="rkOut" class="sub"></div>
     <p class="sub" style="margin-top:10px">Stored passwords (email, MCP servers, sign-ins, voiceprints) are encrypted; the key is in <code>${esc(sec.secrets_dir)}</code>, outside the data folder.${sec.secrets_error ? ` <b style="color:var(--gold)">${esc(sec.secrets_error)}</b>` : ""}</p>
     <div class="btns"><button id="close">Close</button></div>`);
-  const draw = list => { d.querySelector("#devs").innerHTML = list.length ? list.map(x => `<div class="row"><span class="t"><b>${esc(x.name)}</b> <span class="sub">${esc(x.person)} · last used ${esc(whenAt(x.last_used))}${x.last_ip ? " from " + esc(x.last_ip) : ""}</span></span><button class="ghost" data-rm="${x.id}">${icon("trash", "solo")}</button></div>`).join("") : `<p class="sub">No device keys yet.</p>`; };
+  const draw = list => { d.querySelector("#devs").innerHTML = list.length ? list.map(x => `<div class="row"><span class="t"><b>${esc(x.name)}</b> <span class="sub">${esc(x.person)}${x.kind === "session" ? " · " + T("signed in") : ""}${x.people && x.people.length ? " · " + T("shared screen") : ""} · last used ${esc(whenAt(x.last_used))}${x.last_ip ? " from " + esc(x.last_ip) : ""}</span></span><button class="ghost" data-rm="${x.id}">${icon("trash", "solo")}</button></div>`).join("") : `<p class="sub">No device keys yet.</p>`; };
   draw(dev.devices);
   d.querySelector("#close").onclick = () => d.remove();
   d.querySelector("#dAdd").onclick = async () => {
     try {
-      const r = await api("/devices", { method: "POST", json: { name: d.querySelector("#dName").value.trim(), profile: d.querySelector("#dWho").value } });
+      const shared = [...d.querySelectorAll("[data-sh]:checked")].map(x => x.dataset.sh);
+      const r = await api("/devices", { method: "POST", json: { name: d.querySelector("#dName").value.trim(), profile: d.querySelector("#dWho").value, people: shared } });
       const link = `${location.origin}/${r.restricted ? "avatar" : "chat"}?key=${encodeURIComponent(r.key)}`;
       const pair = `stellai://pair?url=${encodeURIComponent(location.protocol + "//" + location.hostname + ":8080")}&key=${encodeURIComponent(r.key)}`;
       d.querySelector("#dNew").innerHTML = `Key for <b>${esc(r.name)}</b> (shown once): <code style="word-break:break-all">${esc(r.key)}</code><br>

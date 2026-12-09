@@ -227,8 +227,9 @@ server (seeking works), so the passwords stay on the server.
 ## Matrix and Signal
 
 Chat with Stella from Element or Signal, away from home too (as far as your homeserver or Signal reaches). Each
-person gets a chat of their own in StellAI. **Only the people you list can talk to her**; add `=Name` to tie one
-to a person's profile (`@kid:example.org=Sam`), so a kid stays a kid there too.
+person gets a chat of their own in StellAI. **Only the people you list can talk to her.** Mark your own account
+`=owner`; add `=Name` (or their user name) to tie someone to a person (`@kid:example.org=Sam`), so a kid stays a kid
+there too. Anyone listed without a name is a guest.
 
 **Matrix:** make an account for Stella on your homeserver, sign in once with Element to copy its access token
 (Settings → Help & About → Access token; don't sign out of that session, because that ends the token), and enter the
@@ -238,7 +239,7 @@ herself. Encrypted rooms aren't supported yet: make the room unencrypted.
 **Alerts and requests for your OK** can go to your own chat with Stella: fill in *Send alerts and requests to* with
 your Matrix ID or Signal number (on Matrix, write to Stella once first, so she knows the room). When something
 needs your OK, reply **yes** or **no**. With more than one waiting, add the four-letter code from the message
-(`yes 3f2a`). Only your own account can approve: people tied to a profile with `=Name` can't.
+(`yes 3f2a`). Only the account marked `=owner` can approve.
 
 **Signal:** run [signal-cli-rest-api](https://github.com/bbernhard/signal-cli-rest-api) with a phone number of
 its own (a second SIM or a landline that can get a code), register or link it, and enter its address, the number

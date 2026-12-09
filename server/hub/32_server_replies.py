@@ -743,6 +743,7 @@ def start_reply(conv_id, data, send):
             starter(run)
         except Exception as e:   # noqa: BLE001
             log(f"reply: starter skipped ({e})")
+    set_current_person(profile_of(run.data)["id"])     # reminders she sets are theirs (0.49)
     try:
         run_reply(run)
         if not run.stop.is_set() and not run.data.get("voice"):
@@ -764,6 +765,7 @@ def start_reply(conv_id, data, send):
             ACTIVITY["active"] -= 1
             ACTIVITY["last"] = time.time()
         REPLY_RUNS.pop(run.id, None)
+        set_current_person(None)
         LEARN_WAKE.set()
         try:
             energy_finish(run, mark)

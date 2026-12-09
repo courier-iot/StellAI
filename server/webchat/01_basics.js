@@ -223,7 +223,7 @@ async function sync() {
       }
       S.lastSync = Date.now(); S.syncError = "";
     } catch (e) {
-      S.syncError = e.status === 401 ? "Wrong API key" : "Sync failed: " + e.message;
+      S.syncError = e.status === 401 ? (/sign in/i.test(e.message) ? "Sign in to continue" : "Wrong API key") : "Sync failed: " + e.message;
       if (e.status === 401) askKey();
     } finally { syncing = null; renderSyncState(); }
   })();

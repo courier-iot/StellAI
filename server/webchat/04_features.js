@@ -287,10 +287,12 @@ async function openPeople() {
     <label class="sub" style="display:block;margin-top:10px">A voice it doesn't know is</label>
     <select id="pUnknown"><option value="guest" ${r.unknown === "guest" ? "selected" : ""}>A guest</option><option value="owner" ${r.unknown === "owner" ? "selected" : ""}>Me (only my household uses Stella)</option></select>
     <div id="pMsg" class="sub" style="margin-top:8px"></div>
+    <div id="pAcc"></div>
     <div class="btns"><button id="pTest">${icon("mic")}Who am I?</button><button id="close">Close</button></div>`);
   const draw = list => { d.querySelector("#pl").innerHTML = list.map(p => `<div class="row"><span class="t"><b>${esc(p.name)}</b> <span class="sub">${esc(p.label)} · ${p.samples ? p.samples + " voice sample(s)" : "no voice yet"}</span></span>
     <button class="ghost" data-rec="${p.id}">${icon("mic")}Record${p.samples ? " another" : ""}</button>${p.role !== "owner" ? `<button class="ghost" data-del="${p.id}">${icon("trash", "solo")}</button>` : ""}</div>`).join(""); };
   draw(r.profiles);
+  drawSignIns(d.querySelector("#pAcc"));
   const msg = t => { d.querySelector("#pMsg").textContent = t; };
   d.querySelector("#close").onclick = () => d.remove();
   d.querySelector("#pUnknown").onchange = async e => { try { await api("/people", { method: "POST", json: { unknown: e.target.value } }); } catch (er) { alertBox(er.message); } };
