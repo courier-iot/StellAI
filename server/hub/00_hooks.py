@@ -1,0 +1,54 @@
+# Part of stellai_hub.py: build_hub.py joins server/hub/*.py in order into one file (one shared namespace).
+# ---- Extension hooks -----------------------------------------------------------------------------------------------
+# Later parts plug into the hub by appending to these lists (or adding to these dicts) when they load, instead of
+# editing the core. Everything a feature adds can be found by searching for its hook here. Each hook is called at
+# run time, so a part may use names defined after this file.
+
+# Start-up, health and checks
+EXTRA_STARTUP = []         # fn(cfg), run once the hub is set up (not on a signpost left after a move)
+EXTRA_ROUTES = []          # fn(routes, cfg, chats), adding web addresses (see 60_http.py)
+EXTRA_SELF_TESTS = []      # fn(), run by --self-test after the built-in checks
+DOCTOR_EXTRAS = []         # fn(add), adding health-check lines: add(name, "ok"|"warn"|"fail", detail, fix)
+HEALTH_EXTRAS = []         # fn() -> dict merged into GET /health (game mode says whether it's busy there)
+
+# Approvals and alerts
+APPROVAL_CHECKS = []       # fn(tool name, args) -> True when this call must ask first (Home security devices)
+APPROVAL_HANDLERS = {}     # tool name -> fn(args, approved), for requests nobody waits on (installs)
+ALERT_HOLDERS = []         # fn(title, text, kind, conv_id, urgent) -> True to hold an alert for later (quiet hours, games)
+
+# Replies: who they're for, which tools, which model
+REPLY_STARTERS = []        # fn(run), before each server reply (who is talking)
+CONTEXT_EXTRAS = []        # fn(plan data) -> (stable text, per-message text) added to the instructions
+PLAN_PROFILE = []          # fn(plan data) -> None, or {"allow": fn(name), "memory": (stable, turn), "no_project": bool}
+TOOL_FILTERS = []          # fn(data, name) -> False hides a tool from this reply (profiles)
+TOOL_GATES = []            # fn(data, conv_id, name, args) -> None, or (result, summary) used instead of running it
+REPLY_URL_HOOKS = []       # fn(run) -> another model address for the quick lane, or "" (the small model while gaming)
+
+# Voice, MCP, the morning briefing
+TRANSCRIBE_EXTRAS = []     # fn(pcm, rate) -> dict added to /transcribe's answer (who spoke)
+MCP_TOKEN_REFRESH = []     # fn(name, force) -> a fresh access token, or "" (OAuth sign-ins)
+BRIEFING_EXTRA = {}        # briefing section id -> fn() returning its text (email)
+CALENDAR_EXTRA = []        # fn() -> today's events [{title, start | all_day}] (CalDAV)
+
+
+def tool_visible(data, name):
+    for f in TOOL_FILTERS:
+        try:
+            if f(data or {}, name) is False:
+                return False
+        except Exception as e:   # noqa: BLE001 - a broken filter never hides everything
+            log(f"tool filter failed ({e})")
+    return True
+
+
+def tool_gate(data, conv_id, name, args):
+    for g in TOOL_GATES:
+        r = g(data or {}, conv_id, name, args)
+        if r is not None:
+            return r
+    return None
+
+
+def json_body(handler, limit=100_000):
+    """A request's JSON body (an empty object when there is none). Raises ValueError on bad JSON."""
+    return json.loads(handler.read_body(limit) or b"{}")

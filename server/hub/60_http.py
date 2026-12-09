@@ -96,7 +96,7 @@ def make_http_handler(cfg, chats):
     @routes.add("POST", "/tts")
     def post_tts(self, path, m):
         try:
-            req = json.loads(self.read_body(100_000) or b"{}")
+            req = json_body(self)
             ac = avatar_config()
             voice = req.get("voice") if req.get("voice") in VOICES else ac["voice"]
             if not os.path.isfile(_avatar_path("voices", voice + ".onnx")):
@@ -139,7 +139,7 @@ def make_http_handler(cfg, chats):
     @routes.add("POST", "/avatar/event")
     def post_avatar_event(self, path, m):
         try:
-            seq = AVATAR_BUS.post(json.loads(self.read_body(100_000) or b"{}"))
+            seq = AVATAR_BUS.post(json_body(self))
         except ValueError as e:
             return self.send_json(400, {"error": str(e)})
         return self.send_json(200, {"seq": seq})
@@ -148,14 +148,14 @@ def make_http_handler(cfg, chats):
     def post_root(self, path, m):
         try:
             return self.send_json(200, {"animations": update_animation(
-                m.group(1), json.loads(self.read_body(10_000) or b"{}"))})
+                m.group(1), json_body(self, 10_000))})
         except (KeyError, ValueError) as e:
             return self.send_json(404, {"error": str(e)})
 
     @routes.add("POST", "/avatar/config")
     def post_avatar_config(self, path, m):
         try:
-            return self.send_json(200, save_avatar_config(json.loads(self.read_body(100_000) or b"{}")))
+            return self.send_json(200, save_avatar_config(json_body(self)))
         except (ValueError, TypeError, OSError) as e:
             return self.send_json(400, {"error": str(e)})
 
@@ -173,7 +173,7 @@ def make_http_handler(cfg, chats):
     @routes.add("POST", R(r"/chats/([^/]{1,64})/notes"))   # pin a note to a chat, or edit one ({"id", "text"})
     def post_notes(self, path, m):
         try:
-            data = json.loads(self.read_body(10_000) or b"{}")
+            data = json_body(self, 10_000)
             note = (chats.update_chat_note(m.group(1), data["id"], data.get("text", "")) if data.get("id")
                     else chats.add_chat_note(m.group(1), data.get("text", ""), "user"))
         except (ValueError, KeyError, TypeError) as e:
@@ -183,7 +183,7 @@ def make_http_handler(cfg, chats):
     @routes.add("POST", "/memories")
     def post_memories(self, path, m):
         try:
-            data = json.loads(self.read_body(10_000) or b"{}")
+            data = json_body(self, 10_000)
             mid, new = chats.add_memory(data.get("text", ""), "user")
         except ValueError as e:
             return self.send_json(400, {"error": str(e)})
@@ -192,7 +192,7 @@ def make_http_handler(cfg, chats):
     @routes.add("POST", R(r"/memories/suggestions/([0-9a-f]{1,12})"))
     def post_root_2(self, path, m):
         try:
-            data = json.loads(self.read_body(10_000) or b"{}")
+            data = json_body(self, 10_000)
             chats.resolve_suggestion(m.group(1), bool(data.get("accept")), data.get("text"))
         except (ValueError, TypeError) as e:
             return self.send_json(400, {"error": str(e)})
@@ -201,14 +201,14 @@ def make_http_handler(cfg, chats):
     @routes.add("POST", "/memories/settings")
     def post_memories_settings(self, path, m):
         try:
-            return self.send_json(200, save_memory_settings(json.loads(self.read_body(1000) or b"{}")))
+            return self.send_json(200, save_memory_settings(json_body(self, 1000)))
         except (ValueError, TypeError) as e:
             return self.send_json(400, {"error": str(e)})
 
     @routes.add("POST", R(r"/chats/([^/]{1,64})/docs"))   # the user starts a document beside a chat
     def post_docs(self, path, m):
         try:
-            data = json.loads(self.read_body(2_000_000) or b"{}")
+            data = json_body(self, 2_000_000)
             lang = str(data.get("language", "")).lower()
             did = chats.create_doc(m.group(1), data.get("title", ""), data.get("text", ""),
                                    "code" if lang and lang not in ("markdown", "md", "text") else "text", lang, "user")
@@ -219,7 +219,7 @@ def make_http_handler(cfg, chats):
     @routes.add("POST", R(r"/docs/([0-9a-f]{10})"))   # the user's own edit from the side panel (base_version guards against overwriting Stella's)
     def post_root_3(self, path, m):
         try:
-            data = json.loads(self.read_body(2_000_000) or b"{}")
+            data = json_body(self, 2_000_000)
             if "revert" in data:
                 old = chats.doc_version_text(m.group(1), int(data["revert"]))
                 if old is None:
@@ -244,7 +244,7 @@ def make_http_handler(cfg, chats):
     @routes.add("POST", "/memories/learn")
     def post_memories_learn(self, path, m):
         try:
-            data = json.loads(self.read_body(2_000_000) or b"{}")
+            data = json_body(self, 2_000_000)
             started = time.time()
             result = learn_memories(data.get("messages") or [])
         except (ValueError, KeyError, urllib.error.URLError, OSError) as e:
@@ -262,7 +262,7 @@ def make_http_handler(cfg, chats):
     def post_quick(self, path, m):
         # Instant answers for simple requests; {"reply": null} means "ask the model"
         try:
-            data = json.loads(self.read_body(10_000) or b"{}")
+            data = json_body(self, 10_000)
             hit = quick_reply(data.get("text", ""), data.get("now", ""), bool(data.get("phone")))
         except (ValueError, TypeError, AttributeError, OverflowError, KeyError) as e:
             log(f"quick answer failed: {e}")
@@ -287,7 +287,7 @@ def make_http_handler(cfg, chats):
     @routes.add("POST", "/route")
     def post_route(self, path, m):
         try:
-            data = json.loads(self.read_body(200_000) or b"{}")
+            data = json_body(self, 200_000)
             return self.send_json(200, route_mode(data))
         except (ValueError, TypeError, AttributeError) as e:
             return self.send_json(400, {"error": f"bad request: {e}"})
@@ -295,7 +295,7 @@ def make_http_handler(cfg, chats):
     @routes.add("POST", "/context")
     def post_context(self, path, m):
         try:
-            data = json.loads(self.read_body(5_000_000) or b"{}")
+            data = json_body(self, 5_000_000)
             return self.send_json(200, plan_context(data))
         except (ValueError, TypeError, AttributeError) as e:
             return self.send_json(400, {"error": f"bad request: {e}"})
@@ -303,7 +303,7 @@ def make_http_handler(cfg, chats):
     @routes.add("POST", "/summarize")
     def post_summarize(self, path, m):
         try:
-            data = json.loads(self.read_body(10_000_000) or b"{}")
+            data = json_body(self, 10_000_000)
             started = time.time()
             summary = summarize_chat(str(data.get("previous", "")), data.get("messages") or [],
                                      "story" if data.get("style") == "story" else "work")
@@ -316,7 +316,7 @@ def make_http_handler(cfg, chats):
     @routes.add("POST", "/backups", "/backups/config", "/server/model", "/server/download")
     def post_backups(self, path, m):
         try:
-            data = json.loads(self.read_body(20_000) or b"{}")
+            data = json_body(self, 20_000)
             if path == "/backups":
                 return self.send_json(200, {"file": os.path.basename(backup_now()), **backups_status()})
             if path == "/backups/config":
@@ -332,7 +332,7 @@ def make_http_handler(cfg, chats):
     @routes.add("POST", "/reminders", Prefix("/reminders/"), Prefix("/lists/"), "/github")
     def post_reminders(self, path, m):
         try:
-            data = json.loads(self.read_body(200_000) or b"{}")
+            data = json_body(self, 200_000)
             if path == "/reminders":
                 due = int(data["due_at"]) if data.get("due_at") else _parse_when(data.get("when", ""))
                 return self.send_json(200, chats.add_reminder(data.get("text", ""), due, data.get("repeat", "none"),
@@ -362,7 +362,7 @@ def make_http_handler(cfg, chats):
     @routes.add("POST", "/modes")
     def post_modes(self, path, m):
         try:
-            data = json.loads(self.read_body(100_000) or b"{}")
+            data = json_body(self)
             return self.send_json(200, chats.save_mode(data))
         except (ValueError, TypeError, AttributeError) as e:
             return self.send_json(400, {"error": str(e)})
@@ -370,7 +370,7 @@ def make_http_handler(cfg, chats):
     @routes.add("POST", "/projects")
     def post_projects(self, path, m):
         try:
-            data = json.loads(self.read_body(100_000) or b"{}")
+            data = json_body(self)
             return self.send_json(200, chats.save_project(data))
         except (ValueError, TypeError, AttributeError) as e:
             return self.send_json(400, {"error": str(e)})
@@ -378,7 +378,7 @@ def make_http_handler(cfg, chats):
     @routes.add("POST", R(r"/projects/([0-9a-f]{12})/notes"))
     def post_notes_2(self, path, m):
         try:
-            data = json.loads(self.read_body(20_000) or b"{}")
+            data = json_body(self, 20_000)
             return self.send_json(200, chats.add_project_note(m.group(1), data.get("text", ""), "user"))
         except (ValueError, TypeError, AttributeError) as e:
             return self.send_json(400, {"error": str(e)})
@@ -495,7 +495,7 @@ def make_http_handler(cfg, chats):
     @routes.add("POST", "/pair/redeem", access="open")
     def post_pair_redeem(self, path, m):
         try:
-            code = json.loads(self.read_body(2000) or b"{}").get("code", "")
+            code = json_body(self, 2000).get("code", "")
         except ValueError:
             code = ""
         if not redeem_pair_code(code):
@@ -666,7 +666,7 @@ def make_http_handler(cfg, chats):
     @routes.add("POST", R(r"/chats/([^/]{1,64})/reply"))   # the server runs the whole reply, streamed as events
     def post_chat_reply(self, path, m):
         try:
-            data = json.loads(self.read_body(2_000_000) or b"{}")
+            data = json_body(self, 2_000_000)
         except ValueError as e:
             return self.send_json(400, {"error": f"bad request: {e}"})
         self.send_response(200)
@@ -687,7 +687,7 @@ def make_http_handler(cfg, chats):
     @routes.add("POST", R(r"/replies/([0-9a-f]{12})/answer"))   # the app's answer: a phone action's result, an OK
     def post_reply_answer(self, path, m):
         try:
-            data = json.loads(self.read_body(2_000_000) or b"{}")
+            data = json_body(self, 2_000_000)
         except ValueError as e:
             return self.send_json(400, {"error": f"bad request: {e}"})
         return self.send_json(200, {"ok": reply_answer(m.group(1), data.get("call_id"), data.get("answer"))})
@@ -713,7 +713,7 @@ def make_http_handler(cfg, chats):
     @routes.add("POST", "/personality")
     def post_personality(self, path, m):
         try:
-            return self.send_json(200, save_personality(json.loads(self.read_body(20_000) or b"{}")))
+            return self.send_json(200, save_personality(json_body(self, 20_000)))
         except (ValueError, TypeError, OSError) as e:
             return self.send_json(400, {"error": str(e)})
 
@@ -724,7 +724,7 @@ def make_http_handler(cfg, chats):
     @routes.add("POST", "/skills")   # add or change one of yours: {name, description, body, triggers}
     def post_skills(self, path, m):
         try:
-            s = skill_save(json.loads(self.read_body(SKILL_MAX * 4 + 4000) or b"{}"))
+            s = skill_save(json_body(self, SKILL_MAX * 4 + 4000))
         except (ValueError, TypeError, OSError) as e:
             return self.send_json(400, {"error": str(e)})
         return self.send_json(200, {"skill": s, "skills": skills_list()})
@@ -735,9 +735,6 @@ def make_http_handler(cfg, chats):
             return self.send_json(404, {"error": "that's not one of your skills (built-in skills can't be deleted)"})
         return self.send_json(200, {"skills": skills_list()})
 
-    def body_json(self, limit=200_000):
-        return json.loads(self.read_body(limit) or b"{}")
-
     # ---- The bigger model (34_deep_brain.py) --------------------------------------------------------------------
     @routes.add("GET", "/deep")
     def get_deep(self, path, m):
@@ -746,7 +743,7 @@ def make_http_handler(cfg, chats):
     @routes.add("POST", "/deep")   # {enabled, lane, idle_min, url}
     def post_deep(self, path, m):
         try:
-            return self.send_json(200, save_deep_settings(body_json(self)))
+            return self.send_json(200, save_deep_settings(json_body(self, 200_000)))
         except (ValueError, TypeError, OSError) as e:
             return self.send_json(400, {"error": str(e)})
 
@@ -758,7 +755,7 @@ def make_http_handler(cfg, chats):
     @routes.add("POST", R(r"/messages/([^/]{1,64})/rate"))   # {rating: 1 | -1 | 0, note}
     def post_rate(self, path, m):
         try:
-            d = body_json(self, 20_000)
+            d = json_body(self, 20_000)
             return self.send_json(200, rate_message(m.group(1), d.get("rating", 0), d.get("note", "")))
         except (ValueError, TypeError, sqlite3.Error) as e:
             return self.send_json(400, {"error": str(e)})
@@ -775,7 +772,7 @@ def make_http_handler(cfg, chats):
     @routes.add("POST", "/evals/run")   # {lane: fast | deep}
     def post_evals_run(self, path, m):
         try:
-            lane = "deep" if body_json(self, 2000).get("lane") == "deep" else "fast"
+            lane = "deep" if json_body(self, 2000).get("lane") == "deep" else "fast"
         except ValueError:
             lane = "fast"
         return self.send_json(200, {"started": start_evals(lane), "running": LEARN_STATE["eval"]})
@@ -799,7 +796,7 @@ def make_http_handler(cfg, chats):
     @routes.add("POST", "/self-check")
     def post_self_check(self, path, m):
         try:
-            return self.send_json(200, save_self_check_settings(body_json(self, 2000)))
+            return self.send_json(200, save_self_check_settings(json_body(self, 2000)))
         except (ValueError, OSError) as e:
             return self.send_json(400, {"error": str(e)})
 
@@ -811,7 +808,7 @@ def make_http_handler(cfg, chats):
     @routes.add("POST", "/jobs")   # add or change: {id?, name, prompt, repeat, time, weekday, date, enabled}
     def post_jobs(self, path, m):
         try:
-            return self.send_json(200, {"job": job_save(body_json(self, 20_000)), "jobs": jobs_list()})
+            return self.send_json(200, {"job": job_save(json_body(self, 20_000)), "jobs": jobs_list()})
         except (ValueError, TypeError, OSError) as e:
             return self.send_json(400, {"error": str(e)})
 

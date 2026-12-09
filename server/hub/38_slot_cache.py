@@ -63,7 +63,3 @@ def _slot_tidy():
         pass
 
 
-def slot_done(conv_id, used_tokens):
-    """After a reply: how much of this chat the model holds (decides whether it's worth saving later)."""
-    if SLOTS["current"] == conv_id:
-        SLOTS["prev_tokens"] = used_tokens

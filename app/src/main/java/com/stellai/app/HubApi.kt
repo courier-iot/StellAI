@@ -166,9 +166,6 @@ object HubApi {
     fun createDoc(serverUrl: String, apiKey: String, convId: String, title: String, language: String): JSONObject =
         postJson(serverUrl, apiKey, "/chats/$convId/docs", JSONObject().put("title", title).put("text", "").put("language", language))
 
-    fun deleteDoc(serverUrl: String, apiKey: String, id: String): JSONObject =
-        JSONObject(execute(authed(serverUrl, apiKey, "/docs/$id").delete().build()))
-
     /** Memories the server suggests from quiet chats, waiting to be kept or dropped: {"mode", "suggestions"}. */
     fun memorySuggestions(serverUrl: String, apiKey: String): JSONObject = getJson(serverUrl, apiKey, "/memories/suggestions")
 

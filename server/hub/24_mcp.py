@@ -31,9 +31,6 @@ def _mcp_save(servers):
     _write_json("mcp-servers.json", servers)
 
 
-MCP_TOKEN_REFRESH = []   # functions(name, force) -> a new access token or "" (OAuth, 53_mcp_oauth.py)
-
-
 def _mcp_fresh_token(name, force=False):
     for f in MCP_TOKEN_REFRESH:
         try:
@@ -810,7 +807,7 @@ def _mcp_routes(routes, cfg, chats):
     @routes.add("POST", "/mcp")   # add a server: {name, preset | command | url, token, modes, triggers, ask_first}
     def post_mcp(self, path, m):
         try:
-            s = mcp_add(json.loads(self.read_body(100_000) or b"{}"))
+            s = mcp_add(json_body(self))
         except (ValueError, OSError, subprocess.SubprocessError) as e:
             return self.send_json(400, {"error": str(e)})
         return self.send_json(200, {"server": mcp_status_one(s), "note": "Approve it in the inbox to start it."})
@@ -818,7 +815,7 @@ def _mcp_routes(routes, cfg, chats):
     @routes.add("POST", R(r"/mcp/([a-z][a-z0-9-]{1,23})"))   # change settings: {enabled, modes, triggers, ask_first …}
     def post_mcp_one(self, path, m):
         try:
-            return self.send_json(200, mcp_update(m.group(1), json.loads(self.read_body(100_000) or b"{}")))
+            return self.send_json(200, mcp_update(m.group(1), json_body(self)))
         except ValueError as e:
             return self.send_json(400, {"error": str(e)})
 

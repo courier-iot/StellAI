@@ -493,8 +493,6 @@ DOCTOR_EXTRAS.append(_people_doctor)
 
 # ---- web addresses -------------------------------------------------------------------------------------------------
 def _people_routes(routes, cfg, chats):
-    def body(self):
-        return json.loads(self.read_body(100_000) or b"{}")
 
     @routes.add("GET", "/people")
     def get_people(self, path, m):
@@ -503,7 +501,7 @@ def _people_routes(routes, cfg, chats):
     @routes.add("POST", "/people")   # {name, role} adds; {id, name, role} changes; {unknown, threshold, owner_name}
     def post_people(self, path, m):
         try:
-            return self.send_json(200, profile_save(body(self)))
+            return self.send_json(200, profile_save(json_body(self)))
         except (ValueError, TypeError) as e:
             return self.send_json(400, {"error": str(e)})
 

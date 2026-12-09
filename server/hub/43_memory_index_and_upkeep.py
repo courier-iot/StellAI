@@ -304,7 +304,7 @@ def _care_routes(routes, cfg, chats):
 
     @routes.add("POST", R(r"/chats/([\w-]{1,80})/private"))   # {"private": true}
     def post_private(self, path, m):
-        d = json.loads(self.read_body(10_000) or b"{}")
+        d = json_body(self, 10_000)
         return self.send_json(200, set_chat_private(m.group(1), bool(d.get("private", True))))
 
     @routes.add("GET", "/retention")
@@ -314,7 +314,7 @@ def _care_routes(routes, cfg, chats):
     @routes.add("POST", "/retention")
     def post_retention(self, path, m):
         try:
-            out = save_retention(json.loads(self.read_body(10_000) or b"{}"))
+            out = save_retention(json_body(self, 10_000))
             cleanup()
             return self.send_json(200, out)
         except (ValueError, TypeError) as e:

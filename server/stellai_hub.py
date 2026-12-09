@@ -107,6 +107,59 @@ def log(msg):
             pass
 
 
+# ---- Extension hooks -----------------------------------------------------------------------------------------------
+# Later parts plug into the hub by appending to these lists (or adding to these dicts) when they load, instead of
+# editing the core. Everything a feature adds can be found by searching for its hook here. Each hook is called at
+# run time, so a part may use names defined after this file.
+
+# Start-up, health and checks
+EXTRA_STARTUP = []         # fn(cfg), run once the hub is set up (not on a signpost left after a move)
+EXTRA_ROUTES = []          # fn(routes, cfg, chats), adding web addresses (see 60_http.py)
+EXTRA_SELF_TESTS = []      # fn(), run by --self-test after the built-in checks
+DOCTOR_EXTRAS = []         # fn(add), adding health-check lines: add(name, "ok"|"warn"|"fail", detail, fix)
+HEALTH_EXTRAS = []         # fn() -> dict merged into GET /health (game mode says whether it's busy there)
+
+# Approvals and alerts
+APPROVAL_CHECKS = []       # fn(tool name, args) -> True when this call must ask first (Home security devices)
+APPROVAL_HANDLERS = {}     # tool name -> fn(args, approved), for requests nobody waits on (installs)
+ALERT_HOLDERS = []         # fn(title, text, kind, conv_id, urgent) -> True to hold an alert for later (quiet hours, games)
+
+# Replies: who they're for, which tools, which model
+REPLY_STARTERS = []        # fn(run), before each server reply (who is talking)
+CONTEXT_EXTRAS = []        # fn(plan data) -> (stable text, per-message text) added to the instructions
+PLAN_PROFILE = []          # fn(plan data) -> None, or {"allow": fn(name), "memory": (stable, turn), "no_project": bool}
+TOOL_FILTERS = []          # fn(data, name) -> False hides a tool from this reply (profiles)
+TOOL_GATES = []            # fn(data, conv_id, name, args) -> None, or (result, summary) used instead of running it
+REPLY_URL_HOOKS = []       # fn(run) -> another model address for the quick lane, or "" (the small model while gaming)
+
+# Voice, MCP, the morning briefing
+TRANSCRIBE_EXTRAS = []     # fn(pcm, rate) -> dict added to /transcribe's answer (who spoke)
+MCP_TOKEN_REFRESH = []     # fn(name, force) -> a fresh access token, or "" (OAuth sign-ins)
+BRIEFING_EXTRA = {}        # briefing section id -> fn() returning its text (email)
+CALENDAR_EXTRA = []        # fn() -> today's events [{title, start | all_day}] (CalDAV)
+
+
+def tool_visible(data, name):
+    for f in TOOL_FILTERS:
+        try:
+            if f(data or {}, name) is False:
+                return False
+        except Exception as e:   # noqa: BLE001 - a broken filter never hides everything
+            log(f"tool filter failed ({e})")
+    return True
+
+
+def tool_gate(data, conv_id, name, args):
+    for g in TOOL_GATES:
+        r = g(data or {}, conv_id, name, args)
+        if r is not None:
+            return r
+    return None
+
+
+def json_body(handler, limit=100_000):
+    """A request's JSON body (an empty object when there is none). Raises ValueError on bad JSON."""
+    return json.loads(handler.read_body(limit) or b"{}")
 # ---- Reminders and lists ---------------------------------------------------------
 REPEATS = ("none", "daily", "weekdays", "weekly", "monthly")
 
@@ -1440,7 +1493,8 @@ DIAGRAM_RUNNER_CMD = None   # e.g. ["StellAI.exe", "--schemdraw-runner"] in the 
 
 
 def run_schemdraw_runner(src, out):
-    """Entry point for packaged apps: run the schemdraw sandbox in this (fresh) process."""
+    """Entry point for the packaged Windows app (windows/stellai_app.py): run the schemdraw sandbox in this (fresh)
+    process."""
     sys.argv = ["runner", src, out]
     exec(compile(SCHEMDRAW_RUNNER, "runner", "exec"), {"__name__": "__main__"})
 
@@ -2395,8 +2449,6 @@ TOOL_GROUPS = {
     "code": ["run_python"],
     "avatar": ["set_wake_alarm", "avatar_gesture"],
 }
-CONTEXT_EXTRAS = []
-PLAN_PROFILE = []    # functions(data) -> None, or {"allow": fn(name), "memory": (stable, turn), "no_project": bool}   # functions(plan data) -> (stable text, per-message text) added by later parts
 MODE_GROUPS = {}   # mode id -> extra tool groups always offered in that mode (filled in by later parts)
 TOOL_TRIGGERS = {
     "code": re.compile(r"\b(python|script|run (this|the|it|my) code|test (this|the|my) (code|function)|plot|graph|"
@@ -5789,35 +5841,6 @@ FEATURE_LABELS = {
     "people": "Voice ID and profiles", "mail": "Email and calendars (IMAP, CalDAV)",
 }
 EXT = {"ready": False, "lock": threading.Lock()}
-EXTRA_ROUTES = []          # functions(routes, cfg, chats) that add web addresses (see 60_http.py)
-EXTRA_SELF_TESTS = []      # functions() run by --self-test after the built-in checks
-DOCTOR_EXTRAS = []         # functions(add) adding health-check lines (add(name, "ok"|"warn"|"fail", detail, fix))
-EXTRA_STARTUP = []         # functions(cfg) run once the hub is set up (not on a signpost left after a move)
-REPLY_STARTERS = []        # functions(run) run before each server reply (0.42: who is talking)
-TOOL_FILTERS = []          # functions(data, name) -> False hides a tool from this reply (0.42: profiles)
-TOOL_GATES = []            # functions(data, conv_id, name, args) -> None, or (result, summary) used instead of running
-TRANSCRIBE_EXTRAS = []     # functions(pcm, rate) -> dict added to /transcribe's answer (0.42: who spoke)
-REPLY_URL_HOOKS = []       # functions(run) -> another model address for the quick lane, or "" (0.42: gaming)
-
-
-def tool_visible(data, name):
-    for f in TOOL_FILTERS:
-        try:
-            if f(data or {}, name) is False:
-                return False
-        except Exception as e:   # noqa: BLE001 - a broken filter never hides everything
-            log(f"tool filter failed ({e})")
-    return True
-
-
-def tool_gate(data, conv_id, name, args):
-    for g in TOOL_GATES:
-        r = g(data or {}, conv_id, name, args)
-        if r is not None:
-            return r
-    return None
-
-
 def _ext_path(name):
     return os.path.join(MOVE["base"] or ".", name)
 
@@ -5895,9 +5918,6 @@ def _now_ms():
 
 # ---- Inbox: approvals and alerts, with a long poll for phones ------------------------------------------------------
 INBOX = {"cond": threading.Condition(), "seq": 0, "waiting": {}, "actions": {}}
-APPROVAL_CHECKS = []              # fn(tool name, args) -> True when this call must ask first (Home security devices)
-ALERT_HOLDERS = []                # fn(title, text, kind, conv_id, urgent) -> True to hold the alert for later
-APPROVAL_HANDLERS = {}            # tool name -> fn(args, approved) for requests that aren't waited on (installs)
 APPROVAL_WAIT_CHAT = 600          # seconds a chat waits (the request stays in the inbox until it expires)
 APPROVAL_WAIT_UNATTENDED = 1800   # jobs and background work wait longer: nobody is looking at a screen
 APPROVAL_KEEP_MS = 7 * 86400_000
@@ -9839,9 +9859,6 @@ def _mcp_save(servers):
     _write_json("mcp-servers.json", servers)
 
 
-MCP_TOKEN_REFRESH = []   # functions(name, force) -> a new access token or "" (OAuth, 53_mcp_oauth.py)
-
-
 def _mcp_fresh_token(name, force=False):
     for f in MCP_TOKEN_REFRESH:
         try:
@@ -10618,7 +10635,7 @@ def _mcp_routes(routes, cfg, chats):
     @routes.add("POST", "/mcp")   # add a server: {name, preset | command | url, token, modes, triggers, ask_first}
     def post_mcp(self, path, m):
         try:
-            s = mcp_add(json.loads(self.read_body(100_000) or b"{}"))
+            s = mcp_add(json_body(self))
         except (ValueError, OSError, subprocess.SubprocessError) as e:
             return self.send_json(400, {"error": str(e)})
         return self.send_json(200, {"server": mcp_status_one(s), "note": "Approve it in the inbox to start it."})
@@ -10626,7 +10643,7 @@ def _mcp_routes(routes, cfg, chats):
     @routes.add("POST", R(r"/mcp/([a-z][a-z0-9-]{1,23})"))   # change settings: {enabled, modes, triggers, ask_first …}
     def post_mcp_one(self, path, m):
         try:
-            return self.send_json(200, mcp_update(m.group(1), json.loads(self.read_body(100_000) or b"{}")))
+            return self.send_json(200, mcp_update(m.group(1), json_body(self)))
         except ValueError as e:
             return self.send_json(400, {"error": str(e)})
 
@@ -11554,7 +11571,7 @@ def _skill_import_routes(routes, cfg, chats):
     @routes.add("POST", "/skills/imports")   # {repo, ref?, names?} or {repo, check_update: true}
     def post_skill_imports(self, path, m):
         try:
-            d = json.loads(self.read_body(100_000) or b"{}")
+            d = json_body(self)
             if d.get("check_update"):
                 return self.send_json(200, skill_import_check_update(_repo({"repo": d.get("repo")})))
             return self.send_json(200, skill_import_request(d.get("repo"), d.get("ref") or "", d.get("names") or None))
@@ -11572,7 +11589,6 @@ SETTINGS_IN_BACKUP = ("personality.json", "memory-settings.json", "self-check.js
                       "agent-reach.json", "auto-modes.json", "retention.json", "energy.json", "monitors.json",
                       "quiet-hours.json", "briefing.json", "home.json", "mode-tips.json", "home-assistant.json",
                       "routines.json", "cameras.json", "people.json", "profile-memory.json", "mail.json")
-HEALTH_EXTRAS = []      # functions() -> dict merged into GET /health (game mode says it's busy there)
 
 
 def _doctor_new_parts(add):
@@ -11767,9 +11783,6 @@ def report_problem(note="", name="Stella"):
 
 
 def _reliability_routes(routes, cfg, chats):
-    def body(self, limit=200_000):
-        return json.loads(self.read_body(limit) or b"{}")
-
     @routes.add("GET", "/features")
     def get_features(self, path, m):
         return self.send_json(200, features_payload())
@@ -11777,7 +11790,7 @@ def _reliability_routes(routes, cfg, chats):
     @routes.add("POST", "/features")   # {"mcp": false, …}
     def post_features(self, path, m):
         try:
-            out = save_features(body(self))
+            out = save_features(json_body(self, 200_000))
         except ValueError as e:
             return self.send_json(400, {"error": str(e)})
         timeline_add("settings", "Features changed")
@@ -11801,7 +11814,7 @@ def _reliability_routes(routes, cfg, chats):
     @routes.add("POST", R(r"/approvals/([0-9a-f]{10})"))   # {"approved": true|false, "by": "phone"}
     def post_approval(self, path, m):
         try:
-            d = body(self)
+            d = json_body(self, 200_000)
         except ValueError as e:
             return self.send_json(400, {"error": str(e)})
         ok = approval_decide(m.group(1), bool(d.get("approved")), str(d.get("by") or "app"))
@@ -11854,7 +11867,7 @@ def _reliability_routes(routes, cfg, chats):
     @routes.add("POST", "/failover")   # {"servers": [{name, url, key}]} or {"test": true}
     def post_failover(self, path, m):
         try:
-            d = body(self)
+            d = json_body(self, 200_000)
             return self.send_json(200, failover_test() if d.get("test") else save_failover(d))
         except ValueError as e:
             return self.send_json(400, {"error": str(e)})
@@ -11862,7 +11875,7 @@ def _reliability_routes(routes, cfg, chats):
     @routes.add("POST", "/report")   # {"note": "what went wrong", "name": "Stella"}
     def post_report(self, path, m):
         try:
-            d = body(self)
+            d = json_body(self, 200_000)
             return self.send_json(200, report_problem(str(d.get("note") or ""), str(d.get("name") or "Stella")))
         except (ValueError, sqlite3.Error) as e:
             return self.send_json(400, {"error": str(e)})
@@ -14682,10 +14695,6 @@ def _slot_tidy():
         pass
 
 
-def slot_done(conv_id, used_tokens):
-    """After a reply: how much of this chat the model holds (decides whether it's worth saving later)."""
-    if SLOTS["current"] == conv_id:
-        SLOTS["prev_tokens"] = used_tokens
 # ---- Game detect mode (PCs only: the Windows app and Linux computers with a desktop) --------------------------------
 # When a game starts on the computer Stella runs on, she gets out of the way: her model leaves the graphics card,
 # her avatar screen and wake word on this PC pause, and alerts that can wait are held until the game ends (reminders,
@@ -15017,7 +15026,7 @@ def _game_routes(routes, cfg, chats):
     @routes.add("POST", "/game")   # settings {mode, games, not_games, hand_off, gpu_check} or {"override": "on|off|"}
     def post_game(self, path, m):
         try:
-            d = json.loads(self.read_body(100_000) or b"{}")
+            d = json_body(self)
             if "override" in d:
                 return self.send_json(200, game_override(str(d.get("override") or "")))
             return self.send_json(200, save_game_settings(d))
@@ -18429,11 +18438,6 @@ class KokoroTTS:
 KOKORO = KokoroTTS()
 
 
-
-def _tts_speakable_ok():
-    return bool(piper_exe()) and os.path.isfile(_avatar_path("voices", avatar_config()["voice"] + ".onnx"))
-
-
 class PhraseCache:
     """Short spoken phrases ("Okay.", "Reminder set.") are kept as audio, so repeats don't run the voice engine."""
     MAX_CHARS, MAX_ITEMS, MAX_BYTES = 90, 150, 24_000_000
@@ -20329,7 +20333,7 @@ def _care_routes(routes, cfg, chats):
 
     @routes.add("POST", R(r"/chats/([\w-]{1,80})/private"))   # {"private": true}
     def post_private(self, path, m):
-        d = json.loads(self.read_body(10_000) or b"{}")
+        d = json_body(self, 10_000)
         return self.send_json(200, set_chat_private(m.group(1), bool(d.get("private", True))))
 
     @routes.add("GET", "/retention")
@@ -20339,7 +20343,7 @@ def _care_routes(routes, cfg, chats):
     @routes.add("POST", "/retention")
     def post_retention(self, path, m):
         try:
-            out = save_retention(json.loads(self.read_body(10_000) or b"{}"))
+            out = save_retention(json_body(self, 10_000))
             cleanup()
             return self.send_json(200, out)
         except (ValueError, TypeError) as e:
@@ -20524,7 +20528,7 @@ def _energy_routes(routes, cfg, chats):
     @routes.add("POST", "/energy")   # {save_energy, power_sensor}
     def post_energy(self, path, m):
         try:
-            return self.send_json(200, save_energy_settings(json.loads(self.read_body(10_000) or b"{}")))
+            return self.send_json(200, save_energy_settings(json_body(self, 10_000)))
         except ValueError as e:
             return self.send_json(400, {"error": str(e)})
 
@@ -20768,7 +20772,7 @@ def _monitor_routes(routes, cfg, chats):
     @routes.add("POST", "/monitors")   # add or change: {id?, kind, target, name, every_min, urgent, after, enabled}
     def post_monitor(self, path, m):
         try:
-            return self.send_json(200, monitor_save(json.loads(self.read_body(20_000) or b"{}")))
+            return self.send_json(200, monitor_save(json_body(self, 20_000)))
         except (ValueError, RuntimeError) as e:
             return self.send_json(400, {"error": str(e)})
 
@@ -20787,7 +20791,7 @@ def _monitor_routes(routes, cfg, chats):
     @routes.add("POST", "/quiet")   # {enabled, start, end}
     def post_quiet(self, path, m):
         try:
-            return self.send_json(200, save_quiet_settings(json.loads(self.read_body(10_000) or b"{}")))
+            return self.send_json(200, save_quiet_settings(json_body(self, 10_000)))
         except ValueError as e:
             return self.send_json(400, {"error": str(e)})
 
@@ -20801,8 +20805,6 @@ EXTRA_ROUTES.append(_monitor_routes)
 # tells the phones it's ready. Everything is gathered without the AI; the model only words it (a plain version is
 # used if the model isn't available).
 BRIEFING_SECTIONS = ["calendar", "reminders", "weather", "news", "server", "alerts"]   # later parts add more
-BRIEFING_EXTRA = {}       # section id -> function() returning its facts (0.42: email)
-CALENDAR_EXTRA = []       # functions() returning today's events [{title, start|all_day}] (0.42: CalDAV)
 SECTION_TITLES = {"calendar": "Today's calendar", "reminders": "Reminders", "weather": "Weather", "news": "News",
                   "server": "Your server", "alerts": "While you slept"}
 BRIEFING_CHAT = "briefing"
@@ -21058,21 +21060,21 @@ def _briefing_routes(routes, cfg, chats):
     @routes.add("POST", "/briefing")   # settings {enabled, time, days, sections, off, news_topics, speak, room}
     def post_briefing(self, path, m):
         try:
-            return self.send_json(200, save_briefing_settings(json.loads(self.read_body(20_000) or b"{}")))
+            return self.send_json(200, save_briefing_settings(json_body(self, 20_000)))
         except ValueError as e:
             return self.send_json(400, {"error": str(e)})
 
     @routes.add("POST", "/briefing/now")
     def post_briefing_now(self, path, m):
         try:
-            d = json.loads(self.read_body(10_000) or b"{}")
+            d = json_body(self, 10_000)
             return self.send_json(200, make_briefing(str(d.get("name") or "Stella")))
         except ValueError as e:
             return self.send_json(409, {"error": str(e)})
 
     @routes.add("POST", "/briefing/calendar")   # from the phone: {"date": "2026-12-09", "events": [{title, start, end, all_day}]}
     def post_briefing_calendar(self, path, m):
-        d = json.loads(self.read_body(100_000) or b"{}")
+        d = json_body(self)
         ev = [{"title": str(e.get("title") or "")[:120], "start": str(e.get("start") or "")[:5],
                "end": str(e.get("end") or "")[:5], "all_day": bool(e.get("all_day"))}
               for e in d.get("events") or [] if isinstance(e, dict)][:30]
@@ -21081,7 +21083,7 @@ def _briefing_routes(routes, cfg, chats):
 
     @routes.add("POST", "/home/place")   # {lat, lon, place, units}
     def post_home_place(self, path, m):
-        d = json.loads(self.read_body(10_000) or b"{}")
+        d = json_body(self, 10_000)
         try:
             lat, lon = float(d["lat"]), float(d["lon"])
             if not (-90 <= lat <= 90 and -180 <= lon <= 180):
@@ -21881,8 +21883,6 @@ def home_status():
 
 
 def _home_routes(routes, cfg, chats):
-    def body(self):
-        return json.loads(self.read_body(100_000) or b"{}")
 
     @routes.add("GET", "/home")
     def get_home(self, path, m):
@@ -21891,7 +21891,7 @@ def _home_routes(routes, cfg, chats):
     @routes.add("POST", "/home/assistant")   # {url, token, presence_entities}
     def post_home_assistant(self, path, m):
         try:
-            d = body(self)
+            d = json_body(self)
             if isinstance(d.get("presence_entities"), list):
                 cur = _read_json("home-assistant.json", {})
                 cur["presence_entities"] = [e for e in d["presence_entities"] if re.fullmatch(r"(person|device_tracker)\.[a-z0-9_]+", str(e))]
@@ -21912,7 +21912,7 @@ def _home_routes(routes, cfg, chats):
 
     @routes.add("POST", "/presence")   # from phones: {"device": "Pixel 8a", "home": true}
     def post_presence(self, path, m):
-        d = body(self)
+        d = json_body(self)
         return self.send_json(200, presence_update(d.get("device"), bool(d.get("home"))))
 
     @routes.add("GET", "/presence")
@@ -21922,7 +21922,7 @@ def _home_routes(routes, cfg, chats):
     @routes.add("POST", "/routines")
     def post_routine(self, path, m):
         try:
-            return self.send_json(200, routine_save(body(self)))
+            return self.send_json(200, routine_save(json_body(self)))
         except ValueError as e:
             return self.send_json(400, {"error": str(e)})
 
@@ -21942,13 +21942,13 @@ def _home_routes(routes, cfg, chats):
     @routes.add("POST", "/cameras")   # {"cameras": [{name, source, entity|url+camera, doorbell, people, room}]}
     def post_cameras(self, path, m):
         try:
-            return self.send_json(200, {"cameras": save_cameras(body(self).get("cameras"))})
+            return self.send_json(200, {"cameras": save_cameras(json_body(self).get("cameras"))})
         except ValueError as e:
             return self.send_json(400, {"error": str(e)})
 
     @routes.add("POST", "/announce")   # {text, room, phones}
     def post_announce(self, path, m):
-        d = body(self)
+        d = json_body(self)
         try:
             return self.send_json(200, {"ok": announce(d.get("text"), d.get("room") or "", bool(d.get("phones")))})
         except ValueError as e:
@@ -21956,7 +21956,7 @@ def _home_routes(routes, cfg, chats):
 
     @routes.add("POST", "/avatar/wake")   # a screen heard the wake word: {"screen", "level", "room"} -> {"answer": bool}
     def post_avatar_wake(self, path, m):
-        d = body(self)
+        d = json_body(self)
         return self.send_json(200, {"answer": wake_claim(d.get("screen") or "", d.get("level") or 0, d.get("room") or "")})
 
 
@@ -22840,8 +22840,6 @@ DOCTOR_EXTRAS.append(_people_doctor)
 
 # ---- web addresses -------------------------------------------------------------------------------------------------
 def _people_routes(routes, cfg, chats):
-    def body(self):
-        return json.loads(self.read_body(100_000) or b"{}")
 
     @routes.add("GET", "/people")
     def get_people(self, path, m):
@@ -22850,7 +22848,7 @@ def _people_routes(routes, cfg, chats):
     @routes.add("POST", "/people")   # {name, role} adds; {id, name, role} changes; {unknown, threshold, owner_name}
     def post_people(self, path, m):
         try:
-            return self.send_json(200, profile_save(body(self)))
+            return self.send_json(200, profile_save(json_body(self)))
         except (ValueError, TypeError) as e:
             return self.send_json(400, {"error": str(e)})
 
@@ -23439,8 +23437,6 @@ DOCTOR_EXTRAS.append(_mail_doctor)
 
 
 def _mail_routes(routes, cfg, chats):
-    def body(self):
-        return json.loads(self.read_body(100_000) or b"{}")
 
     @routes.add("GET", "/mail")
     def get_mail(self, path, m):
@@ -23449,7 +23445,7 @@ def _mail_routes(routes, cfg, chats):
     @routes.add("POST", "/mail")   # {imap: {host, port, user, password, tls}, smtp: {…}, from, folder, caldav: {urls, user, password}}
     def post_mail(self, path, m):
         try:
-            return self.send_json(200, save_mail_settings(body(self)))
+            return self.send_json(200, save_mail_settings(json_body(self)))
         except (ValueError, TypeError) as e:
             return self.send_json(400, {"error": str(e)})
 
@@ -23670,7 +23666,7 @@ def _oauth_routes(routes, cfg, chats):
     @routes.add("POST", R(r"/mcp/([a-z][a-z0-9-]{1,23})/oauth"))   # {redirect, client_id?, client_secret?} -> {url}
     def post_oauth(self, path, m):
         try:
-            b = json.loads(self.read_body(20_000) or b"{}")
+            b = json_body(self, 20_000)
             return self.send_json(200, oauth_start(m.group(1), str(b.get("redirect") or ""),
                                                    str(b.get("client_id") or ""), str(b.get("client_secret") or "")))
         except (ValueError, urllib.error.URLError, OSError) as e:
@@ -23800,7 +23796,7 @@ def make_http_handler(cfg, chats):
     @routes.add("POST", "/tts")
     def post_tts(self, path, m):
         try:
-            req = json.loads(self.read_body(100_000) or b"{}")
+            req = json_body(self)
             ac = avatar_config()
             voice = req.get("voice") if req.get("voice") in VOICES else ac["voice"]
             if not os.path.isfile(_avatar_path("voices", voice + ".onnx")):
@@ -23843,7 +23839,7 @@ def make_http_handler(cfg, chats):
     @routes.add("POST", "/avatar/event")
     def post_avatar_event(self, path, m):
         try:
-            seq = AVATAR_BUS.post(json.loads(self.read_body(100_000) or b"{}"))
+            seq = AVATAR_BUS.post(json_body(self))
         except ValueError as e:
             return self.send_json(400, {"error": str(e)})
         return self.send_json(200, {"seq": seq})
@@ -23852,14 +23848,14 @@ def make_http_handler(cfg, chats):
     def post_root(self, path, m):
         try:
             return self.send_json(200, {"animations": update_animation(
-                m.group(1), json.loads(self.read_body(10_000) or b"{}"))})
+                m.group(1), json_body(self, 10_000))})
         except (KeyError, ValueError) as e:
             return self.send_json(404, {"error": str(e)})
 
     @routes.add("POST", "/avatar/config")
     def post_avatar_config(self, path, m):
         try:
-            return self.send_json(200, save_avatar_config(json.loads(self.read_body(100_000) or b"{}")))
+            return self.send_json(200, save_avatar_config(json_body(self)))
         except (ValueError, TypeError, OSError) as e:
             return self.send_json(400, {"error": str(e)})
 
@@ -23877,7 +23873,7 @@ def make_http_handler(cfg, chats):
     @routes.add("POST", R(r"/chats/([^/]{1,64})/notes"))   # pin a note to a chat, or edit one ({"id", "text"})
     def post_notes(self, path, m):
         try:
-            data = json.loads(self.read_body(10_000) or b"{}")
+            data = json_body(self, 10_000)
             note = (chats.update_chat_note(m.group(1), data["id"], data.get("text", "")) if data.get("id")
                     else chats.add_chat_note(m.group(1), data.get("text", ""), "user"))
         except (ValueError, KeyError, TypeError) as e:
@@ -23887,7 +23883,7 @@ def make_http_handler(cfg, chats):
     @routes.add("POST", "/memories")
     def post_memories(self, path, m):
         try:
-            data = json.loads(self.read_body(10_000) or b"{}")
+            data = json_body(self, 10_000)
             mid, new = chats.add_memory(data.get("text", ""), "user")
         except ValueError as e:
             return self.send_json(400, {"error": str(e)})
@@ -23896,7 +23892,7 @@ def make_http_handler(cfg, chats):
     @routes.add("POST", R(r"/memories/suggestions/([0-9a-f]{1,12})"))
     def post_root_2(self, path, m):
         try:
-            data = json.loads(self.read_body(10_000) or b"{}")
+            data = json_body(self, 10_000)
             chats.resolve_suggestion(m.group(1), bool(data.get("accept")), data.get("text"))
         except (ValueError, TypeError) as e:
             return self.send_json(400, {"error": str(e)})
@@ -23905,14 +23901,14 @@ def make_http_handler(cfg, chats):
     @routes.add("POST", "/memories/settings")
     def post_memories_settings(self, path, m):
         try:
-            return self.send_json(200, save_memory_settings(json.loads(self.read_body(1000) or b"{}")))
+            return self.send_json(200, save_memory_settings(json_body(self, 1000)))
         except (ValueError, TypeError) as e:
             return self.send_json(400, {"error": str(e)})
 
     @routes.add("POST", R(r"/chats/([^/]{1,64})/docs"))   # the user starts a document beside a chat
     def post_docs(self, path, m):
         try:
-            data = json.loads(self.read_body(2_000_000) or b"{}")
+            data = json_body(self, 2_000_000)
             lang = str(data.get("language", "")).lower()
             did = chats.create_doc(m.group(1), data.get("title", ""), data.get("text", ""),
                                    "code" if lang and lang not in ("markdown", "md", "text") else "text", lang, "user")
@@ -23923,7 +23919,7 @@ def make_http_handler(cfg, chats):
     @routes.add("POST", R(r"/docs/([0-9a-f]{10})"))   # the user's own edit from the side panel (base_version guards against overwriting Stella's)
     def post_root_3(self, path, m):
         try:
-            data = json.loads(self.read_body(2_000_000) or b"{}")
+            data = json_body(self, 2_000_000)
             if "revert" in data:
                 old = chats.doc_version_text(m.group(1), int(data["revert"]))
                 if old is None:
@@ -23948,7 +23944,7 @@ def make_http_handler(cfg, chats):
     @routes.add("POST", "/memories/learn")
     def post_memories_learn(self, path, m):
         try:
-            data = json.loads(self.read_body(2_000_000) or b"{}")
+            data = json_body(self, 2_000_000)
             started = time.time()
             result = learn_memories(data.get("messages") or [])
         except (ValueError, KeyError, urllib.error.URLError, OSError) as e:
@@ -23966,7 +23962,7 @@ def make_http_handler(cfg, chats):
     def post_quick(self, path, m):
         # Instant answers for simple requests; {"reply": null} means "ask the model"
         try:
-            data = json.loads(self.read_body(10_000) or b"{}")
+            data = json_body(self, 10_000)
             hit = quick_reply(data.get("text", ""), data.get("now", ""), bool(data.get("phone")))
         except (ValueError, TypeError, AttributeError, OverflowError, KeyError) as e:
             log(f"quick answer failed: {e}")
@@ -23991,7 +23987,7 @@ def make_http_handler(cfg, chats):
     @routes.add("POST", "/route")
     def post_route(self, path, m):
         try:
-            data = json.loads(self.read_body(200_000) or b"{}")
+            data = json_body(self, 200_000)
             return self.send_json(200, route_mode(data))
         except (ValueError, TypeError, AttributeError) as e:
             return self.send_json(400, {"error": f"bad request: {e}"})
@@ -23999,7 +23995,7 @@ def make_http_handler(cfg, chats):
     @routes.add("POST", "/context")
     def post_context(self, path, m):
         try:
-            data = json.loads(self.read_body(5_000_000) or b"{}")
+            data = json_body(self, 5_000_000)
             return self.send_json(200, plan_context(data))
         except (ValueError, TypeError, AttributeError) as e:
             return self.send_json(400, {"error": f"bad request: {e}"})
@@ -24007,7 +24003,7 @@ def make_http_handler(cfg, chats):
     @routes.add("POST", "/summarize")
     def post_summarize(self, path, m):
         try:
-            data = json.loads(self.read_body(10_000_000) or b"{}")
+            data = json_body(self, 10_000_000)
             started = time.time()
             summary = summarize_chat(str(data.get("previous", "")), data.get("messages") or [],
                                      "story" if data.get("style") == "story" else "work")
@@ -24020,7 +24016,7 @@ def make_http_handler(cfg, chats):
     @routes.add("POST", "/backups", "/backups/config", "/server/model", "/server/download")
     def post_backups(self, path, m):
         try:
-            data = json.loads(self.read_body(20_000) or b"{}")
+            data = json_body(self, 20_000)
             if path == "/backups":
                 return self.send_json(200, {"file": os.path.basename(backup_now()), **backups_status()})
             if path == "/backups/config":
@@ -24036,7 +24032,7 @@ def make_http_handler(cfg, chats):
     @routes.add("POST", "/reminders", Prefix("/reminders/"), Prefix("/lists/"), "/github")
     def post_reminders(self, path, m):
         try:
-            data = json.loads(self.read_body(200_000) or b"{}")
+            data = json_body(self, 200_000)
             if path == "/reminders":
                 due = int(data["due_at"]) if data.get("due_at") else _parse_when(data.get("when", ""))
                 return self.send_json(200, chats.add_reminder(data.get("text", ""), due, data.get("repeat", "none"),
@@ -24066,7 +24062,7 @@ def make_http_handler(cfg, chats):
     @routes.add("POST", "/modes")
     def post_modes(self, path, m):
         try:
-            data = json.loads(self.read_body(100_000) or b"{}")
+            data = json_body(self)
             return self.send_json(200, chats.save_mode(data))
         except (ValueError, TypeError, AttributeError) as e:
             return self.send_json(400, {"error": str(e)})
@@ -24074,7 +24070,7 @@ def make_http_handler(cfg, chats):
     @routes.add("POST", "/projects")
     def post_projects(self, path, m):
         try:
-            data = json.loads(self.read_body(100_000) or b"{}")
+            data = json_body(self)
             return self.send_json(200, chats.save_project(data))
         except (ValueError, TypeError, AttributeError) as e:
             return self.send_json(400, {"error": str(e)})
@@ -24082,7 +24078,7 @@ def make_http_handler(cfg, chats):
     @routes.add("POST", R(r"/projects/([0-9a-f]{12})/notes"))
     def post_notes_2(self, path, m):
         try:
-            data = json.loads(self.read_body(20_000) or b"{}")
+            data = json_body(self, 20_000)
             return self.send_json(200, chats.add_project_note(m.group(1), data.get("text", ""), "user"))
         except (ValueError, TypeError, AttributeError) as e:
             return self.send_json(400, {"error": str(e)})
@@ -24199,7 +24195,7 @@ def make_http_handler(cfg, chats):
     @routes.add("POST", "/pair/redeem", access="open")
     def post_pair_redeem(self, path, m):
         try:
-            code = json.loads(self.read_body(2000) or b"{}").get("code", "")
+            code = json_body(self, 2000).get("code", "")
         except ValueError:
             code = ""
         if not redeem_pair_code(code):
@@ -24370,7 +24366,7 @@ def make_http_handler(cfg, chats):
     @routes.add("POST", R(r"/chats/([^/]{1,64})/reply"))   # the server runs the whole reply, streamed as events
     def post_chat_reply(self, path, m):
         try:
-            data = json.loads(self.read_body(2_000_000) or b"{}")
+            data = json_body(self, 2_000_000)
         except ValueError as e:
             return self.send_json(400, {"error": f"bad request: {e}"})
         self.send_response(200)
@@ -24391,7 +24387,7 @@ def make_http_handler(cfg, chats):
     @routes.add("POST", R(r"/replies/([0-9a-f]{12})/answer"))   # the app's answer: a phone action's result, an OK
     def post_reply_answer(self, path, m):
         try:
-            data = json.loads(self.read_body(2_000_000) or b"{}")
+            data = json_body(self, 2_000_000)
         except ValueError as e:
             return self.send_json(400, {"error": f"bad request: {e}"})
         return self.send_json(200, {"ok": reply_answer(m.group(1), data.get("call_id"), data.get("answer"))})
@@ -24417,7 +24413,7 @@ def make_http_handler(cfg, chats):
     @routes.add("POST", "/personality")
     def post_personality(self, path, m):
         try:
-            return self.send_json(200, save_personality(json.loads(self.read_body(20_000) or b"{}")))
+            return self.send_json(200, save_personality(json_body(self, 20_000)))
         except (ValueError, TypeError, OSError) as e:
             return self.send_json(400, {"error": str(e)})
 
@@ -24428,7 +24424,7 @@ def make_http_handler(cfg, chats):
     @routes.add("POST", "/skills")   # add or change one of yours: {name, description, body, triggers}
     def post_skills(self, path, m):
         try:
-            s = skill_save(json.loads(self.read_body(SKILL_MAX * 4 + 4000) or b"{}"))
+            s = skill_save(json_body(self, SKILL_MAX * 4 + 4000))
         except (ValueError, TypeError, OSError) as e:
             return self.send_json(400, {"error": str(e)})
         return self.send_json(200, {"skill": s, "skills": skills_list()})
@@ -24439,9 +24435,6 @@ def make_http_handler(cfg, chats):
             return self.send_json(404, {"error": "that's not one of your skills (built-in skills can't be deleted)"})
         return self.send_json(200, {"skills": skills_list()})
 
-    def body_json(self, limit=200_000):
-        return json.loads(self.read_body(limit) or b"{}")
-
     # ---- The bigger model (34_deep_brain.py) --------------------------------------------------------------------
     @routes.add("GET", "/deep")
     def get_deep(self, path, m):
@@ -24450,7 +24443,7 @@ def make_http_handler(cfg, chats):
     @routes.add("POST", "/deep")   # {enabled, lane, idle_min, url}
     def post_deep(self, path, m):
         try:
-            return self.send_json(200, save_deep_settings(body_json(self)))
+            return self.send_json(200, save_deep_settings(json_body(self, 200_000)))
         except (ValueError, TypeError, OSError) as e:
             return self.send_json(400, {"error": str(e)})
 
@@ -24462,7 +24455,7 @@ def make_http_handler(cfg, chats):
     @routes.add("POST", R(r"/messages/([^/]{1,64})/rate"))   # {rating: 1 | -1 | 0, note}
     def post_rate(self, path, m):
         try:
-            d = body_json(self, 20_000)
+            d = json_body(self, 20_000)
             return self.send_json(200, rate_message(m.group(1), d.get("rating", 0), d.get("note", "")))
         except (ValueError, TypeError, sqlite3.Error) as e:
             return self.send_json(400, {"error": str(e)})
@@ -24479,7 +24472,7 @@ def make_http_handler(cfg, chats):
     @routes.add("POST", "/evals/run")   # {lane: fast | deep}
     def post_evals_run(self, path, m):
         try:
-            lane = "deep" if body_json(self, 2000).get("lane") == "deep" else "fast"
+            lane = "deep" if json_body(self, 2000).get("lane") == "deep" else "fast"
         except ValueError:
             lane = "fast"
         return self.send_json(200, {"started": start_evals(lane), "running": LEARN_STATE["eval"]})
@@ -24503,7 +24496,7 @@ def make_http_handler(cfg, chats):
     @routes.add("POST", "/self-check")
     def post_self_check(self, path, m):
         try:
-            return self.send_json(200, save_self_check_settings(body_json(self, 2000)))
+            return self.send_json(200, save_self_check_settings(json_body(self, 2000)))
         except (ValueError, OSError) as e:
             return self.send_json(400, {"error": str(e)})
 
@@ -24515,7 +24508,7 @@ def make_http_handler(cfg, chats):
     @routes.add("POST", "/jobs")   # add or change: {id?, name, prompt, repeat, time, weekday, date, enabled}
     def post_jobs(self, path, m):
         try:
-            return self.send_json(200, {"job": job_save(body_json(self, 20_000)), "jobs": jobs_list()})
+            return self.send_json(200, {"job": job_save(json_body(self, 20_000)), "jobs": jobs_list()})
         except (ValueError, TypeError, OSError) as e:
             return self.send_json(400, {"error": str(e)})
 

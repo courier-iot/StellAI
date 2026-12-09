@@ -237,7 +237,7 @@ def _monitor_routes(routes, cfg, chats):
     @routes.add("POST", "/monitors")   # add or change: {id?, kind, target, name, every_min, urgent, after, enabled}
     def post_monitor(self, path, m):
         try:
-            return self.send_json(200, monitor_save(json.loads(self.read_body(20_000) or b"{}")))
+            return self.send_json(200, monitor_save(json_body(self, 20_000)))
         except (ValueError, RuntimeError) as e:
             return self.send_json(400, {"error": str(e)})
 
@@ -256,7 +256,7 @@ def _monitor_routes(routes, cfg, chats):
     @routes.add("POST", "/quiet")   # {enabled, start, end}
     def post_quiet(self, path, m):
         try:
-            return self.send_json(200, save_quiet_settings(json.loads(self.read_body(10_000) or b"{}")))
+            return self.send_json(200, save_quiet_settings(json_body(self, 10_000)))
         except ValueError as e:
             return self.send_json(400, {"error": str(e)})
 

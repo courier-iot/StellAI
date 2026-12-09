@@ -76,7 +76,8 @@ DIAGRAM_RUNNER_CMD = None   # e.g. ["StellAI.exe", "--schemdraw-runner"] in the 
 
 
 def run_schemdraw_runner(src, out):
-    """Entry point for packaged apps: run the schemdraw sandbox in this (fresh) process."""
+    """Entry point for the packaged Windows app (windows/stellai_app.py): run the schemdraw sandbox in this (fresh)
+    process."""
     sys.argv = ["runner", src, out]
     exec(compile(SCHEMDRAW_RUNNER, "runner", "exec"), {"__name__": "__main__"})
 

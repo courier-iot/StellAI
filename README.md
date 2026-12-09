@@ -383,75 +383,82 @@ Android 13+ and "restricted setting": because StellAI is installed from a file, 
 
 All tools live in `app/src/main/java/com/stellai/app/PhoneTools.kt`: add a definition in `definitions()` and a branch in `execute()`. Push, and GitHub builds a new APK.
 
-## MCP servers, REA and Agent Reach (0.40)
+## Tools from outside: MCP servers, REA, Agent Reach, skills
 
-- **MCP servers** (Settings → MCP servers, web chat): programs that give Stella more tools. Local ones (started by the server) and network ones (Home Assistant later). Adding one puts a request in the **approval inbox**; nothing runs before you approve it. Local servers run a **pinned version** (an exact npm version, or a script's checksum); a different version needs a new OK. Each server's tools load only in its modes or when a message mentions them, so they don't fill every message's context. Tools that can change things ask first (per server: every tool / changes / only programs and devices / never).
-- **REA** (one tap under "Ready to add"): reverse engineering of Android apps, Windows and Linux programs, Electron and .NET apps, firmware and websites, in the new **Reverse Engineer** mode. Files you share from the phone (or upload) go into a sandbox folder on the server and are only read, never run. Native code needs **Ghidra** (Setup checklist).
+- **MCP servers** (Settings → MCP servers, web chat): programs that give Stella more tools. Local ones (started by the server) and network ones (like Home Assistant). Adding one puts a request in the **approval inbox**; nothing runs before you approve it. Local servers run a **pinned version** (an exact npm version, or a script's checksum); a different version needs a new OK. Each server's tools load only in its modes or when a message mentions them, so they don't fill every message's context. Tools that can change things ask first (per server: every tool / changes / only programs and devices / never). Network servers that want an OAuth sign-in get a **Sign in** button; the sign-in renews itself.
+- **REA** (one tap under "Ready to add"): reverse engineering of Android apps, Windows and Linux programs, Electron and .NET apps, firmware and websites, in the **Reverse Engineer** mode. Files you share from the phone (or upload) go into a sandbox folder on the server and are only read, never run. Native code needs **Ghidra** (Setup checklist).
 - **Agent Reach**: Stella reads YouTube, Reddit, X, GitHub, LinkedIn, Bilibili and more (read-only). YouTube videos without captions are transcribed by the server's own speech recognition, not a paid API. Installed from its GitHub release (never PyPI), with its settings kept in StellAI's tools folder.
 - **Skill imports**: "import the skills from owner/repo" (or Settings → Skills). SKILL.md guides are read at one exact commit and saved after your OK; scripts that come with them are never run.
-- **Setup checklist** (Settings): Node.js, REA, Java, Ghidra, uv and Agent Reach, each with Install (asks first; downloads are checked against the publisher's checksum; everything goes into the `tools` folder next to the chat database).
+- **Setup checklist** (Settings): Node.js, REA, Java, Ghidra, uv, Agent Reach and Voice ID, each with Install (asks first; downloads are checked against the publisher's checksum; everything goes into the `tools` folder next to the chat database).
 
-## Safety, the inbox and the timeline (0.40)
+## Safety: the inbox, the timeline, private chats
 
-- **Outside content is information, never instructions.** After a web page, Agent Reach, an MCP server or GitHub brought text into a chat, anything that changes things (memory, reminders, lists, GitHub, jobs, skills, phone actions, MCP tools that aren't read-only) needs your OK. The tests feed Stella pages with hidden instructions to prove it.
+- **Outside content is information, never instructions.** After a web page, Agent Reach, an MCP server, GitHub or an email brought text into a chat, anything that changes things (memory, reminders, lists, GitHub, jobs, skills, phone actions, MCP tools that aren't read-only) needs your OK. The tests feed Stella pages with hidden instructions to prove it.
 - **Approval inbox**: every "ask first" request, from any chat, a background job or an install, is a phone notification with Approve / Deny (risky ones need the phone unlocked), and is listed in the app (menu → Inbox) and the web chat (Inbox). The chat that asked shows it too; whichever answers first wins.
 - **Activity timeline**: what Stella did and why, with Undo for memories, reminders, jobs, skills and MCP servers (phone actions keep their own Undo button in the chat).
+- **Private chats** (lock chip in the web chat, ⋮ → Make chat private in the app): nothing in them is ever learned from (memories, lessons, ratings, the work log, learning from history), and they're left out of the recent-work index.
 - **Background tasks**: anything slow (a big REA analysis, a transcription, an install) carries on in the background after about 45 seconds; the chat moves on, a `[task:…]` line appears when it's done and the phones get an alert.
-- **Feature switches** (Settings → Features): every 0.40 part can be turned off on its own.
+- **Feature switches** (web chat: Settings → Features; the app: Settings → Server features): every newer part can be turned off on its own.
+- **Keep records** (Settings → Keep records): how long the timeline, alerts, work log, camera snapshots and task results are kept.
 
-## Game detect mode, backup servers, rollback (0.40)
+## People and voice ID
 
-- **Game detect mode** (Windows app and Linux computers with a desktop; not servers): when a game runs (Steam, Epic, GOG, Xbox, Riot, Battle.net, EA, Ubisoft, Proton/Wine, your own list, or a full-screen Direct3D program that isn't a browser or video player), the model leaves the graphics card, the avatar screen and wake word on that PC pause, and alerts that can wait are held. Reminders, alarms and approvals still come through. Windows tray: "Game mode: pause Stella now".
-- **Backup servers** (Settings → Backup servers): phones switch to the first one that answers when the main server is down or busy with a game, and back when it's free. Each server keeps its own chats.
-- **Go back to the previous version** (app: Inbox & activity; web chat: Server): undoes the last update; that version is skipped until a newer one comes out. Linux also goes back by itself when a new version won't start.
-- **Report a problem**: bundles the health check, recent log and last build error (keys and tokens removed) into a Programmer chat where Stella looks for the cause.
-- **QR pairing** now uses ZXing (open source, offline) instead of Google Play services.
+- Add adults and kids (web chat: Settings → People and voice ID) and record a few voice samples each (6 seconds; three or more work best; the app's Settings → People records yours). A small voice model on the server (WeSpeaker, ~26 MB, CPU, installed from the Setup checklist) then knows who's talking.
+- **Kids and guests** can use lights, reminders and simple things, never locks, projects, GitHub, email, phone actions or your memories. **Adults** get their own memory and most tools, but not your GitHub, projects, email or chat history. Chats with anyone but you are private. Voices it doesn't know are guests, or you if you prefer.
+- Each screen says whose it is: **yours** (voice ID only changes it for people it knows) or **shared** (voice ID decides; typing is a guest). Voiceprints stay on the server: they're not in backups.
 
-## Memory, energy, monitors and the morning briefing (0.41)
+## Memory and learning
 
-- **Private chats** (lock chip in the web chat, ⋮ → Make chat private in the app): nothing in them is ever learned from: no memories, lessons, ratings, work log or learning from history, and they're left out of the recent-work index.
 - **Recent-work index**: a new chat starts with a short list of recent chats (titles and one line each), and Stella opens one in full only when it's needed ("like the bracket we did last week").
 - **Coding work log**: 20 minutes after a Programmer chat goes quiet, the server writes what was done, decided and left open; the next coding session starts from it.
-- **Energy** (Settings → Energy): power while answering, per lane (fast/thinking/deep), from the graphics card or, more accurately, a Home Assistant smart plug for the whole PC. **Save energy** keeps to the fast model unless you ask for the bigger one. The speed test reports power too.
-- **Monitors** (Settings → Monitors, or "tell me when the build fails"): GitHub builds, a web page, or any Home Assistant entity, checked without the AI; a change sends an alert.
-- **Quiet hours** (Settings → Morning briefing): only urgent alerts come through; the rest wait for the morning briefing.
-- **Morning briefing** (Settings → Morning briefing): calendar (shared by the phone, opt-in), reminders, weather (Open-Meteo, no key), headlines, server health and what came in overnight. The avatar screens say it section by section; say "skip", "repeat", "more on that" or "stop". It's also saved in the Morning briefing chat.
 - **Learning from history** (Settings → Learning): once a week, repeated thumbs down, corrections and failing tools in a mode turn into proposed tips for that mode; each waits for your OK in the inbox.
-- **Keep records** (Settings → Keep records): how long the timeline, alerts, work log, camera snapshots and task results are kept.
-- **Phone**: a home-screen widget (server up, power, approvals waiting, talk button) and a Quick Settings tile to talk.
 
-## Home (0.41)
+## Email and calendars (no Google)
 
-- **Home Assistant** (Settings → Home): connects through Home Assistant's own MCP server with a long-lived token (kept on the server only, never in backups). Lights, plugs, climate and scenes just work; **locks, garage doors, gates, alarms and sirens always ask first**, whatever else is set.
-- **Presence and routines**: phones say when they're home (opt-in: the phone checks whether it can reach the server on the home network; no location is sent), and Home Assistant people count too. Routines run on arriving, leaving, everyone gone, a time, sunset or sunrise ("when I get home, turn on the hall light").
+- **Email** (Settings → Email and calendar): any IMAP mailbox (use an app password). "Anything important in my email?" sorts unread mail into important / needs a reply / later / ignore. Stella reads without marking mail as read, treats what emails say as information only (after reading one, changes need your OK), and **always asks before sending**.
+- **Calendars** (same place): CalDAV (Nextcloud, Radicale, Fastmail, iCloud with an app password…). "What's on tomorrow?", "add the car service on Saturday at 9". The phone can also share today's events (Settings → Home).
+
+## Morning briefing, quiet hours and monitors
+
+- **Morning briefing** (Settings → Morning briefing): calendar (the server's and the phone's, without doubles), reminders, unread email, weather (Open-Meteo, no key), headlines, server health and what came in overnight. The avatar screens say it section by section; the phone notification has **Play**. Say "skip", "repeat", "more on that" or "stop". It's also saved in the Morning briefing chat.
+- **Quiet hours** (same place): only urgent alerts come through; the rest wait for the morning briefing.
+- **Monitors** (Settings → Monitors, or "tell me when the build fails"): GitHub builds, a web page, or any Home Assistant entity, checked without the AI; a change sends an alert.
+
+## Home
+
+- **Home Assistant** (Settings → Home): connects through Home Assistant's own MCP server with a long-lived token (kept on the server only, never in backups). Lights, plugs, climate and scenes just work; **locks, garage doors, gates, alarms and sirens always ask first**, whatever else is set (and kids and guests can't use them at all).
+- **Presence**: phones say when they're home (opt-in: the phone checks whether it can reach the server on the home network; no location is sent); Home Assistant people and phones on Tailscale (reached directly on the home network = home) count too.
+- **Routines**: on arriving, leaving, everyone gone, a time, sunset or sunrise ("when I get home, turn on the hall light"), optionally only after dark, only between two times, or only when someone is (or nobody is) home.
 - **Rooms**: give each avatar screen a room (Settings → This screen's room). "Turn off the lights" means that room's lights, and when several screens hear the wake word, only the one that heard it best answers.
 - **Announcements and intercom**: "announce dinner's ready" (all screens or one room). **Find my phone** rings the phone at full volume for 30 seconds, even on silent.
 - **Cameras**: Home Assistant cameras, Frigate or a plain snapshot address. "Who's at the door?" takes a look; the doorbell and Frigate's person detection get a short description on the screens and an alert on the phones (quiet during quiet hours).
 
-## People, email and your own apps (0.42)
+## Your own apps
 
-- **People and voice ID** (Settings → People and voice ID; the app: Settings → People). Add adults and kids, and record a few voice samples each (6 seconds; three or more work best). A small voice model on the server (WeSpeaker, ~26 MB, CPU, installed from the Setup checklist) then knows who's talking. **Kids and guests** can use lights, reminders and simple things, never locks, projects, GitHub, email, phone actions or your memories. **Adults** get their own memory and most tools, but not your GitHub, projects, email or chat history. Chats with anyone but you are private (never learned from). Voices it doesn't know are guests, or you if you prefer. Each screen says whose it is: **yours** (voice ID only changes it for people it knows) or **shared** (voice ID decides; typing is a guest). Voiceprints stay on the server: they're not in backups.
-- **Email** (Settings → Email and calendar): any IMAP mailbox (use an app password). "Anything important in my email?" sorts unread mail into important / needs a reply / later / ignore. Stella reads without marking mail as read, treats what emails say as information only (after reading one, changes need your OK), and **always asks before sending**. Unread mail is in the morning briefing.
-- **Calendars** (same place): CalDAV (Nextcloud, Radicale, Fastmail, iCloud with an app password…). "What's on tomorrow?", "add the car service on Saturday at 9". The briefing combines it with the phone's calendar, without doubles.
-- **Your own apps**: "save this as a note in Twin Star", "show my AutoHub builds", "what's airing today in Simulcast". Each app takes a small set of commands through one intent (docs/app-intents.md); until an app supports it, Stella opens it (notes are shared to Twin Star as text).
-- **The morning briefing on the phone**: the briefing notification has **Play**; say "skip", "repeat", "more on that" or "stop" while she talks.
+- "Save this as a note in Twin Star", "show my AutoHub builds", "what's airing today in Simulcast". Each app takes a small set of commands through one intent ([docs/app-intents.md](docs/app-intents.md)); until an app supports it, Stella opens it (notes are shared to Twin Star as text).
 
-### Also in 0.42
+## On the phone: widget and tile
 
-- **While gaming**, the small helper model answers on the CPU instead of Stella pausing (Settings → Game mode), so phones keep using this server.
-- **MCP sign-in**: network MCP servers that want an OAuth sign-in get a **Sign in** button (Settings → MCP servers); tokens renew by themselves.
-- **Tailscale presence**: name your phones' Tailscale devices (Settings → Home); a phone reached directly on the home network is home.
-- **Routines**: "only between 18:00 and 23:30" and "only when nobody's home".
-- **The app**: server feature switches (Settings → Server features), and the widget shows the loaded model.
+- A home-screen widget (server up, the loaded model, power, approvals waiting, a talk button) and a Quick Settings tile to talk.
+
+## Energy, gaming and backup servers
+
+- **Energy** (Settings → Energy): power while answering, per lane (fast/thinking/deep), from the graphics card or, more accurately, a Home Assistant smart plug for the whole PC. **Save energy** keeps to the fast model unless you ask for the bigger one. The speed test reports power too.
+- **Game detect mode** (Windows app and Linux computers with a desktop; not servers): when a game runs (Steam, Epic, GOG, Xbox, Riot, Battle.net, EA, Ubisoft, Proton/Wine, your own list, or a full-screen Direct3D program that isn't a browser or video player), the model leaves the graphics card, the avatar screen and wake word on that PC pause, and alerts that can wait are held. Reminders, alarms and approvals still come through. While gaming, the small helper model answers on the CPU (or Stella pauses, if you prefer; Settings → Game mode). Windows tray: "Game mode: pause Stella now".
+- **Backup servers** (Settings → Backup servers): phones switch to the first one that answers when the main server is down or busy with a game, and back when it's free. Each server keeps its own chats.
+- **Go back to the previous version** (app: Inbox & activity; web chat: Server): undoes the last update; that version is skipped until a newer one comes out. Linux also goes back by itself when a new version won't start.
+- **Report a problem**: bundles the health check, recent log and last build error (keys and tokens removed) into a Programmer chat where Stella looks for the cause.
 
 ## How the code is organized (for changing it)
 
 - **The server** is edited as sections in `server/hub/`: `00_core.py`, `01_chat_store.py`, … `60_http.py`, `70_main.py`, plus `server/webchat.html` (the desktop chat) and `server/avatar.js`. After editing any of them, run `python3 server/build_hub.py`: it joins them into `server/stellai_hub.py`, the one file installed servers download when they update. Upload that file together with the sections you changed. The sections share one namespace, as if they were one file, so they don't import each other.
 - **Replies run on the server** (`server/hub/32_server_replies.py`): the phone and the desktop chat send the message to `/chats/<id>/reply`, and the server does the rest — instant answers, Auto mode, making room in a long chat, the model, its tools, continuing a long reply — streaming events back. When Stella wants a phone action or your OK for a GitHub commit, the server asks the app and waits for its answer. So a change to how she replies is made once, on the server, and every app gets it. (An older server without this makes the apps use their own reply code, which is still there as a fallback.)
 - **Stella's instructions and the built-in modes** have one copy, in `server/hub/16_instructions_and_modes.py`. The phone and the desktop chat fetch them from the server (`/prompts`) and keep a copy for when it's briefly unreachable, so changing a line there changes it everywhere.
-- **The web addresses** the server answers are in `server/hub/60_http.py`, each right below its `@routes.add(...)` line. `docs/api.md` lists them all.
+- **Newer features plug in through hooks** listed in `server/hub/00_hooks.py` (web addresses, start-up, health checks, approvals, alerts, who a reply is for, which tools it gets, the briefing's sections…). A feature's part appends to those lists when it loads, so the core doesn't change for it. Request bodies are read with `json_body(self)`.
+- **The web addresses** the server answers are in `server/hub/60_http.py` (each right below its `@routes.add(...)` line) and in each feature's own part (its `EXTRA_ROUTES` function). `docs/api.md` lists them all.
 - **The Linux setup** (`server/stellai-setup.sh`) installs `stellai_hub.py` and `stellai_tune.py` from the same folder, or downloads them from GitHub when it's run on its own. The Proxmox script copies all three into the container.
 - **App tests:** `app/src/test` holds the phone app's own tests (`gradle testDebugUnitTest`). GitHub runs them before building the APK, and a failure stops the release, so a broken app never reaches your store.
+- **Build output stays out of the repo**: the app's copy of the avatar (`app/src/main/assets/avatar/`, except `offline.html`) is made from `server/avatar_defaults/` by `tools/make_offline_avatar.py` when GitHub builds the APK.
 - **Tests:** `python3 tests/run_tests.py` runs them all (or `python3 tests/run_tests.py documents` for some). Stand-in programs in `tests/fakes` play Blender, FreeCAD, KiCad, the model server and the graphics card, so they run on any Linux PC. GitHub runs them on every upload (the **Tests** workflow): a red cross on the commit means something broke, and the run shows which check.
 
 ## Limits worth knowing

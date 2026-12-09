@@ -148,7 +148,7 @@ def _skill_import_routes(routes, cfg, chats):
     @routes.add("POST", "/skills/imports")   # {repo, ref?, names?} or {repo, check_update: true}
     def post_skill_imports(self, path, m):
         try:
-            d = json.loads(self.read_body(100_000) or b"{}")
+            d = json_body(self)
             if d.get("check_update"):
                 return self.send_json(200, skill_import_check_update(_repo({"repo": d.get("repo")})))
             return self.send_json(200, skill_import_request(d.get("repo"), d.get("ref") or "", d.get("names") or None))

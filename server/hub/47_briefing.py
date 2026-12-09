@@ -7,8 +7,6 @@
 # tells the phones it's ready. Everything is gathered without the AI; the model only words it (a plain version is
 # used if the model isn't available).
 BRIEFING_SECTIONS = ["calendar", "reminders", "weather", "news", "server", "alerts"]   # later parts add more
-BRIEFING_EXTRA = {}       # section id -> function() returning its facts (0.42: email)
-CALENDAR_EXTRA = []       # functions() returning today's events [{title, start|all_day}] (0.42: CalDAV)
 SECTION_TITLES = {"calendar": "Today's calendar", "reminders": "Reminders", "weather": "Weather", "news": "News",
                   "server": "Your server", "alerts": "While you slept"}
 BRIEFING_CHAT = "briefing"
@@ -264,21 +262,21 @@ def _briefing_routes(routes, cfg, chats):
     @routes.add("POST", "/briefing")   # settings {enabled, time, days, sections, off, news_topics, speak, room}
     def post_briefing(self, path, m):
         try:
-            return self.send_json(200, save_briefing_settings(json.loads(self.read_body(20_000) or b"{}")))
+            return self.send_json(200, save_briefing_settings(json_body(self, 20_000)))
         except ValueError as e:
             return self.send_json(400, {"error": str(e)})
 
     @routes.add("POST", "/briefing/now")
     def post_briefing_now(self, path, m):
         try:
-            d = json.loads(self.read_body(10_000) or b"{}")
+            d = json_body(self, 10_000)
             return self.send_json(200, make_briefing(str(d.get("name") or "Stella")))
         except ValueError as e:
             return self.send_json(409, {"error": str(e)})
 
     @routes.add("POST", "/briefing/calendar")   # from the phone: {"date": "2026-12-09", "events": [{title, start, end, all_day}]}
     def post_briefing_calendar(self, path, m):
-        d = json.loads(self.read_body(100_000) or b"{}")
+        d = json_body(self)
         ev = [{"title": str(e.get("title") or "")[:120], "start": str(e.get("start") or "")[:5],
                "end": str(e.get("end") or "")[:5], "all_day": bool(e.get("all_day"))}
               for e in d.get("events") or [] if isinstance(e, dict)][:30]
@@ -287,7 +285,7 @@ def _briefing_routes(routes, cfg, chats):
 
     @routes.add("POST", "/home/place")   # {lat, lon, place, units}
     def post_home_place(self, path, m):
-        d = json.loads(self.read_body(10_000) or b"{}")
+        d = json_body(self, 10_000)
         try:
             lat, lon = float(d["lat"]), float(d["lon"])
             if not (-90 <= lat <= 90 and -180 <= lon <= 180):

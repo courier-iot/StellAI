@@ -169,7 +169,7 @@ def _energy_routes(routes, cfg, chats):
     @routes.add("POST", "/energy")   # {save_energy, power_sensor}
     def post_energy(self, path, m):
         try:
-            return self.send_json(200, save_energy_settings(json.loads(self.read_body(10_000) or b"{}")))
+            return self.send_json(200, save_energy_settings(json_body(self, 10_000)))
         except ValueError as e:
             return self.send_json(400, {"error": str(e)})
 

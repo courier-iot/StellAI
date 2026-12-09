@@ -555,8 +555,6 @@ DOCTOR_EXTRAS.append(_mail_doctor)
 
 
 def _mail_routes(routes, cfg, chats):
-    def body(self):
-        return json.loads(self.read_body(100_000) or b"{}")
 
     @routes.add("GET", "/mail")
     def get_mail(self, path, m):
@@ -565,7 +563,7 @@ def _mail_routes(routes, cfg, chats):
     @routes.add("POST", "/mail")   # {imap: {host, port, user, password, tls}, smtp: {…}, from, folder, caldav: {urls, user, password}}
     def post_mail(self, path, m):
         try:
-            return self.send_json(200, save_mail_settings(body(self)))
+            return self.send_json(200, save_mail_settings(json_body(self)))
         except (ValueError, TypeError) as e:
             return self.send_json(400, {"error": str(e)})
 

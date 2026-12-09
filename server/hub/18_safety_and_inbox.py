@@ -47,35 +47,6 @@ FEATURE_LABELS = {
     "people": "Voice ID and profiles", "mail": "Email and calendars (IMAP, CalDAV)",
 }
 EXT = {"ready": False, "lock": threading.Lock()}
-EXTRA_ROUTES = []          # functions(routes, cfg, chats) that add web addresses (see 60_http.py)
-EXTRA_SELF_TESTS = []      # functions() run by --self-test after the built-in checks
-DOCTOR_EXTRAS = []         # functions(add) adding health-check lines (add(name, "ok"|"warn"|"fail", detail, fix))
-EXTRA_STARTUP = []         # functions(cfg) run once the hub is set up (not on a signpost left after a move)
-REPLY_STARTERS = []        # functions(run) run before each server reply (0.42: who is talking)
-TOOL_FILTERS = []          # functions(data, name) -> False hides a tool from this reply (0.42: profiles)
-TOOL_GATES = []            # functions(data, conv_id, name, args) -> None, or (result, summary) used instead of running
-TRANSCRIBE_EXTRAS = []     # functions(pcm, rate) -> dict added to /transcribe's answer (0.42: who spoke)
-REPLY_URL_HOOKS = []       # functions(run) -> another model address for the quick lane, or "" (0.42: gaming)
-
-
-def tool_visible(data, name):
-    for f in TOOL_FILTERS:
-        try:
-            if f(data or {}, name) is False:
-                return False
-        except Exception as e:   # noqa: BLE001 - a broken filter never hides everything
-            log(f"tool filter failed ({e})")
-    return True
-
-
-def tool_gate(data, conv_id, name, args):
-    for g in TOOL_GATES:
-        r = g(data or {}, conv_id, name, args)
-        if r is not None:
-            return r
-    return None
-
-
 def _ext_path(name):
     return os.path.join(MOVE["base"] or ".", name)
 
@@ -153,9 +124,6 @@ def _now_ms():
 
 # ---- Inbox: approvals and alerts, with a long poll for phones ------------------------------------------------------
 INBOX = {"cond": threading.Condition(), "seq": 0, "waiting": {}, "actions": {}}
-APPROVAL_CHECKS = []              # fn(tool name, args) -> True when this call must ask first (Home security devices)
-ALERT_HOLDERS = []                # fn(title, text, kind, conv_id, urgent) -> True to hold the alert for later
-APPROVAL_HANDLERS = {}            # tool name -> fn(args, approved) for requests that aren't waited on (installs)
 APPROVAL_WAIT_CHAT = 600          # seconds a chat waits (the request stays in the inbox until it expires)
 APPROVAL_WAIT_UNATTENDED = 1800   # jobs and background work wait longer: nobody is looking at a screen
 APPROVAL_KEEP_MS = 7 * 86400_000

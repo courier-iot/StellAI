@@ -623,8 +623,6 @@ def home_status():
 
 
 def _home_routes(routes, cfg, chats):
-    def body(self):
-        return json.loads(self.read_body(100_000) or b"{}")
 
     @routes.add("GET", "/home")
     def get_home(self, path, m):
@@ -633,7 +631,7 @@ def _home_routes(routes, cfg, chats):
     @routes.add("POST", "/home/assistant")   # {url, token, presence_entities}
     def post_home_assistant(self, path, m):
         try:
-            d = body(self)
+            d = json_body(self)
             if isinstance(d.get("presence_entities"), list):
                 cur = _read_json("home-assistant.json", {})
                 cur["presence_entities"] = [e for e in d["presence_entities"] if re.fullmatch(r"(person|device_tracker)\.[a-z0-9_]+", str(e))]
@@ -654,7 +652,7 @@ def _home_routes(routes, cfg, chats):
 
     @routes.add("POST", "/presence")   # from phones: {"device": "Pixel 8a", "home": true}
     def post_presence(self, path, m):
-        d = body(self)
+        d = json_body(self)
         return self.send_json(200, presence_update(d.get("device"), bool(d.get("home"))))
 
     @routes.add("GET", "/presence")
@@ -664,7 +662,7 @@ def _home_routes(routes, cfg, chats):
     @routes.add("POST", "/routines")
     def post_routine(self, path, m):
         try:
-            return self.send_json(200, routine_save(body(self)))
+            return self.send_json(200, routine_save(json_body(self)))
         except ValueError as e:
             return self.send_json(400, {"error": str(e)})
 
@@ -684,13 +682,13 @@ def _home_routes(routes, cfg, chats):
     @routes.add("POST", "/cameras")   # {"cameras": [{name, source, entity|url+camera, doorbell, people, room}]}
     def post_cameras(self, path, m):
         try:
-            return self.send_json(200, {"cameras": save_cameras(body(self).get("cameras"))})
+            return self.send_json(200, {"cameras": save_cameras(json_body(self).get("cameras"))})
         except ValueError as e:
             return self.send_json(400, {"error": str(e)})
 
     @routes.add("POST", "/announce")   # {text, room, phones}
     def post_announce(self, path, m):
-        d = body(self)
+        d = json_body(self)
         try:
             return self.send_json(200, {"ok": announce(d.get("text"), d.get("room") or "", bool(d.get("phones")))})
         except ValueError as e:
@@ -698,7 +696,7 @@ def _home_routes(routes, cfg, chats):
 
     @routes.add("POST", "/avatar/wake")   # a screen heard the wake word: {"screen", "level", "room"} -> {"answer": bool}
     def post_avatar_wake(self, path, m):
-        d = body(self)
+        d = json_body(self)
         return self.send_json(200, {"answer": wake_claim(d.get("screen") or "", d.get("level") or 0, d.get("room") or "")})
 
 

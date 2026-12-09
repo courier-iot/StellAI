@@ -741,11 +741,6 @@ class KokoroTTS:
 KOKORO = KokoroTTS()
 
 
-
-def _tts_speakable_ok():
-    return bool(piper_exe()) and os.path.isfile(_avatar_path("voices", avatar_config()["voice"] + ".onnx"))
-
-
 class PhraseCache:
     """Short spoken phrases ("Okay.", "Reminder set.") are kept as audio, so repeats don't run the voice engine."""
     MAX_CHARS, MAX_ITEMS, MAX_BYTES = 90, 150, 24_000_000

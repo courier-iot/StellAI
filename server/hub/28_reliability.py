@@ -8,7 +8,6 @@ SETTINGS_IN_BACKUP = ("personality.json", "memory-settings.json", "self-check.js
                       "agent-reach.json", "auto-modes.json", "retention.json", "energy.json", "monitors.json",
                       "quiet-hours.json", "briefing.json", "home.json", "mode-tips.json", "home-assistant.json",
                       "routines.json", "cameras.json", "people.json", "profile-memory.json", "mail.json")
-HEALTH_EXTRAS = []      # functions() -> dict merged into GET /health (game mode says it's busy there)
 
 
 def _doctor_new_parts(add):
@@ -203,9 +202,6 @@ def report_problem(note="", name="Stella"):
 
 
 def _reliability_routes(routes, cfg, chats):
-    def body(self, limit=200_000):
-        return json.loads(self.read_body(limit) or b"{}")
-
     @routes.add("GET", "/features")
     def get_features(self, path, m):
         return self.send_json(200, features_payload())
@@ -213,7 +209,7 @@ def _reliability_routes(routes, cfg, chats):
     @routes.add("POST", "/features")   # {"mcp": false, …}
     def post_features(self, path, m):
         try:
-            out = save_features(body(self))
+            out = save_features(json_body(self, 200_000))
         except ValueError as e:
             return self.send_json(400, {"error": str(e)})
         timeline_add("settings", "Features changed")
@@ -237,7 +233,7 @@ def _reliability_routes(routes, cfg, chats):
     @routes.add("POST", R(r"/approvals/([0-9a-f]{10})"))   # {"approved": true|false, "by": "phone"}
     def post_approval(self, path, m):
         try:
-            d = body(self)
+            d = json_body(self, 200_000)
         except ValueError as e:
             return self.send_json(400, {"error": str(e)})
         ok = approval_decide(m.group(1), bool(d.get("approved")), str(d.get("by") or "app"))
@@ -290,7 +286,7 @@ def _reliability_routes(routes, cfg, chats):
     @routes.add("POST", "/failover")   # {"servers": [{name, url, key}]} or {"test": true}
     def post_failover(self, path, m):
         try:
-            d = body(self)
+            d = json_body(self, 200_000)
             return self.send_json(200, failover_test() if d.get("test") else save_failover(d))
         except ValueError as e:
             return self.send_json(400, {"error": str(e)})
@@ -298,7 +294,7 @@ def _reliability_routes(routes, cfg, chats):
     @routes.add("POST", "/report")   # {"note": "what went wrong", "name": "Stella"}
     def post_report(self, path, m):
         try:
-            d = body(self)
+            d = json_body(self, 200_000)
             return self.send_json(200, report_problem(str(d.get("note") or ""), str(d.get("name") or "Stella")))
         except (ValueError, sqlite3.Error) as e:
             return self.send_json(400, {"error": str(e)})

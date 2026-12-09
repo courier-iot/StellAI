@@ -199,7 +199,7 @@ def _oauth_routes(routes, cfg, chats):
     @routes.add("POST", R(r"/mcp/([a-z][a-z0-9-]{1,23})/oauth"))   # {redirect, client_id?, client_secret?} -> {url}
     def post_oauth(self, path, m):
         try:
-            b = json.loads(self.read_body(20_000) or b"{}")
+            b = json_body(self, 20_000)
             return self.send_json(200, oauth_start(m.group(1), str(b.get("redirect") or ""),
                                                    str(b.get("client_id") or ""), str(b.get("client_secret") or "")))
         except (ValueError, urllib.error.URLError, OSError) as e:

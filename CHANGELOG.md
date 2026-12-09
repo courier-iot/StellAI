@@ -1,0 +1,133 @@
+# StellAI changelog
+
+Newest first. What's still open is in [TODO.md](TODO.md).
+
+## 0.42.1
+
+**Changed**
+- Cleanup: the extension hooks are in one file (`server/hub/00_hooks.py`), all web addresses read JSON bodies with one helper, unused code is removed, `TODO.md` lists only what's open (this file has the rest), and the README is grouped by topic.
+- Release zips leave out build output: the app's copy of the avatar is made by GitHub Actions (`tools/make_offline_avatar.py`) and was being uploaded by mistake.
+
+**Removed**
+- Unused code: `slot_done` and `_tts_speakable_ok` (server), `jsonArrayOf` and `HubApi.deleteDoc` (app).
+
+## 0.42.0 (Release 5, "People")
+
+- **Voice ID and profiles**: the owner, adults and kids, each with a few voice samples; unknown voices are guests. Kids and guests never get locks, projects, GitHub, email, phone actions or the owner's memories; adults get their own memory; chats with anyone but the owner are never learned from. Each screen is the owner's or shared.
+- **Email (IMAP/SMTP) and calendars (CalDAV)** without Google: unread, search, read, sorting by importance; sending always asks first; unread mail and server calendars in the morning briefing.
+- **The user's own apps** through one documented intent (`docs/app-intents.md`).
+- The briefing on the phone (Play, with "skip / repeat / more on that / stop"), People and server feature switches in the app's Settings.
+- Leftovers: the small helper model answers while gaming; OAuth sign-in for MCP servers; Tailscale presence; routine time windows and "only when nobody's home"; the loaded model on the widget.
+
+## 0.41.0 (Releases 3 and 4, "Home")
+
+- Private chats, the recent-work index, the coding work log, record keeping, energy (graphics card or a smart plug) with "Save energy", monitors, quiet hours, the morning briefing with voice controls, learning from history, the home-screen widget and Quick Settings tile.
+- Home Assistant (security devices always ask), presence and routines, rooms and wake-word arbitration, announcements, find my phone, cameras and the doorbell.
+
+## 0.40.0–0.40.1 (Releases 1 and 2)
+
+- **MCP client** (stdio, streamable HTTP, SSE), install approval, pinned versions, ask-first tools, per-mode loading.
+- **REA + Reverse Engineer mode**, a sandbox for shared files; **Agent Reach** tools; **skill imports** from GitHub.
+- **Outside-content guard**, **approval inbox** (phone notifications), **activity timeline** with Undo, **background tasks**.
+- **Feature switches**, **rollback**, **backup servers (failover)**, **Report a problem**, **setup checklist**, backups of the new settings.
+- **Game detect mode** (Windows app, Linux desktops), **share to Stella**, **ZXing** instead of Google's scanner.
+
+## 0.38.0–0.39.0: Linux server window, updates and security
+
+- **One StellAI window** instead of six menu entries; logs saved and shown, the window stays open on a crash.
+- **Updates without the full setup**: from releases only, every file checked against the release's checksums.
+- **Update engine**: llama.cpp and whisper.cpp built in the background, switched in only if they work, rolled back by themselves.
+- **Extras without the full setup** (`--extras`), and the setup remembers last time's choices.
+- **Stella's own account** (`stellai`, `/opt/stellai`), firewall on, wrong-key blocking, one-time browser codes, security health check.
+- **Keep awake** while Stella runs; **port fallback** when 8080 is taken.
+
+## 0.37.0: Avatar everywhere
+
+- **Avatar on the phone without the server**: the app carries Stella (phone-sized), her animations and the 3D library (`tools/make_offline_avatar.py`, run by Actions); the avatar screen uses them when the server can't be reached, with the phone's own voice and a made-up mouth rhythm.
+- **3D Stella is the default look** (once, also when her file was already uploaded); identical files in the bin are listed once.
+- **Framing**: measured in her rest pose once she's in place; framed from the top of her hair; tall phone screens show more of her instead of cutting her head off.
+- **Avatar settings on phones**: names above their dropdowns, nothing wider than the screen.
+- **Auto mode**: telling her about something ("I finished the 3D model") only suggests; one mention without a request only suggests; Relaxed / Normal / Eager.
+
+## 0.36.0: Port clash
+
+- **The AI moves off a busy port** (Windows): if another program has 8080, the model starts on the next free port (saved), the hub reports it at `/health` (`llama_port`), phones follow after checking the model really answers there; the firewall rule gets the new port (one admin prompt).
+- The model's status no longer counts a 404 as "running"; the speed test names who answered instead of "not reachable", and its speaking figure no longer rounds 0.6x up to "1x faster" (and Kokoro is warmed up first, like Piper).
+
+## 0.34.0–0.35.0: Stella's own look
+
+- **Stella ships with StellAI**: `server/avatar_defaults/` (Stella.vrm and her clips); every server adds them to its bin once and she becomes the character.
+- **New moments**: wake (jumpscare: screen opens or wakes after 5+ min, first chat of the morning, alarms, on request), hello/goodbye (peace), dance (twirl), bored (finger guns).
+- **Wake-up alarms she rings herself** (`set_wake_alarm`): tone, voice and jumpscare on avatar screens; "I'm up" / "Snooze"; phones ring them as reminders.
+- **avatar_gesture tool**: "do a twirl", "scare me". **Shy idle stance**: hands clasped, toes in, weight moving hip to hip.
+- **Unity animations** (0.35.0): `tools/unity2vrma.py` converts Unity Humanoid clips / .unitypackage to .vrma; Cute surprise and Sleeping/waiting (start, loop, get up) ship with her.
+- **Bored and asleep actually come** (0.35.0): idle gestures no longer reset the quiet clock.
+
+## 0.32.0–0.33.0: On-phone brain
+
+- **Offline brain on the phone**: llama.cpp's llama-server built for Android in GitHub Actions; picks a model for the phone's memory on first start; Server / Auto / This phone.
+- **Finds better models on its own**: weekly Hugging Face search of trusted uploaders, asks before downloading. **Manual models**: a .gguf from storage or a Hugging Face link.
+- **Careful downloads**: Wi-Fi only by default (mobile data allowed in Settings or per download), resume, checksum.
+- **Instant phone commands offline** (0.32.4): open apps, timers, alarms… without the model.
+- **Speech without the server** (0.33.0): whisper.cpp on the phone, English, three sizes.
+
+## 0.30.0–0.31.0: Working more like Claude on small hardware
+
+- **Tools on demand**: only the tools a message needs, plus `load_tools`; tools used stay, offered-but-unused ones don't pile up, and a mode switch drops the old mode's tools.
+- **Checked tool calls**: arguments repaired and checked against each tool's schema; a call that can't be fixed goes back to her with the exact problem.
+- **Ask, then wait**: a reply that asks the user something ends the turn, even if she also called tools.
+- **Plan, act, check**: a checklist in the chat for multi-step work, retry once on a failed step, then stop and explain.
+- **Skills**: built-in how-to guides (FreeCAD part, Blender model, KiCad board, research, debugging, GitHub fixes) plus your own, in Settings → Skills.
+- **Sooner, stricter memory learning**: a few minutes after a chat goes quiet, only what you said, updates instead of near-copies.
+- **Personality box** (Settings → Stella): your own description replaces her default character on every device.
+- **A bigger brain on demand** (0.31.0): a mixture-of-experts model in system RAM for design work, plans and repeated failures; loads on demand, leaves memory when idle; or on another computer.
+- **Her own test set**, **learning from corrections**, **checking long answers** (0.31.0).
+- **Draft-model speed-up** (Windows Test & tune), **saved chat memory** (llama-server slots), **background jobs**, a **real browser tool** (headless Edge/Chrome, read-only), **interrupting her by talking** (0.31.0).
+
+## 0.27.0–0.29.0: Cleanup
+
+- **Tests in the project** (0.27.0): `tests/run_tests.py`, run by GitHub on every upload.
+- **No copies inside other files** (0.27.0): the setup installs the real hub and catalog; the hub is built from its sections by `server/build_hub.py`.
+- **The server in sections** (0.27.0): `server/hub/*.py`, and one route table for its web addresses (`docs/api.md`).
+- **One copy of Stella's instructions and modes** (0.27.0): on the server (`/prompts`), cached by the apps.
+- **App cleanup** (0.28.0): app tests before every release, Cancel/Undo buttons on phone actions, up-to-date messages and Check for updates, Settings in folding groups, the chat screen split into five files.
+- **The reply loop on the server** (0.29.0): `POST /chats/<id>/reply` runs the whole reply and streams events; the phone runs only phone actions and asks for approvals.
+
+## 0.24.0–0.26.0: Long chats and working more like Claude
+
+- **Bigger context windows** (0.14.1): 32K for 4B, 16–64K for 9B, 64K for 35B on a graphics card, sized so the model stays on the card; 8–16K without one.
+- **Long chats** (0.24.0): background rolling summaries on the server (from ~60% full, newest ~35% kept, old summaries folded in), `recall_chat` for the exact earlier words of the same chat, pinned notes per chat (Stella pins decisions herself; never summarized).
+- **Memory review, code runner, working style, conveniences** (0.25.0): the server learns from quiet chats into a keep/drop list (or saves, or off); `run_python` with plots, time/memory limits and no network; a direct, one-question, honest working style; long replies continue by themselves; Continue in a new chat.
+- **Documents beside the chat** (0.26.0): long code and chapters live in a side panel Stella edits by section or passage, with versions; the chat keeps a reference.
+
+## 0.12–0.23
+
+- **Move Stella + server/client/both** (0.23.0): "move yourself to the server" by voice (Tailscale names or addresses, confirmation, same-account check), the package restored on the new server with the API key, the old server as a signpost that redirects phones, browsers and avatar screens, then a client; avatar announcements. Setup's first question: server only, client only (finds servers on Tailscale) or both, on Linux and Windows.
+- **Proxmox + install guides** (0.22.0): `stellai-proxmox.sh` (host NVIDIA driver with DKMS, Ubuntu LXC with the cards, /dev/net/tun, nesting for Docker, then the normal setup); container-aware setup; start-at-boot service; health check catches driver version mismatches; step-by-step guides for Linux and Proxmox.
+- **Setup screens + model catalog + helper** (0.21.0): Linux menu screens and Windows setup window (cards, memory budget, ranked models, conversation length, helper, extras, summary); shared catalog with exact Hugging Face files; helper model for background jobs; test run that sizes the context and keeps MTP only if faster; RAM prompt cache.
+- **Auto mode + circuits as code** (0.20.0): General chats switch modes by themselves (sticky, learns from corrections, chips to redo or pin, topic lanes, "back to …"); PCB Designer writes circuits in SKiDL, places them wide, autoroutes with Freerouting, and keeps recipes, confirmed pinouts and notes.
+- **CAD Designer + PCB Designer** (0.19.0): FreeCAD and KiCad modes with versioned, measured, pictured steps; rules checks explained; fab exports; STEP hand-offs between PCB, CAD and Blender.
+- **More phone powers** (0.17.0–0.18.0): turn off alarms and timers, next alarm, music control / now playing / play by name, volumes per stream, silent and Do Not Disturb, brightness, notifications, contacts, calendar reading, settings panels; "play ..." goes to Stellar Disc by default; "download ..." sends songs to Stellar Disc's Uplink.
+- **Picture to model** (0.16.0): reference pictures per 3D workspace; photo-to-3D shapes with Hunyuan3D-2 mini / multi-view on the NVIDIA card; `LLAMA_GPUS` keeps Stella on one card.
+- **3D Modeler mode** (0.15.0): Blender kept running in the background on the server; each step is a checked bpy script saved as a new version, with measured changes, four-angle renders and a vision check; revert, history, export (glb/fbx/obj/stl/vrm/blend).
+- **Speed test, instant timers and alarms, security** (0.14.0): measured reading/writing/waking/hearing/speaking with a comparison to the last run; phone timers and alarms without the model; firewall limited to the home network and Tailscale; replace-the-API-key command; wrong keys logged; Android backup off.
+- **Lighter on resources** (0.13.1): instant answers without the model (time, date, sums, lists, clear reminders); the model sleeps after 30 idle minutes; vision on the CPU for graphics cards under 8 GB; a lighter 3D character for phones and light-mode screens; silence skips Whisper; repeated short phrases are cached as audio.
+- **Avatar screens on phones** (0.12.4–0.12.5): each screen speaks only its own conversations; subtitles below or beside her (or film-style, or off); no flicker on touch; the phone app stays connected in the background.
+- **Line icons instead of emoji** in the Android app; **Kokoro voice on Windows** (falls back to Piper).
+- **Natural voice conversations**: spoken reply style, smarter end-of-speech, transcribing while you talk, speaking sooner, "let me check" acknowledgements, follow-ups without the wake word, interrupt by talking, speech-friendly text, sound-based mouth shapes.
+
+## Before 0.12
+
+- **Avatar animations, wake word, light mode, height**: built-in gestures plus uploaded .vrma/Mixamo .fbx with when-to-play; wake word in the browser (openWakeWord via ONNX Runtime Web); automatic light mode on a Pi; height (default 5′8″); CM5/Raspberry Pi display setup script.
+- **Avatar screen**: full-screen orb or 3D VRM character with Piper voice and lip sync; on the server PC, a spare phone/tablet (app), any browser or a Raspberry Pi kiosk; speaks replies from every device.
+- **Package autodetect**: installers pick packages for the distribution, GPU, driver and runtimes.
+- **Server screen** (status, model switching and downloads), **health check** (`stellai-doctor`), **nightly backups** (keeps 14) with one-step restore, **search past chats** (keyword + meaning).
+- **Hardware tuning**: client mode for slow machines; best 35B quality for RAM + GPU; automatic GPU fitting; thread split; GPU Whisper; Auto thinking; Qwen's recommended sampling.
+- **Desktop web chat** at port 8092 with the same synced chats, modes, projects, library, reminders, photos, diagrams and context refresh.
+- **Smarter file search + library** (meaning + keywords), **reminders and lists** on all phones, **web search** (SearXNG or DuckDuckGo, pages and PDFs), **GitHub access** (read, search, logs; commits to a new branch and pull requests after approval).
+- **Smaller, faster prompts**: only the tools and memories a message needs; stable instructions so the model server reuses its cache. A "hello" costs ~1K tokens of overhead instead of ~3K.
+- **Modes (mindsets)**: General, Programmer, Writer, Electronics, Tutor, Brainstorm plus your own.
+- **Automatic updates** (Linux and Windows, when Stella is idle, keeping all data), **projects** (instructions, notes and files per project), **context refresh** with a context meter.
+- **Windows installer (preview)** with a tray app and a QR code to pair phones; **QR pairing**.
+- **Long-term memory**, **photo input**, **message actions**, **custom wake words**, **formatted replies with code blocks**, **engineering calculator tools**, **diagrams in chat** (schemdraw, Mermaid, WaveDrom).
+- The beginning: a local model server (GPU and CPU builds), the phone app (chat, phone actions, voice commands, spoken replies), wake word and default-assistant support, chat sync over Tailscale, the StellAI/Stella names, the space theme with 8 accent colours.

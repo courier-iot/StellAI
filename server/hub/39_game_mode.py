@@ -330,7 +330,7 @@ def _game_routes(routes, cfg, chats):
     @routes.add("POST", "/game")   # settings {mode, games, not_games, hand_off, gpu_check} or {"override": "on|off|"}
     def post_game(self, path, m):
         try:
-            d = json.loads(self.read_body(100_000) or b"{}")
+            d = json_body(self)
             if "override" in d:
                 return self.send_json(200, game_override(str(d.get("override") or "")))
             return self.send_json(200, save_game_settings(d))
