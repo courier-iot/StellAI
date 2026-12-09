@@ -31,7 +31,7 @@ Effort is a rough guide: **S** about an hour, **M** an afternoon, **L** a day or
 
 - [x] **Integrations, next bursts** (0.47): OctoPrint/Moonraker, ROS 2/LeRobot bridge, Uptime Kuma, Forgejo/Gitea, MQTT + ESPHome/Zigbee2MQTT, Matrix/Signal, Paperless-ngx, Navidrome/Jellyfin, Kiwix, ComfyUI, Mocap Trainer S link.
 - [ ] **Matrix**: encrypted rooms (needs an end-to-end library).
-- [ ] **Phone app**: cards for the 0.47 integrations (the web chat has them).
+- [x] **Phone app**: cards for the integrations (0.48).
 
 - [ ] **Arm + camera** (L): let Stella see the arm's work area (a camera on the arm or above the bench) to pick things up by sight, not just by saved poses.
 - [ ] **Commercial arm bridges** (M): ready bridges for myCobot, uFactory xArm/Lite 6 and LeRobot SO-101, from tools/stellai_device_sim.py.

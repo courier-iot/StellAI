@@ -332,6 +332,7 @@ ADULT_BLOCKED = re.compile(r"^(github_\w+|project_\w+|move_stella|import_skills|
                            r"routine|reverse_files|reach_\w+|search_chats|recall_chat|recall_past_chat|email|send_email|"
                            r"calendar|morning_briefing|look_at_camera|forget|pin_note|library_search)$")
 HOME_TOOL = re.compile(r"^mcp__home_assistant__")
+OWNER_ONLY = set()      # tools only the owner gets, whatever the role (filled in by 62_working_together)
 
 
 def profile_of(data):
@@ -344,6 +345,8 @@ def profile_allows(p, name):
     role = p["role"]
     if role == "owner":
         return True
+    if name in OWNER_ONLY:
+        return False
     if HOME_TOOL.match(name):
         return True                  # lights, plugs and so on; locks and alarms are checked per call (below)
     if name.startswith("mcp__"):

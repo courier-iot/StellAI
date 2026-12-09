@@ -486,11 +486,17 @@
  "New topic": "新しいトピック",
  "Save and send a test": "保存してテストを送信",
  "Test and save": "テストして保存",
- "Immich photos": "Immich の写真",
  "Firmware (arduino-cli)": "ファームウェア(arduino-cli)",
  "Install arduino-cli": "arduino-cli をインストール",
  "Address": "アドレス",
  "Secret": "シークレット",
- "Token ID": "トークン ID",
- "Not installed yet.": "まだインストールされていません。"
+ "Not installed yet.": "まだインストールされていません。",
+ "saved": "保存済み",
+ "All devices": "すべてのデバイス",
+ "No devices yet.": "まだデバイスはありません。",
+ "Home Assistant, MQTT and the robot arms in one list, each device once.": "Home Assistant、MQTT、ロボットアームを1つのリストに。各デバイスは1回だけ表示されます。",
+ "Safety sensors: the arms stop and stay still while one is on (device names or Home Assistant entity ids, comma-separated)": "安全センサー：いずれかがオンの間、アームは停止して動きません（デバイス名または Home Assistant のエンティティ ID をカンマ区切りで）",
+ "Outside services Stella can use. Keys are tested before they're saved, stored encrypted on the server, and never shown again.": "Stella が使える外部サービス。キーは保存前にテストされ、サーバーに暗号化して保存され、二度と表示されません。",
+ "Printer, music, MQTT, Proxmox, Paperless…": "プリンター、音楽、MQTT、Proxmox、Paperless…",
+ "Holding still:": "停止中："
 }

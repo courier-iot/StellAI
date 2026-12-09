@@ -490,6 +490,9 @@ def _check_stop():
     if HW["estop"]:
         raise RuntimeError("the emergency stop is on: a person has to release it (the STOP button on any screen) "
                            "before anything moves again")
+    blocked = globals().get("SAFETY", {}).get("blocked_by")
+    if blocked:                       # a safety sensor (62_working_together): someone may be near the arm
+        raise RuntimeError(f"the safety sensor {blocked} is on, so the arms stay still until it's off")
 
 
 def _speed(link, pct):
@@ -741,7 +744,8 @@ def _devices_routes(routes, cfg, chats):
         s = devices_settings()
         return self.send_json(200, {"devices": hw_devices_list(), "estop": HW["estop"], "estop_by": HW["estop_by"],
                                     "network": s["network"], "speed_cap": s["speed_cap"], "auto_usb": s["auto_usb"],
-                                    "usb_ports": [p for p, _ in usb_ports()]})
+                                    "usb_ports": [p for p, _ in usb_ports()], "safety_sensors": s.get("safety_sensors") or [],
+                                    "safety_blocked_by": globals().get("SAFETY", {}).get("blocked_by", "")})
 
     # the emergency stop: from any paired screen or phone, even one tied to a kid or a guest (54_security)
     @routes.add("POST", "/peripherals/stop")
@@ -771,7 +775,7 @@ def _devices_routes(routes, cfg, chats):
                 save_devices_settings(s)
         return self.send_json(200, {"device": link.id, "info": link.info})
 
-    @routes.add("POST", "/peripherals/settings")    # {speed_cap, auto_usb, network: [...]}
+    @routes.add("POST", "/peripherals/settings")    # {speed_cap, auto_usb, network: [...], safety_sensors: [...]}
     def post_settings(self, path, m):
         d = json_body(self)
         s = devices_settings()
@@ -781,6 +785,8 @@ def _devices_routes(routes, cfg, chats):
             s["auto_usb"] = bool(d["auto_usb"])
         if isinstance(d.get("network"), list):
             s["network"] = [str(a).strip()[:80] for a in d["network"] if str(a).strip()][:20]
+        if isinstance(d.get("safety_sensors"), list):    # 0.48: names or Home Assistant entity ids
+            s["safety_sensors"] = [str(a).strip()[:80] for a in d["safety_sensors"] if str(a).strip()][:10]
         save_devices_settings(s)
         return self.send_json(200, {"ok": True})
 

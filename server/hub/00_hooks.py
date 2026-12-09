@@ -53,3 +53,4 @@ def tool_gate(data, conv_id, name, args):
 def json_body(handler, limit=100_000):
     """A request's JSON body (an empty object when there is none). Raises ValueError on bad JSON."""
     return json.loads(handler.read_body(limit) or b"{}")
+FIRMWARE_FLASHED = []      # fn(sketch name, board, code) after a board was flashed (0.48)

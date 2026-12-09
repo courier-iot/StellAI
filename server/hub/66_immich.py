@@ -113,9 +113,6 @@ def tool_photos_library(args):
 
 TOOL_FILTERS.append(lambda data, name: (feature_on("immich") and bool(immich_settings()["url"]))
                     if name == "photos_library" else True)
-TOOL_GATES.append(lambda data, conv_id, name, args: (
-    {"ok": False, "error": "The photo library is the owner's."}, "✗ The photo library is the owner's")
-    if name == "photos_library" and "profile_of" in globals() and profile_of(data)["role"] != "owner" else None)
 SERVER_TOOLS["photos_library"] = (tool_photos_library, _fn(
     "photos_library", "The user's own photo library (Immich). action=search (query = what's in the pictures, e.g. "
                       "'birthday cake', 'the lake'; or city, after/before as YYYY-MM-DD, person, album), show (the same, "
@@ -129,43 +126,12 @@ TOOL_GROUPS["photos_library"] = ["photos_library"]
 TOOL_TRIGGERS["photos_library"] = re.compile(r"\b(photos?|pictures?|pics|album|immich|slideshow|memories from)\b", re.I)
 
 
-def _immich_doctor(add):
-    if not feature_on("immich") or not immich_settings()["url"]:
-        return
-    try:
-        immich("GET", "/server/ping")
-        add("Immich", "ok", "Reachable")
-    except Exception as e:   # noqa: BLE001
-        add("Immich", "warn", f"Can't reach Immich: {e}", "Check Settings → Integrations → Immich.")
-
-
-DOCTOR_EXTRAS.append(_immich_doctor)
 
 
 def _immich_routes(routes, cfg, chats):
     @routes.add("GET", "/integrations/immich")
     def get_immich(self, path, m):
         return self.send_json(200, {"url": immich_settings()["url"], "has_key": bool(immich_key())})
-
-    @routes.add("POST", "/integrations/immich")    # {url, key}: tested before it's saved
-    def post_immich(self, path, m):
-        d = json_body(self)
-        if d.get("forget"):
-            _write_json("immich.json", {})
-            _write_json("immich-secrets.json", {}, private=True)
-            return self.send_json(200, {"ok": True})
-        url = str(d.get("url") or "").strip().rstrip("/")
-        key = str(d.get("key") or "").strip() or immich_key()
-        if not re.match(r"https?://", url):
-            return self.send_json(400, {"error": "Immich's address starts with http:// or https://"})
-        try:
-            ping = immich("GET", "/server/ping", url=url, key=key)
-            immich("POST", "/search/metadata", {"size": 1}, url=url, key=key)
-        except Exception as e:   # noqa: BLE001
-            return self.send_json(400, {"error": str(e)[:300]})
-        _write_json("immich.json", {"url": url})
-        _write_json("immich-secrets.json", {"key": key}, private=True)
-        return self.send_json(200, {"ok": True, "ping": ping})
 
     @routes.add("GET", R(r"/immich/asset/([0-9a-f-]{36})\.jpg"))   # for the screens (they pass ?key=)
     def get_asset(self, path, m):
@@ -183,3 +149,28 @@ def _immich_routes(routes, cfg, chats):
 
 
 EXTRA_ROUTES.append(_immich_routes)
+
+
+def _immich_test(c):
+    ping = immich("GET", "/server/ping", url=c["url"], key=c["key"])
+    immich("POST", "/search/metadata", {"size": 1}, url=c["url"], key=c["key"])
+    return {"ping": ping}
+
+
+def _immich_store_write(conf, answer):
+    _write_json("immich.json", {"url": conf["url"]})
+    _write_json("immich-secrets.json", {"key": conf["key"]}, private=True)
+
+
+def _immich_store_forget():
+    _write_json("immich.json", {})
+    _write_json("immich-secrets.json", {}, private=True)
+
+
+service("immich", "Immich (photos)", "Stella searches your photo library by what's in the pictures, place, date, "
+        "person or album, and shows them as a slideshow on the screens. Only the owner can use it.",
+        [{"name": "url", "label": "Address", "placeholder": "http://192.168.1.20:2283"},
+         {"name": "key", "label": "API key (Account Settings → API Keys)", "secret": True}],
+        _immich_test, "docs/integrations.md#photos-immich",
+        store=(lambda: {"url": immich_settings()["url"], "key": immich_key()} if immich_settings()["url"] and immich_key() else {},
+               _immich_store_write, _immich_store_forget))

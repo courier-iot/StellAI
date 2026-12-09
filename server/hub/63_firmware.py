@@ -228,6 +228,11 @@ def firmware_upload(name, board, port=""):
     except Exception:   # noqa: BLE001 - firmware that isn't a StellAI device is fine too
         pass
     timeline_add("firmware", f"Flashed {name} to {port}", back and f"{back} is back")
+    for hook in FIRMWARE_FLASHED:        # e.g. a copy into your Git server (62_working_together)
+        try:
+            hook(name, board, open(sketch_path(name), encoding="utf-8").read())
+        except Exception as e:   # noqa: BLE001 - a hook never fails a flash that worked
+            log(f"after flashing: {e}")
     return {"uploaded": True, "port": port, "fqbn": c["fqbn"], "size": c["size"], "device_back": back,
             "output": out[-800:]}
 

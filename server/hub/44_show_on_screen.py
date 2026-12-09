@@ -88,7 +88,12 @@ def build_show(args):
             if not re.fullmatch(r"/media/(navidrome|jellyfin)/[\w-]{1,80}(\?audio=1)?", src):
                 continue
             art = str(it.get("art") or "")
+            try:
+                start = max(0, int(it.get("start") or 0))
+            except (TypeError, ValueError):
+                start = 0
             items.append({"src": src, "title": str(it.get("title") or "")[:160], "kind": "video" if it.get("kind") == "video" else "audio",
+                          "start": start,
                           "art": art if re.fullmatch(r"/media/art/(navidrome|jellyfin)/[\w-]{1,80}", art) else ""})
         if not items:
             raise ValueError("nothing to play")

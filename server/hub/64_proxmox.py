@@ -217,22 +217,30 @@ def _pve_routes(routes, cfg, chats):
                 out["error"] = str(e)[:300]
         return self.send_json(200, out)
 
-    @routes.add("POST", "/integrations/proxmox")   # {url, token_id, secret} → tests it, pins the certificate, saves
-    def post_pve(self, path, m):
-        d = json_body(self)
-        if d.get("forget"):
-            _write_json("proxmox.json", {})
-            _write_json("proxmox-secrets.json", {}, private=True)
-            return self.send_json(200, {"ok": True})
-        secret = str(d.get("secret") or "") or pve_secret()
-        try:
-            t = pve_test(str(d.get("url") or ""), str(d.get("token_id") or ""), secret)
-        except Exception as e:   # noqa: BLE001
-            return self.send_json(400, {"error": str(e)[:300]})
-        _write_json("proxmox.json", {"url": str(d["url"]).strip().rstrip("/"), "token_id": str(d["token_id"]).strip(),
-                                     "fingerprint": t["fingerprint"]})
-        _write_json("proxmox-secrets.json", {"secret": secret}, private=True)
-        return self.send_json(200, {"ok": True, **t})
-
 
 EXTRA_ROUTES.append(_pve_routes)
+
+
+def _pve_store_read():
+    s = pve_settings()
+    return {"url": s["url"], "token_id": s["token_id"], "secret": pve_secret()} if s["url"] and pve_secret() else {}
+
+
+def _pve_store_write(conf, answer):
+    _write_json("proxmox.json", {"url": conf["url"], "token_id": conf["token_id"], "fingerprint": answer["fingerprint"]})
+    _write_json("proxmox-secrets.json", {"secret": conf["secret"]}, private=True)
+
+
+def _pve_store_forget():
+    _write_json("proxmox.json", {})
+    _write_json("proxmox-secrets.json", {}, private=True)
+
+
+service("proxmox", "Proxmox", "Stella checks the Proxmox host and every VM and container, and starts, stops, "
+        "snapshots or backs them up when you ask (every change asks first). Proxmox's certificate is pinned at the "
+        "first test.",
+        [{"name": "url", "label": "Address", "placeholder": "https://192.168.1.10:8006"},
+         {"name": "token_id", "label": "API token ID (Datacenter → Permissions → API Tokens)", "placeholder": "stellai@pve!stella"},
+         {"name": "secret", "label": "Token secret", "secret": True}],
+        lambda c: pve_test(c["url"], c["token_id"], c["secret"]), "docs/integrations.md#proxmox",
+        store=(_pve_store_read, _pve_store_write, _pve_store_forget), doctor=False)

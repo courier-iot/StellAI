@@ -2,6 +2,33 @@
 
 Newest first. What's still open is in [TODO.md](TODO.md).
 
+## 0.48.0
+
+**Added**
+- **Alerts and approvals in your chat**: alerts and requests for your OK go to your own Matrix or Signal chat with Stella. Reply yes or no (with a short code when more than one is waiting). Only the owner's account can approve.
+- **Printer watch**: a finished or failed print sends an alert, with a camera picture on Signal and Matrix.
+- **Uptime Kuma + Proxmox**: when a service goes down, Stella finds its VM or container and offers to start or restart it (asks first).
+- **Paperless dates**: new documents with a warranty, renewal or due date get an offer of a reminder two weeks before.
+- **Firmware history**: flashed firmware is committed to a `stella/firmware` branch in your Forgejo repo, with one pull request.
+- **Safety sensors**: the arms stop and stay still while a listed door or motion sensor is on.
+- **Media controls**: pause, resume, next, previous, volume and "what's playing?". Series start at the next unwatched episode and films resume where you stopped them, through Jellyfin.
+- **ComfyUI → 3D Modeler**: a picture can go straight into a workspace's `textures` folder.
+- **All devices**: Home Assistant, MQTT and the arms in one list, each device once (web chat, and the `house_devices` tool).
+- **Phone app: Settings → Integrations**, with cards made from the server's list.
+- **Who may use what**: one table for every tool and role (`/people/permissions`, and in `docs/integrations.md`).
+- A test that checks which tools go with everyday sentences.
+
+**Changed**
+- Proxmox, Immich and ntfy use the same integration framework as the 0.47 services: same cards, same health check, same way of storing secrets. ntfy keeps its own card for the subscribe link and event switches.
+- Tighter tool triggers: Uptime Kuma no longer comes along with every "up" or "down", Kiwix not with every "what is", the printer not with "print this page", and Paperless not with every "document". Small talk sends only the core tools.
+- Matrix and Signal replies run on their own, so a reply waiting for your OK doesn't hold up your next message.
+- Screens with a limited key can now show music, films, the printer camera, photos and documents.
+- Kids can use music, the offline library and lights; guests music and lights. Adults no longer get Proxmox, Forgejo, firmware, Paperless or Immich.
+
+**Removed**
+- The separate Proxmox and Immich cards in the web chat (the shared cards replace them).
+- The separate kid and owner checks in the Immich, Paperless and ComfyUI tools (the shared table covers them).
+
 ## 0.47.0
 
 **Added**

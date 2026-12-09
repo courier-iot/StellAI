@@ -631,6 +631,13 @@ object HubApi {
     fun ntfySet(serverUrl: String, apiKey: String, body: JSONObject): JSONObject =
         postJson(serverUrl, apiKey, "/integrations/ntfy", body)
 
+    // ---- 0.48: every integration, from the server's list ----------------------------------------------------------
+    fun integrations(serverUrl: String, apiKey: String): JSONObject = getJson(serverUrl, apiKey, "/integrations")
+
+    /** Tests and saves one integration ({field: value}), or forgets it ({"forget": true}). */
+    fun integrationSave(serverUrl: String, apiKey: String, id: String, body: JSONObject): JSONObject =
+        postJson(serverUrl, apiKey, "/integrations/" + java.net.URLEncoder.encode(id, "UTF-8"), body)
+
     // ---- 0.44: bug reports, the server's language -------------------------------------------------------------
     /** The report as {zip (base64), subject, body, email}: description, screenshots and the server's diagnostics. */
     fun bugReport(serverUrl: String, apiKey: String, body: JSONObject): JSONObject =

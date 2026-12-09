@@ -112,7 +112,10 @@ DEVICE_KEY_PREFIX = "sk-dev-"
 DEVICE_ROUTES = re.compile(r"^(/health|/prompts|/modes|/sync|/chats/[^/]+/reply|/replies/[0-9a-f]{12}/(answer|stop)|"
                            r"/transcribe|/tts|/avatar(/.*)?|/wakewords(/.*)?|/images/[0-9a-f]{16}\.jpg|"
                            r"/diagrams/[0-9a-f]{16}\.png|/reminders(/.*)?|/lists(/.*)?|/people/identify|/messages/[^/]+/rate|"
-                           r"/devices/me|/peripherals/stop)$")   # the emergency stop works from every phone and screen
+                           r"/devices/me|/peripherals/stop|"   # the emergency stop works from every phone and screen
+                           # what Stella puts on a screen (0.48): a screen with a limited key can still show it
+                           r"/screens|/screens/dashboard|/screens/camera/[^/]{1,80}\.jpg|/media/(art/)?(navidrome|jellyfin)/[\w-]{1,80}|"
+                           r"/media/now|/printer/camera\.jpg|/immich/asset/[0-9a-f-]{36}\.jpg|/paperless/\d{1,9}\.png)$")
 
 
 def _key_hash(key):

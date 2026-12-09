@@ -129,16 +129,16 @@ This list is made by `python3 server/stellai_hub.py --list-routes`; the tests fa
 | POST | `/welcome` | API key |
 | GET | `/support` | API key |
 | POST | `/support/report` | API key |
+| GET | `/integrations` | API key |
+| POST | `/integrations/(?!ntfy$)([a-z_]{2,20})` | API key |
+| GET | `/home/devices` | API key |
+| GET | `/people/permissions` | API key |
 | GET | `/firmware` | API key |
 | GET | `/integrations/proxmox` | API key |
-| POST | `/integrations/proxmox` | API key |
 | GET | `/integrations/ntfy` | API key |
 | POST | `/integrations/ntfy` | API key |
 | GET | `/integrations/immich` | API key |
-| POST | `/integrations/immich` | API key |
 | GET | `/immich/asset/([0-9a-f-]{36})\.jpg` | API key |
-| GET | `/integrations` | API key |
-| POST | `/integrations/([a-z_]{2,20})` | API key |
 | GET | `/paperless/(\d{1,9})\.png` | API key |
 | GET | `/printer/camera.jpg` | API key |
 | POST | `/printer/profile` | API key |
@@ -147,6 +147,7 @@ This list is made by `python3 server/stellai_hub.py --list-routes`; the tests fa
 | POST | `/mocap/play` | API key |
 | GET | `/media/(navidrome|jellyfin)/([\w-]{1,80})` | API key |
 | GET | `/media/art/(navidrome|jellyfin)/([\w-]{1,80})` | API key |
+| POST | `/media/now` | API key |
 | POST | `/move/receive` | always |
 | POST | `/transcribe` | API key |
 | POST | `/tts` | API key |

@@ -166,3 +166,36 @@ def _ntfy_routes(routes, cfg, chats):
 
 
 EXTRA_ROUTES.append(_ntfy_routes)
+
+
+def _ntfy_store_write(conf, answer):
+    s = ntfy_settings()
+    s.update(server=conf["server"].rstrip("/"), on=True)
+    if conf.get("topic"):
+        s["topic"] = conf["topic"]
+    _write_json("ntfy.json", s)
+    if conf.get("token"):
+        _write_json("ntfy-secrets.json", {"token": conf["token"]}, private=True)
+
+
+def _ntfy_store_forget():
+    s = ntfy_settings()
+    s["on"] = False
+    _write_json("ntfy.json", s)
+
+
+def _ntfy_test(c):
+    if not re.match(r"https?://", c.get("server") or ""):
+        raise ValueError("the ntfy server's address starts with https://")
+    s = {**ntfy_settings(), "server": c["server"].rstrip("/"), "topic": c.get("topic") or ntfy_settings()["topic"]}
+    ntfy_send("StellAI test", "If you can read this on your phone, notifications work.", 3, ("tada",), settings=s)
+    return {"subscribe": ntfy_subscribe_link(s)}
+
+
+service("ntfy", "Phone notifications (ntfy)", "Alerts, requests for your OK and due reminders ring on your phone "
+        "through the ntfy app, even when StellAI is closed, without Google's push service.",
+        [{"name": "server", "label": "ntfy server", "placeholder": "https://ntfy.sh"},
+         {"name": "topic", "label": "Topic (long and random)", "optional": True},
+         {"name": "token", "label": "Access token (optional)", "secret": True, "optional": True}],
+        _ntfy_test, "docs/integrations.md#phone-notifications-ntfy",
+        store=(lambda: {**ntfy_settings(), "token": ntfy_token()}, _ntfy_store_write, _ntfy_store_forget), card="ntfy")

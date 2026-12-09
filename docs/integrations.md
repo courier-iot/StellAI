@@ -1,7 +1,8 @@
 # Integrations
 
-Outside services Stella can use. Each one is off until you set it up in the web chat (**Settings →
-Integrations**), and each has a switch in Settings → Features. Keys and secrets are stored encrypted on the server,
+Outside services Stella can use. Each one is off until you set it up in the web chat or the phone app
+(**Settings → Integrations**), and each has a switch in Settings → Features. Every integration has the same kind
+of card (Test and save, Forget) and the same health check. Keys and secrets are stored encrypted on the server,
 are left out of backups, and are never shown again after you save them.
 
 - [Firmware: arduino-cli](#firmware-arduino-cli)
@@ -19,6 +20,8 @@ are left out of backups, and are never shown again after you save them.
 - [Matrix and Signal](#matrix-and-signal)
 - [Robot arms: ROS 2 and LeRobot](#robot-arms-ros-2-and-lerobot)
 - [Mocap Trainer S](#mocap-trainer-s)
+- [How they work together](#how-they-work-together)
+- [Who may use what](#who-may-use-what)
 
 ## Firmware: arduino-cli
 
@@ -190,7 +193,8 @@ concept art, textures for the 3D Modeler, ideas. They land in the chat like phot
 `http://192.168.1.10:8188`) in Settings → Integrations → ComfyUI. Optionally name a preferred checkpoint.
 
 **Ask Stella:** "Draw a cozy cyberpunk workshop at night", "Make a seamless rusty metal texture and put it on the
-projector". Kids and guests can't make pictures.
+projector", "Make a worn leather texture for the robot model" (it goes into that 3D Modeler workspace's
+`textures` folder, ready to use). Kids and guests can't make pictures.
 
 ## MQTT
 
@@ -215,7 +219,9 @@ for music; [Jellyfin](https://jellyfin.org) for films, shows and music.
 Jellyfin: the address and an API key (Dashboard → API Keys), and optionally whose library to use.
 
 **Ask Stella:** "Play Orbit by Nova", "Shuffle my chill playlist", "Put Interstellar on the projector", "Play the
-next episode of The Expanse in the living room", "Stop the music". Sound and pictures come through your StellAI
+next episode of The Expanse in the living room", "Pause", "Next song", "Turn it down to 30", "What's playing?",
+"Stop the music". A series starts at the next episode you haven't watched, and a film you stopped carries on where
+you left it (Jellyfin remembers, so it works in Jellyfin's own apps too). Sound and pictures come through your StellAI
 server (seeking works), so the passwords stay on the server.
 
 ## Matrix and Signal
@@ -228,6 +234,11 @@ to a person's profile (`@kid:example.org=Sam`), so a kid stays a kid there too.
 (Settings → Help & About → Access token; don't sign out of that session, because that ends the token), and enter the
 homeserver, token and allowed accounts. Then invite her to a room from one of those accounts; she joins by
 herself. Encrypted rooms aren't supported yet: make the room unencrypted.
+
+**Alerts and requests for your OK** can go to your own chat with Stella: fill in *Send alerts and requests to* with
+your Matrix ID or Signal number (on Matrix, write to Stella once first, so she knows the room). When something
+needs your OK, reply **yes** or **no**. With more than one waiting, add the four-letter code from the message
+(`yes 3f2a`). Only your own account can approve: people tied to a profile with `=Name` can't.
 
 **Signal:** run [signal-cli-rest-api](https://github.com/bbernhard/signal-cli-rest-api) with a phone number of
 its own (a second SIM or a landline that can get a code), register or link it, and enter its address, the number
@@ -252,3 +263,37 @@ Then add it in Settings → Hardware → Add by address (that computer, port 777
 Your Mocap Trainer S app sends the movements it records straight to Stella's avatar, with when to play them and
 which moods they fit. Stella then plays them on every avatar screen and picks ones that match how she feels. The
 connection is described for the app's side in [mocap-link.md](mocap-link.md).
+
+## How they work together
+
+- **The printer tells you when it's done**: a finished or failed print sends an alert, with a picture from the
+  printer's camera on Signal and Matrix.
+- **Something goes down → its VM or container**: when Uptime Kuma says a service is down, Stella looks for the
+  Proxmox VM or container with the same name (or the same host name in its address) and offers to start it, or
+  restart it if it's running. Nothing happens until you say yes.
+- **Dates in your documents → reminders**: new Paperless documents with a warranty, renewal, expiry or due date
+  get an offer of a reminder two weeks before. Switch it off in Settings → Features (*Reminders for dates in new
+  Paperless documents*).
+- **Firmware history**: fill in *Keep flashed firmware in this repo* on the Forgejo card, and every firmware Stella
+  flashes is committed to the `stella/firmware` branch of that repo, with one pull request you can merge when you
+  like. Never onto your main branch.
+- **Safety sensors**: in Settings → Hardware, list sensors (MQTT device names or Home Assistant entity ids such as
+  `binary_sensor.workshop_door`). While one is on, open or detects motion, the arms stop and won't move. They're free
+  again when it's off.
+- **One device list**: Settings → Integrations → All devices shows Home Assistant, MQTT and the arms together, each
+  device once. A device that's in Home Assistant and on MQTT is controlled through Home Assistant. Ask Stella
+  "is anything left on?"
+- **Screens with a limited key** (Settings → Security) can show everything Stella sends them: music, films, the
+  printer camera, photos and documents.
+
+## Who may use what
+
+| | Owner | Adult | Kid | Guest |
+|---|---|---|---|---|
+| Proxmox, Forgejo, firmware, Paperless, Immich, ntfy | ✓ | | | |
+| Printer, ComfyUI, Uptime Kuma | ✓ | ✓ | | |
+| Music and video, lights and switches (MQTT, Home Assistant), All devices | ✓ | ✓ | ✓ | ✓ |
+| Offline library (Kiwix) | ✓ | ✓ | ✓ | |
+
+Locks, garage doors, alarms and sirens always ask the owner first, and kids and guests can't use them at all. The
+web chat shows the full table at `/people/permissions`.

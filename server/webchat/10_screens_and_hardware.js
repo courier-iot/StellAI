@@ -9,6 +9,10 @@ function showRoomMatches(room) {
 }
 function screenShowEvent(ev, now) {
   if (!AVATAR_MODE || !showRoomMatches(ev.room)) return;
+  if (ev.state === "media") {              // pause, next, volume 40… for whatever this screen is playing
+    if (SHOW.media && (!now || !ev.ts || now - ev.ts < 30)) { const [cmd, value] = (ev.text || "").split(" "); SHOW.media.control(cmd, value); }
+    return;
+  }
   if (ev.state === "show_end") return showClose();
   if (ev.show && (!now || !ev.ts || now - ev.ts < 60)) showOpen(ev.show);
 }
@@ -24,6 +28,7 @@ async function screenCatchUp() {
 const withKey = src => src.startsWith("/") ? src + (src.includes("?") ? "&" : "?") + "key=" + encodeURIComponent(KEY) : src;
 function showClose() {
   SHOW.timers.forEach(t => clearInterval(t)); SHOW.timers = [];
+  SHOW.media = null;
   if (SHOW.el) SHOW.el.remove();
   SHOW.el = null; SHOW.cur = null;
 }
@@ -53,20 +58,37 @@ function showOpen(s) {
         n.src = withKey(s.src) + "&t=" + Date.now(); }, Math.max(500, s.refresh * 1000)));
     }
   } else if (s.kind === "media") {          // music or video from Navidrome/Jellyfin, one after the other
-    let i = 0;
+    let i = 0, vol = 1;
+    const report = (m, extra = {}) => {      // what's playing and where, for "what's playing?" and Jellyfin's resume
+      const it = s.items[i]; if (!it) return;
+      api("/media/now", { method: "POST", json: Object.assign({ room: store.get("room", ""), src: it.src, title: it.title, index: i,
+        count: s.items.length, seconds: m ? Math.floor(m.currentTime || 0) : 0, paused: m ? m.paused : false }, extra) }).catch(() => {});
+    };
     const play = () => {
-      const it = s.items[i % s.items.length];
+      const it = s.items[i];
       body.innerHTML = it.kind === "video"
         ? `<video autoplay controls style="max-width:100%;max-height:100%"></video>`
         : `<div style="text-align:center">${it.art ? `<img src="${esc(withKey(it.art))}" style="max-width:min(60vw,60vh);max-height:60vh;border-radius:18px;box-shadow:0 10px 40px rgba(0,0,0,.6)">` : ""}
            <div style="font-size:clamp(18px,2.6vw,40px);margin-top:3vh">${esc(it.title)}</div>
-           <div class="sub" style="margin-top:6px">${i % s.items.length + 1} / ${s.items.length}</div><audio autoplay controls style="margin-top:2vh;width:min(600px,80vw)"></audio></div>`;
+           <div class="sub" style="margin-top:6px">${i + 1} / ${s.items.length}</div><audio autoplay controls style="margin-top:2vh;width:min(600px,80vw)"></audio></div>`;
       const m = body.querySelector("video, audio");
+      m.volume = vol;
       m.src = withKey(it.src);
-      m.onended = () => { i++; if (i < s.items.length) play(); else showClose(); };
+      if (it.start) m.addEventListener("loadedmetadata", () => { try { m.currentTime = it.start; } catch {} }, { once: true });
+      m.onended = () => { report(m, { ended: true, next: i + 1 < s.items.length }); i++; if (i < s.items.length) play(); else showClose(); };
+      m.onpause = () => report(m);
+      m.onplay = () => report(m);
       m.play().catch(() => {});
+      SHOW.media = { el: m, control(cmd, value) {
+        if (cmd === "pause") m.pause();
+        else if (cmd === "resume") m.play().catch(() => {});
+        else if (cmd === "next") { report(m, { ended: true, next: true }); if (i + 1 < s.items.length) { i++; play(); } else showClose(); }
+        else if (cmd === "previous") { if (m.currentTime > 5 || i === 0) m.currentTime = 0; else { i--; play(); } }
+        else if (cmd === "volume") { vol = Math.max(0, Math.min(1, Number(value) / 100)); m.volume = vol; }
+      } };
     };
     play();
+    SHOW.timers.push(setInterval(() => SHOW.media && report(SHOW.media.el), 10000));
   } else if (s.kind === "slideshow") {
     const a = document.createElement("img"), b = document.createElement("img");
     for (const im of [a, b]) { im.style.cssText = "position:absolute;max-width:100%;max-height:100%;object-fit:contain;transition:opacity 1.2s;opacity:0"; body.appendChild(im); }
@@ -182,6 +204,9 @@ async function openHardware() {
     <label class="sub" style="display:block;margin-top:10px">Speed cap (% of each joint's top speed): <b id="hwCapV">${r.speed_cap}</b></label>
     <input type="range" id="hwCap" min="5" max="100" step="5" value="${r.speed_cap}">
     <label style="display:flex;gap:8px;align-items:center;margin-top:8px"><input type="checkbox" id="hwAuto" style="width:auto" ${r.auto_usb ? "checked" : ""}>Connect microcontroller boards when they're plugged in</label>
+    <label class="sub" style="display:block;margin-top:10px">Safety sensors: the arms stop and stay still while one is on (device names or Home Assistant entity ids, comma-separated)</label>
+    <input id="hwSafety" placeholder="Workshop motion, binary_sensor.workshop_door" value="${esc((r.safety_sensors || []).join(", "))}">
+    ${r.safety_blocked_by ? `<div class="sub" style="color:#ffb020">${T("Holding still:")} ${esc(r.safety_blocked_by)}</div>` : ""}
     <div class="btns"><button id="close">Close</button>${r.estop ? `<button class="primary" id="hwRel">Release the stop</button>` : `<button class="primary" id="hwStopNow" style="background:#d81f2a">STOP everything</button>`}</div>`);
   const q = s => d.querySelector(s);
   q("#close").onclick = () => d.remove();
@@ -228,6 +253,7 @@ async function openHardware() {
   q("#hwAdd").onclick = async () => { try { await api("/peripherals/connect", { method: "POST", json: { address: q("#hwAddr").value.trim() } }); d.remove(); openHardware(); } catch (e) { alertBox(e.message); } };
   q("#hwCap").oninput = () => { q("#hwCapV").textContent = q("#hwCap").value; };
   q("#hwCap").onchange = () => api("/peripherals/settings", { method: "POST", json: { speed_cap: +q("#hwCap").value } }).catch(e => alertBox(e.message));
+  q("#hwSafety").onchange = () => api("/peripherals/settings", { method: "POST", json: { safety_sensors: q("#hwSafety").value.split(",").map(x => x.trim()).filter(Boolean) } }).then(() => notice(T("Saved."))).catch(e => alertBox(e.message));
   q("#hwAuto").onchange = () => api("/peripherals/settings", { method: "POST", json: { auto_usb: q("#hwAuto").checked } }).catch(e => alertBox(e.message));
   if (q("#hwRel")) q("#hwRel").onclick = async () => { if (!confirm(T("Release the emergency stop? Make sure nothing and no one is in the arm's way."))) return;
     try { await api("/peripherals/release", { method: "POST", json: { by: "web chat" } }); d.remove(); openHardware(); hwStopShow(false); } catch (e) { alertBox(e.message); } };

@@ -486,11 +486,17 @@
  "New topic": "Nouveau sujet",
  "Save and send a test": "Enregistrer et envoyer un test",
  "Test and save": "Tester et enregistrer",
- "Immich photos": "Photos Immich",
  "Firmware (arduino-cli)": "Micrologiciel (arduino-cli)",
  "Install arduino-cli": "Installer arduino-cli",
  "Address": "Adresse",
  "Secret": "Secret",
- "Token ID": "ID du jeton",
- "Not installed yet.": "Pas encore installé."
+ "Not installed yet.": "Pas encore installé.",
+ "saved": "enregistré",
+ "All devices": "Tous les appareils",
+ "No devices yet.": "Aucun appareil pour l'instant.",
+ "Home Assistant, MQTT and the robot arms in one list, each device once.": "Home Assistant, MQTT et les bras robotiques dans une seule liste, chaque appareil une fois.",
+ "Safety sensors: the arms stop and stay still while one is on (device names or Home Assistant entity ids, comma-separated)": "Capteurs de sécurité : les bras s'arrêtent et restent immobiles tant que l'un d'eux est actif (noms d'appareils ou ids d'entités Home Assistant, séparés par des virgules)",
+ "Outside services Stella can use. Keys are tested before they're saved, stored encrypted on the server, and never shown again.": "Services externes que Stella peut utiliser. Les clés sont testées avant d'être enregistrées, stockées chiffrées sur le serveur et jamais réaffichées.",
+ "Printer, music, MQTT, Proxmox, Paperless…": "Imprimante, musique, MQTT, Proxmox, Paperless…",
+ "Holding still:": "Immobile :"
 }

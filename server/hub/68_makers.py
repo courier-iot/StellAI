@@ -178,7 +178,8 @@ SERVER_TOOLS["printer"] = (tool_printer, _fn(
     ["action"]))
 CHANGING_TOOLS.add("printer")
 TOOL_GROUPS["printer"] = ["printer"]
-TOOL_TRIGGERS["printer"] = re.compile(r"\b(print(er|ing)?|3d print|octoprint|klipper|moonraker|nozzle|filament|bed temp)\b", re.I)
+TOOL_TRIGGERS["printer"] = re.compile(r"\b(printer|3d.?print\w*|print(ing)? (the|my|that) (part|bracket|case|model|enclosure|design)|print (it|this|that) (on the printer|in 3d)|"
+                                     r"the print|octoprint|klipper|moonraker|nozzle|filament|bed temp\w*|benchy|g-?code)\b", re.I)
 
 
 def _printer_routes(routes, cfg, chats):
@@ -283,9 +284,21 @@ def tool_generate_image(args):
     iid, ck = comfy_generate(prompt, args.get("negative") or "", args.get("width") or 1024, args.get("height") or 1024,
                              args.get("steps") or 25, args.get("seed"), args.get("checkpoint") or "")
     timeline_add("image", "Made a picture", prompt[:200])
+    texture = ""
+    if args.get("for_model"):            # straight into a 3D Modeler workspace, for Stella to put on a model
+        ws = re.sub(r"[^\w .-]+", "", str(args["for_model"])).strip()[:60]
+        if not ws or not os.path.isdir(_ws_dir(ws)):
+            raise ValueError(f"no 3D Modeler workspace called {args['for_model']}")
+        os.makedirs(_ws_dir(ws, "textures"), exist_ok=True)
+        texture = _ws_dir(ws, "textures", re.sub(r"[^\w-]+", "_", prompt[:40]).strip("_").lower() + f"_{iid[:6]}.png")
+        shutil.copy(os.path.join(IMAGE_DIR, iid + ".jpg"), texture)
     if args.get("show_on_screen"):
         show_on_screen({"what": "image", "image": f"image:{iid}", "title": prompt[:80], "room": args.get("room") or ""})
-    return {"image": f"image:{iid}", "checkpoint": ck}, f"Made a picture\n![{prompt[:60]}](image:{iid})"
+    out = {"image": f"image:{iid}", "checkpoint": ck}
+    if texture:
+        out["texture"] = texture
+        out["next"] = "use this file as an image texture in blender_step (it's in the workspace's textures folder)"
+    return out, f"Made a picture" + (" for the 3D model" if texture else "") + f"\n![{prompt[:60]}](image:{iid})"
 
 
 service("comfyui", "ComfyUI (pictures)", "Stella makes pictures on your own graphics card (concept art, textures, "
@@ -294,9 +307,6 @@ service("comfyui", "ComfyUI (pictures)", "Stella makes pictures on your own grap
          {"name": "checkpoint", "label": "Preferred checkpoint (part of its name, optional)", "optional": True}],
         lambda c: {"checkpoints": len(comfy_checkpoints(c))}, "docs/integrations.md#comfyui")
 _svc_filter("comfyui", "generate_image")
-TOOL_GATES.append(lambda data, conv_id, name, args: (
-    {"ok": False, "error": "Making pictures is for adults."}, "✗ Making pictures is for adults")
-    if name == "generate_image" and "profile_of" in globals() and profile_of(data)["role"] in ("kid", "guest") else None)
 SERVER_TOOLS["generate_image"] = (tool_generate_image, _fn(
     "generate_image", "Make a picture with ComfyUI on the user's graphics card. Write the prompt in English, as a short "
                       "description with style words (e.g. 'a cozy cyberpunk workshop at night, neon, detailed, digital "
@@ -306,6 +316,7 @@ SERVER_TOOLS["generate_image"] = (tool_generate_image, _fn(
      "width": _p("Pixels (default 1024)", "integer"), "height": _p("Pixels (default 1024)", "integer"),
      "steps": _p("Quality vs. time, 10-50 (default 25)", "integer"), "seed": _p("Same seed = same picture", "integer"),
      "checkpoint": _p("Which model (part of its name, optional)"), "show_on_screen": _p("Also put it on the screens", "boolean"),
+     "for_model": _p("A 3D Modeler workspace: saves it there as a texture (ask for a seamless/tileable texture)"),
      "room": _p("Which room's screen")},
     ["prompt"]))
 TOOL_GROUPS["generate_image"] = ["generate_image"]

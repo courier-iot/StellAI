@@ -320,15 +320,16 @@ service("mqtt", "MQTT (Zigbee2MQTT, ESPHome, Tasmota…)", "Stella sees and cont
         _mqtt_test, "docs/integrations.md#mqtt")
 _svc_filter("mqtt", "mqtt")
 SERVER_TOOLS["mqtt"] = (tool_mqtt, _fn(
-    "mqtt", "Devices on the user's MQTT broker (Zigbee2MQTT, ESPHome, Tasmota, Shelly…): action=list (optional name to "
+    "mqtt", "Devices on the user's MQTT broker (Zigbee2MQTT, ESPHome, Tasmota, Shelly…). If a device is also in Home "
+            "Assistant, use Home Assistant's tools for it instead. action=list (optional name to "
             "filter), state (name), set (name + value: on/off for switches and lights, a number, an option, "
             "open/close/stop for covers, press for buttons, lock/unlock).",
     {"action": _p("list | state | set"), "name": _p("The device's name (or part of it)"), "value": _p("For set")},
     ["action"]))
 CHANGING_TOOLS.add("mqtt")
 TOOL_GROUPS["mqtt"] = ["mqtt"]
-TOOL_TRIGGERS["mqtt"] = re.compile(r"\b(mqtt|zigbee|esphome|tasmota|shelly|sensor|temperature|humidity|switch|plug|"
-                                   r"light|lamp|fan|turn (on|off)|motion|door|window|lock)\b", re.I)
+TOOL_TRIGGERS["mqtt"] = re.compile(r"\b(mqtt|zigbee|esphome|tasmota|shelly|sensors?|temperature|humidity|switch|plugs?|"
+                                   r"lights?|lamps?|fan|turn (on|off)|switch (on|off)|motion|doors?|windows?|locks?|unlock)\b", re.I)
 
 
 # ---- music and video: Navidrome (Subsonic) and Jellyfin --------------------------------------------------------------
@@ -414,11 +415,16 @@ def media_playlist(ref, shuffle=False):
             children = (jellyfin(c, f"/Users/{uid}/Items?{q}") or {}).get("Items", [])
         else:
             children = [jellyfin(c, f"/Users/{uid}/Items/{mid}") or {}]
+        if kind in ("series", "season"):       # start at the first episode not watched yet
+            first = next((n for n, it in enumerate(children) if not (it.get("UserData") or {}).get("Played")), 0)
+            children = children[first:]
         for it in children[:200]:
             audio = it.get("Type") == "Audio"
+            ud = it.get("UserData") or {}
+            start = int((ud.get("PlaybackPositionTicks") or 0) / 10_000_000)
             items.append({"src": f"/media/jellyfin/{it['Id']}" + ("?audio=1" if audio else ""), "kind": "audio" if audio else "video",
                           "title": it.get("Name", "") + (f" · {it['SeriesName']}" if it.get("SeriesName") else ""),
-                          "art": f"/media/art/jellyfin/{it['Id']}"})
+                          "art": f"/media/art/jellyfin/{it['Id']}", "start": start if start > 30 and not ud.get("Played") else 0})
     if shuffle:
         import random
         random.shuffle(items)
@@ -448,7 +454,58 @@ def tool_media(args):
     if action == "stop":
         screen_back(args.get("room") or "")
         return {"stopped": True}, "Stopped"
-    raise ValueError("action: search, play, stop")
+    if action in ("pause", "resume", "next", "previous", "volume"):
+        room = " ".join(str(args.get("room") or "").split())[:40]
+        value = ""
+        if action == "volume":
+            try:
+                value = str(max(0, min(100, int(float(args.get("value"))))))
+            except (TypeError, ValueError):
+                raise ValueError("volume: a number from 0 to 100")
+        AVATAR_BUS.post({"state": "media", "room": room, "text": f"{action} {value}".strip(), "source": "media",
+                         "device": "server"})
+        return {"sent": action, "room": room or "all"}, {"pause": "Paused", "resume": "Playing again", "next": "Next",
+                                                         "previous": "Back one", "volume": f"Volume {value}%"}[action]
+    if action == "now_playing":
+        now = media_now()
+        if not now:
+            return {"playing": None}, "Nothing is playing"
+        return {"playing": now}, "; ".join(f"{v['title']}" + (f" ({k})" if k else "") + (" (paused)" if v.get("paused") else "")
+                                           for k, v in now.items())
+    raise ValueError("action: search, play, stop, pause, resume, next, previous, volume, now_playing")
+
+
+MEDIA_NOW = {"rooms": {}, "lock": threading.Lock()}
+
+
+def media_now():
+    """What each screen is playing, as the screens last said (within the last minute)."""
+    with MEDIA_NOW["lock"]:
+        return {k: {kk: vv for kk, vv in v.items() if kk != "at"} for k, v in MEDIA_NOW["rooms"].items()
+                if time.time() - v["at"] < 60}
+
+
+def media_progress(d):
+    """A screen says what it's playing and where it is; Jellyfin hears it too, so films resume where you stopped."""
+    src = str(d.get("src") or "")
+    room = " ".join(str(d.get("room") or "").split())[:40]
+    with MEDIA_NOW["lock"]:
+        if d.get("ended") and not d.get("next"):
+            MEDIA_NOW["rooms"].pop(room, None)
+        else:
+            MEDIA_NOW["rooms"][room] = {"title": str(d.get("title") or "")[:160], "index": int(d.get("index") or 0) + 1,
+                                        "count": int(d.get("count") or 1), "seconds": int(d.get("seconds") or 0),
+                                        "paused": bool(d.get("paused")), "at": time.time()}
+    m = re.fullmatch(r"/media/jellyfin/([\w-]{1,80})(\?audio=1)?", src)
+    if m and svc_ready("jellyfin"):
+        c = svc_conf("jellyfin")
+        body = {"ItemId": m.group(1), "PositionTicks": int(float(d.get("seconds") or 0) * 10_000_000),
+                "IsPaused": bool(d.get("paused")), "CanSeek": True}
+        try:
+            svc_http("POST", c["url"] + ("/Sessions/Playing/Stopped" if d.get("ended") else "/Sessions/Playing/Progress"),
+                     headers=_jf_headers(c), body=body, timeout=10)
+        except RuntimeError as e:
+            log(f"jellyfin progress: {e}")
 
 
 service("navidrome", "Navidrome (music)", "Stella finds and plays your own music (Navidrome or any Subsonic server) "
@@ -465,15 +522,17 @@ service("jellyfin", "Jellyfin (films, shows, music)", "Stella finds and plays yo
 TOOL_FILTERS.append(lambda data, name: (svc_ready("navidrome") or svc_ready("jellyfin")) if name == "media" else True)
 SERVER_TOOLS["media"] = (tool_media, _fn(
     "media", "The user's own music and video (Navidrome, Jellyfin): action=search (query, kind: music, song, album, "
-             "movie, episode, series, video), play (id from search, or query; on the avatar screens: room; shuffle), "
-             "stop (room).",
+             "movie, episode, series, video), play (id from search, or query; on the avatar screens: room; shuffle; "
+             "a series starts at the next unwatched episode and films resume where they were stopped), stop, pause, "
+             "resume, next, previous, volume (value 0-100), now_playing (all take room).",
     {"action": _p("search | play | stop"), "query": _p("What to find"), "kind": _p("music | song | album | movie | episode | series | video"),
      "id": _p("For play: a search result's id"), "room": _p("Which room's screen"), "shuffle": _p("For play", "boolean"),
-     "title": _p("For play: a title for the screen")},
+     "title": _p("For play: a title for the screen"), "value": _p("For volume: 0-100", "number")},
     ["action"]))
 TOOL_GROUPS["media"] = ["media"]
-TOOL_TRIGGERS["media"] = re.compile(r"\b(play|music|song|album|artist|playlist|movie|film|episode|series|show|watch|"
-                                    r"listen|jellyfin|navidrome|put on)\b", re.I)
+TOOL_TRIGGERS["media"] = re.compile(r"\b(play(ing)?|music|songs?|album|artist|playlist|movie|film|episode|series|watch|"
+                                    r"listen|jellyfin|navidrome|put on|pause|resume|skip|next (song|track|episode)|volume|"
+                                    r"louder|quieter|turn (it )?(up|down))\b", re.I)
 
 
 def _media_upstream(svc, mid, audio=False):
@@ -533,6 +592,12 @@ def _media_routes(routes, cfg, chats):
         self.send_header("Content-Length", str(len(data)))
         self.end_headers()
         self.wfile.write(data)
+
+
+    @routes.add("POST", "/media/now")    # the screens: {room, src, title, index, count, seconds, paused, ended}
+    def post_media_now(self, path, m):
+        threading.Thread(target=media_progress, args=(json_body(self),), daemon=True).start()
+        return self.send_json(200, {"ok": True})
 
 
 EXTRA_ROUTES.append(_media_routes)
@@ -620,9 +685,9 @@ def _matrix_loop():
                     if sender not in allowed or ev.get("event_id") in CHAT_BRIDGES["seen"]:
                         continue
                     CHAT_BRIDGES["seen"].add(ev.get("event_id"))
-                    answer = bridge_reply("matrix", sender, content.get("body", ""), allowed)
-                    matrix(c, "PUT", f"/rooms/{urllib.parse.quote(rid)}/send/m.room.message/{uuid.uuid4().hex}",
-                           {"msgtype": "m.text", "body": answer[:30000]})
+                    _bridge_room(sender, rid)
+                    bridge_handle("matrix", sender, content.get("body", ""), allowed,
+                                  lambda text, rid=rid: matrix_send(rid, text))
         except Exception as e:   # noqa: BLE001
             log(f"matrix: {e}")
             time.sleep(15)
@@ -640,13 +705,106 @@ def _signal_loop():
                 msg = (env.get("dataMessage") or {}).get("message")
                 if not msg or sender not in allowed:
                     continue
-                answer = bridge_reply("signal", sender, msg, allowed)
-                svc_http("POST", f"{c['url']}/v2/send", body={"message": answer[:6000], "number": c["number"],
-                                                              "recipients": [sender]})
+                bridge_handle("signal", sender, msg, allowed, lambda text, to=sender: signal_send(to, text))
         except Exception as e:   # noqa: BLE001
             log(f"signal: {e}")
             time.sleep(15)
         time.sleep(2)
+
+
+def matrix_send(room_id, text):
+    c = svc_need("matrix")
+    matrix(c, "PUT", f"/rooms/{urllib.parse.quote(room_id)}/send/m.room.message/{uuid.uuid4().hex}",
+           {"msgtype": "m.text", "body": str(text)[:30000]})
+
+
+def matrix_send_image(room_id, jpeg, name="picture"):
+    c = svc_need("matrix")
+    up = svc_http("POST", c["url"] + "/_matrix/media/v3/upload?filename=picture.jpg",
+                  headers={"Authorization": "Bearer " + c["token"]}, form=(jpeg, "image/jpeg")) or {}
+    if up.get("content_uri"):
+        matrix(c, "PUT", f"/rooms/{urllib.parse.quote(room_id)}/send/m.room.message/{uuid.uuid4().hex}",
+               {"msgtype": "m.image", "body": str(name)[:100] + ".jpg", "url": up["content_uri"],
+                "info": {"mimetype": "image/jpeg", "size": len(jpeg)}})
+
+
+def signal_send(number, text, image=None):
+    c = svc_need("signal")
+    body = {"message": str(text)[:6000], "number": c["number"], "recipients": [number]}
+    if image:
+        body["base64_attachments"] = ["data:image/jpeg;base64," + base64.b64encode(image).decode()]
+    svc_http("POST", f"{c['url']}/v2/send", body=body)
+
+
+def _bridge_room(sender, room_id):
+    """The room each person talks to Stella in, so alerts can go back there."""
+    rooms = _read_json("chat-bridges.json", {})
+    if rooms.get(sender) != room_id:
+        rooms[sender] = room_id
+        _write_json("chat-bridges.json", rooms)
+
+
+APPROVAL_REPLY = re.compile(r"^\s*(yes|yep|ok(ay)?|approve[d]?|go ahead|do it|no|nope|deny|denied|don'?t|stop)\b[\s,.!]*([0-9a-f]{4})?\s*[.!]?\s*$", re.I)
+
+
+def pending_approvals():
+    with CHATS.lock:
+        return [{"id": r[0], "title": r[1]} for r in CHATS.db.execute(
+            "SELECT id, title FROM approvals WHERE status='pending' AND expires_at>? ORDER BY created_at DESC", (_now_ms(),))]
+
+
+def bridge_handle(network, sender, text, people_map, send):
+    """One incoming message: a yes/no to a waiting request (owner only), or a reply from Stella in a thread of its
+    own, so a reply that waits for your OK doesn't stop the next message (your "yes") from coming in."""
+    m = APPROVAL_REPLY.match(str(text or ""))
+    if m and not people_map.get(sender):          # no profile tied: the owner's own account
+        pend = pending_approvals()
+        code = (m.group(3) or "").lower()
+        pick = [p for p in pend if p["id"].startswith(code)] if code else pend
+        if pick and (code or len(pend) == 1):
+            yes = m.group(1).lower() not in ("no", "nope", "deny", "denied", "don't", "dont", "stop")
+            approval_decide(pick[0]["id"], yes, by=network)
+            return send(("Approved: " if yes else "Declined: ") + pick[0]["title"])
+        if len(pend) > 1 and not code:
+            return send("Which one? Reply yes or no with its code:\n" + "\n".join(f"{p['id'][:4]}: {p['title']}" for p in pend[:6]))
+
+    def run():
+        try:
+            send(bridge_reply(network, sender, text, people_map))
+        except Exception as e:   # noqa: BLE001
+            log(f"{network}: {e}")
+    threading.Thread(target=run, daemon=True, name=f"{network}-reply").start()
+
+
+def _bridges_notify(title, text, kind, urgent, image=None):
+    """Alerts and requests for your OK also go to your own Matrix or Signal chat with Stella, if you chose one."""
+    msg = title + (f"\n{text}" if text else "")
+    if kind == "approval":
+        pend = pending_approvals()
+        if pend:
+            msg += f"\nReply yes or no (code {pend[0]['id'][:4]})."
+    image = image or NOTIFY_IMAGES.pop(title, None)
+    if svc_ready("signal") and svc_conf("signal").get("alerts_to"):
+        signal_send(svc_conf("signal")["alerts_to"], msg, image)
+    if svc_ready("matrix") and svc_conf("matrix").get("alerts_to"):
+        room = _read_json("chat-bridges.json", {}).get(svc_conf("matrix")["alerts_to"])
+        if room:
+            matrix_send(room, msg)
+            if image:
+                matrix_send_image(room, image, title)
+        else:
+            log("matrix: no room with the alerts person yet (they write to Stella once first)")
+
+
+NOTIFY_SENDERS.append(lambda title, text, kind, urgent: threading.Thread(
+    target=lambda: _safe_notify(title, text, kind, urgent), daemon=True).start())
+
+
+def _safe_notify(*a):
+    try:
+        _bridges_notify(*a)
+    except Exception as e:   # noqa: BLE001
+        log(f"chat alerts: {e}")
 
 
 def chat_bridges_start(cfg=None):
@@ -679,12 +837,16 @@ service("matrix", "Matrix (Element)", "Chat with Stella from Element or any Matr
         [{"name": "url", "label": "Homeserver address", "placeholder": "https://matrix.example.org"},
          {"name": "token", "label": "Stella's access token (Element: Settings → Help & About → Access token)", "secret": True},
          {"name": "allowed", "label": "Who may talk to her (comma-separated; =Name ties one to a person)",
-          "placeholder": "@you:example.org, @kid:example.org=Sam"}],
+          "placeholder": "@you:example.org, @kid:example.org=Sam"},
+         {"name": "alerts_to", "label": "Send alerts and requests for your OK to (your Matrix ID, optional)",
+          "placeholder": "@you:example.org", "optional": True}],
         _matrix_test, "docs/integrations.md#matrix-and-signal")
 service("signal", "Signal", "Chat with Stella from Signal, through a signal-cli REST API container with its own "
         "phone number.",
         [{"name": "url", "label": "signal-cli REST API address", "placeholder": "http://192.168.1.10:8080"},
          {"name": "number", "label": "Stella's Signal number", "placeholder": "+15551234567"},
          {"name": "allowed", "label": "Who may talk to her (numbers, comma-separated; =Name ties one to a person)",
-          "placeholder": "+15557654321, +15550001111=Sam"}],
+          "placeholder": "+15557654321, +15550001111=Sam"},
+         {"name": "alerts_to", "label": "Send alerts and requests for your OK to (your number, optional)",
+          "placeholder": "+15557654321", "optional": True}],
         _signal_test, "docs/integrations.md#matrix-and-signal")

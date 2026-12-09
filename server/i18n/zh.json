@@ -486,11 +486,17 @@
  "New topic": "新主题",
  "Save and send a test": "保存并发送测试",
  "Test and save": "测试并保存",
- "Immich photos": "Immich 照片",
  "Firmware (arduino-cli)": "固件(arduino-cli)",
  "Install arduino-cli": "安装 arduino-cli",
  "Address": "地址",
  "Secret": "密钥",
- "Token ID": "令牌 ID",
- "Not installed yet.": "尚未安装。"
+ "Not installed yet.": "尚未安装。",
+ "saved": "已保存",
+ "All devices": "所有设备",
+ "No devices yet.": "还没有设备。",
+ "Home Assistant, MQTT and the robot arms in one list, each device once.": "Home Assistant、MQTT 和机械臂在同一个列表中，每个设备只出现一次。",
+ "Safety sensors: the arms stop and stay still while one is on (device names or Home Assistant entity ids, comma-separated)": "安全传感器：任一传感器开启时，机械臂会停止并保持不动（设备名称或 Home Assistant 实体 ID，用逗号分隔）",
+ "Outside services Stella can use. Keys are tested before they're saved, stored encrypted on the server, and never shown again.": "Stella 可以使用的外部服务。密钥在保存前会先测试，加密保存在服务器上，之后不再显示。",
+ "Printer, music, MQTT, Proxmox, Paperless…": "打印机、音乐、MQTT、Proxmox、Paperless…",
+ "Holding still:": "保持不动："
 }

@@ -131,6 +131,7 @@ Set up in the web chat, Settings → Integrations ([guide](docs/integrations.md)
 - **Navidrome, Jellyfin**: your music and films, played on the avatar screens.
 - **Matrix, Signal**: chat with Stella from Element or Signal; only the people you list.
 - **Uptime Kuma, Kiwix, Paperless-ngx, Forgejo/Gitea, ComfyUI**: what's down, offline Wikipedia, your documents, your Git server (pull requests only), pictures on your GPU.
+- **They work together**: alerts and yes/no approvals in Matrix or Signal, a printer that tells you when it's done, Uptime Kuma offering to restart the Proxmox guest behind a service, Paperless dates turned into reminders, firmware history in Forgejo, and safety sensors that hold the arms still ([details](docs/integrations.md#how-they-work-together)).
 - **Mocap Trainer S** sends movements to the avatar ([link spec](docs/mocap-link.md)); **ROS 2 and LeRobot** arms join through bridges in `tools/`.
 
 ## Languages, help and legal
