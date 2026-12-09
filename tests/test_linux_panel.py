@@ -117,6 +117,32 @@ check(not left, "nothing of it is left running", left)
 for pid in left:
     subprocess.run(["kill", "-9", pid])
 
+# ---- languages and bug reports (0.44) ---------------------------------------------------------------------------
+lp = load_panel(tempfile.mkdtemp(prefix="stellai-lang-"))
+check(lp.panel_language({}) == "en", "English unless something says otherwise")
+with open(lp.path("model.conf"), "w") as f:
+    f.write('MODEL_LABEL="x"\nLANGUAGE="ja"\n')
+check(lp.panel_language({}) == "ja" and lp.panel_language({"lang": "fr"}) == "fr" and lp.panel_language({"lang": "xx"}) == "ja",
+      "the window follows the setup's language unless it has its own")
+shutil.copy(os.path.join(SERVER, "stellai_hub.py"), lp.path("stellai_hub.py"))
+cat = lp.load_catalog("ja")
+check(cat.get("Show more") == "詳細を表示" and cat.get("Report a bug"), "its texts come from the installed hub file", len(cat))
+check(lp.load_catalog("en") == {} and lp.load_catalog("de", "/nonexistent") == {}, "English and a missing hub: no texts")
+url = lp.mailto_url("a@b.c", "StellAI bug: x & y", "line 1\nline 2")
+check(url.startswith("mailto:a@b.c?subject=StellAI%20bug%3A%20x%20%26%20y") and "line%201%0Aline%202" in url, "mailto is encoded", url)
+calls = []
+real_which = lp.shutil.which
+lp.shutil.which = lambda n: "/usr/bin/xdg-email" if n == "xdg-email" else None
+how = lp.send_report_email("/tmp/r.zip", "S", "B", run=lambda a, **k: calls.append(a))
+check(how == "attached" and calls[0][:1] == ["xdg-email"] and "--attach" in calls[0] and "/tmp/r.zip" in calls[0]
+      and calls[0][-1] == "stellai.blank036@passfwd.com", "xdg-email attaches the report", calls)
+calls.clear()
+lp.shutil.which = lambda n: None
+how = lp.send_report_email("/tmp/x/r.zip", "S", "B", run=lambda a, **k: calls.append(a))
+check(how == "folder" and calls[0][1].startswith("mailto:") and calls[1] == ["xdg-open", "/tmp/x"],
+      "without it: a pre-filled email and the report's folder", calls)
+lp.shutil.which = real_which
+
 # ---- the command line: --status
 p = subprocess.run([sys.executable, os.path.join(SERVER, "stellai_panel.py"), "--status"], capture_output=True,
                    text=True, env=dict(os.environ, STELLAI_DIR=sp.LLM_DIR), timeout=30)

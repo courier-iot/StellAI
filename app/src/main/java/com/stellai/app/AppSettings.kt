@@ -10,7 +10,8 @@ class AppSettings(context: Context) {
 
     private val prefs = context.getSharedPreferences("settings", Context.MODE_PRIVATE)
 
-    var serverUrl by stringPref("server_url", "http://192.168.1.100:8080")
+    var serverUrl by stringPref("server_url", "")          // set by scanning the server's QR code (0.44: no sample address)
+    var language by stringPref("language", "")              // "" follows the phone (English if it isn't supported)
     var apiKey by stringPref("api_key", "")
     /** "auto" (think on hard questions only), "on" or "off". Older versions had an on/off switch. */
     var thinkingMode by stringPref("thinking_mode", if (prefs.getBoolean("thinking", false)) "on" else "auto")

@@ -191,7 +191,17 @@ object OwnApps {
             mapOf("open" to "open (to play something, use play_music; to download, uplink_download)")),
     )
 
-    fun describe(): String = APPS.joinToString("; ") { a -> "${a.key} (${a.label}): " + a.commands.keys.joinToString(", ") }
+    /** The ones installed on this phone, checked at start (0.44: Stella only offers apps that are really here). */
+    @Volatile var present: List<AppInfo> = emptyList()
+        private set
+
+    fun refresh(ctx: Context) {
+        present = APPS.filter { a -> a.packages.any { installed(ctx, it) } }
+    }
+
+    fun has(key: String) = present.any { it.key == key }
+
+    fun describe(): String = present.joinToString("; ") { a -> "${a.key} (${a.label}): " + a.commands.keys.joinToString(", ") }
 
     private fun installed(ctx: Context, pkg: String) = try {
         ctx.packageManager.getPackageInfo(pkg, 0)

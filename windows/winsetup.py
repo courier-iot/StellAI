@@ -1591,6 +1591,7 @@ class Servers:
             freecad_to_server(self.cfg)
             self.web = self.hub.start(self.hub.parse_args(hub_args(self.cfg)))
             self.hub.SERVER_CONTROL = WinServerControl(self)   # lets the phone app switch models
+            self.hub.HARDWARE_DETECT = lambda: tune_hw(detect())       # "what to expect" (welcome, health check)
             self._move_hooks()
             if not mermaid_exe(self.cfg) and time.time() - float(self.cfg.get("mermaid_tried") or 0) > MERMAID_RETRY_DAYS * 86400:
                 threading.Thread(target=self._add_mermaid, daemon=True, name="mermaid").start()

@@ -80,7 +80,7 @@ def make_http_handler(cfg, chats):
             log(f"phone: {seconds:.1f}s of silence (Whisper skipped)")
             return self.send_json(200, {"text": ""})
         try:
-            text = clean_transcript(transcribe(cfg.whisper, pcm_to_wav(pcm, rate), cfg.language))
+            text = clean_transcript(transcribe(cfg.whisper, pcm_to_wav(pcm, rate), speech_language(cfg.language)))
         except (urllib.error.URLError, OSError, RuntimeError) as e:
             log(f"whisper error: {e}")
             return self.send_json(503, {"error": "speech recognition unavailable"})

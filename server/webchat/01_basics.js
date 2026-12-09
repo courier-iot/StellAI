@@ -95,6 +95,7 @@ const store = { get(k, d) { try { const v = localStorage.getItem("stellai." + k)
 
 // Key from the link the server app opens: a one-time code (#code=..., swapped for the key here, so the key never
 // lands in the browser's history), or the key itself (#key=..., older servers and Stella moving), or saved earlier
+const OPEN_AT = (location.hash.match(/(?:^#|&)open=(\w+)/) || [])[1] || "";   // e.g. #key=…&open=report (the Windows tray)
 (function () {
   const c = location.hash.match(/code=([A-Za-z0-9]+)/);
   if (c) {

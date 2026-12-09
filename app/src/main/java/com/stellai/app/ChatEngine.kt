@@ -517,6 +517,7 @@ class ChatEngine(private val app: App) {
                 .put("photos", JSONArray(newPhotos))
                 .put("thinking", app.settings.thinkingMode)
                 .put("auto_level", app.settings.autoModes)
+                .put("lang", I18n.lang)                       // Stella answers in the app's language (0.44)
                 .put("forced", forcedMode.remove(convId).orEmpty())
                 .put("now", now.format(DateTimeFormatter.ISO_OFFSET_DATE_TIME))
                 .put("now_line", "Current time: " +

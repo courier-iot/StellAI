@@ -12,8 +12,8 @@ android {
         applicationId = "com.stellai.app"
         minSdk = 26
         targetSdk = 35
-        versionCode = 69
-        versionName = "0.43.0"
+        versionCode = 71
+        versionName = "0.44.0"
 
         // ONNX Runtime (wake word) ships native code; phones only need ARM.
         ndk {
@@ -66,7 +66,19 @@ android {
     buildFeatures {
         compose = true
     }
+
+    // The translations (server/i18n/*.json) and the legal pages go into the app as assets: the same files the
+    // server carries, so the phone has them before it's connected. Made at build time, not kept in the repo.
+    sourceSets["main"].assets.srcDir(layout.buildDirectory.dir("generated/shared-assets"))
 }
+
+val copySharedAssets by tasks.registering(Copy::class) {
+    into(layout.buildDirectory.dir("generated/shared-assets"))
+    from(rootProject.file("server/i18n")) { include("*.json"); into("i18n") }
+    from(rootProject.file("docs")) { include("PRIVACY.md", "TERMS.md"); into("legal") }
+    from(rootProject.projectDir) { include("THIRD_PARTY_NOTICES.md"); into("legal") }
+}
+tasks.named("preBuild") { dependsOn(copySharedAssets) }
 
 dependencies {
     val composeBom = platform("androidx.compose:compose-bom:2024.12.01")

@@ -83,8 +83,8 @@ object PhoneTools {
         put(tool("play_music", "Play a song, artist, album or playlist by name in a music app.",
             props("query" to prop("string", "e.g. 'Bohemian Rhapsody Queen'"),
                 "kind" to prop("string", "song, artist, album, playlist or any"),
-                "app" to prop("string", "optional, e.g. Spotify; default Stellar Disc if installed")), "query"))
-        put(tool("uplink_download",
+                "app" to prop("string", "optional music app, e.g. Spotify")), "query"))
+        if (OwnApps.has("stellar_disc")) put(tool("uplink_download",
             "Download a song or video into Stellar Disc with its Uplink downloader. Give a url (e.g. one found with web_search) or a query to take the top YouTube result.",
             props("query" to prop("string", "song and artist, e.g. 'Midnight City M83'"),
                 "url" to prop("string", "optional link instead of a search"),
@@ -102,7 +102,7 @@ object PhoneTools {
             props("app" to prop("string", "optional, e.g. WhatsApp"), "limit" to prop("integer", "default 10"))))
         put(tool("find_contact", "Look up a contact's phone numbers by name (then draft_text_message or dial_number).",
             props("name" to prop("string", "name or part of it")), "name"))
-        put(tool("use_my_app", "Use one of the user's own apps: " + OwnApps.describe() + ".",
+        if (OwnApps.present.isNotEmpty()) put(tool("use_my_app", "Use one of the user's own apps: " + OwnApps.describe() + ".",
             props("app" to prop("string", "which app, e.g. twin_star"),
                 "command" to prop("string", "one of that app's commands (default open)"),
                 "text" to prop("string", "note text, search words, repo, host…"),

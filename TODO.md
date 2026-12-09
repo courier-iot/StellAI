@@ -5,6 +5,7 @@ Effort is a rough guide: **S** about an hour, **M** an afternoon, **L** a day or
 
 ## Check on real hardware
 
+- [ ] **0.44** (S): the Easy setup on a fresh Linux PC and on Proxmox; the StellAI window in Japanese (fonts) and with "Show more"; a bug report from the phone (Gmail-free mail app, e.g. K-9/Thunderbird), the web chat and the window (xdg-email with Thunderbird); the welcome on a new browser; Stella answering in Spanish, and speech with the multilingual Whisper model.
 - [ ] **0.43** (S): a kid's tablet with its own key; HTTPS over Tailscale with the phone app; a release key with the GitHub secret (the first signed release); personality training on the NVIDIA card (Linux); a model switch with a real test set; an off-site copy to the NAS and to a second server; the first real-model check run in Actions.
 
 - [ ] **People, email, MCP sign-in** (0.42, S): enrol three voices and try voice ID from the CM5 screen and the phone; a real IMAP account (Fastmail/Proton Bridge) and Nextcloud calendar; OAuth sign-in with a real MCP server; the helper model answering during a Steam game.
@@ -25,6 +26,10 @@ Effort is a rough guide: **S** about an hour, **M** an afternoon, **L** a day or
 - [ ] **Linux/Proxmox port fallback** (S): stellai-setup.sh still uses 8080; same idea as Windows if it's ever needed.
 
 ## Later
+
+- [ ] **Show on screen** (M): "show me that photo / my calendar / this diagram on the living room TV" — Stella puts pictures, charts, documents, camera feeds or a dashboard full-screen on a named avatar screen (TV, projector), then goes back to her avatar.
+- [ ] **More of the app in other languages** (M): 0.44 covers the main screens; the rest of the phone app, the Windows app and the Custom setup screens are still English.
+- [ ] **A licence for StellAI itself**: the repository has no LICENSE file yet; pick one before sharing the code beyond testers. Check commercial use of the openWakeWord models (non-commercial) and of Hunyuan3D (region limits).
 
 - [ ] **Offline extras on the phone** (M): a download notification, photos with a small vision model, chats learned into memory once the server is back, other languages for speech, her own voice offline (a small Piper voice), the avatar_gesture tool offline.
 - [ ] **Personality training on Windows** (M): the Windows app can't load an adapter yet (its launcher needs `--lora`), and the trainer needs CUDA there.

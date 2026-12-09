@@ -95,6 +95,8 @@ class App : Application() {
         instance = this
         CrashReports.install(this)          // a crash is saved, and sent to the server's Problems page next time
         settings = AppSettings(this)
+        I18n.init(this, settings.language)
+        OwnApps.refresh(this)                // only apps that are installed are offered to Stella
         memory = MemoryManager(this)
         projects = ProjectManager(this)
         modes = ModeManager(this)

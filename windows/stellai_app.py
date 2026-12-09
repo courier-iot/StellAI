@@ -270,6 +270,22 @@ class App:
                        fg=AMBER, size=9, wraplength=680).pack(anchor="w", pady=(4, 0))
         cp.master.pack_configure(before=self.model_panel.master)
 
+        # What to expect on this PC, in plain words (the same rating as the Linux setup and the health check)
+        if ws.tune and hasattr(ws.tune, "assess"):
+            try:
+                rating = ws.tune.assess(ws.tune_hw(hw))
+                rp = self.panel(self.setup_page, "What to expect on this computer")
+                col = {"great": GREEN, "good": ACCENT, "slow": AMBER, "poor": RED}.get(rating["tier"], MUTED)
+                self.label(rp, rating["label"] + ": " + rating["summary"], fg=col, wraplength=680).pack(anchor="w")
+                if rating.get("model"):
+                    self.label(rp, f"Best model here: {rating['model']}, about {rating['words_per_s']:g} words a second.",
+                               fg=MUTED, size=9).pack(anchor="w")
+                for n in rating.get("notes") or []:
+                    self.label(rp, "• " + n, fg=MUTED, size=9, wraplength=680).pack(anchor="w")
+                rp.master.pack_configure(before=self.model_panel.master)
+            except Exception:   # noqa: BLE001 - a rating never stops the setup
+                pass
+
         for w in self.model_panel.winfo_children():
             w.destroy()
         prev = self.cfg.get("plan") or {}
@@ -1246,6 +1262,8 @@ class App:
             M("Open chat in browser", lambda: webbrowser.open(ws.client_url(self.cfg) if self.cfg.get("client")
                                                               else ws.web_chat_url(self.cfg))),
             M(lambda item: self._game_label(), lambda: self._game_toggle()),
+            M("Report a bug", lambda: webbrowser.open((ws.client_url(self.cfg) if self.cfg.get("client")
+                                                       else ws.web_chat_url(self.cfg)) + "&open=report")),
             pystray.Menu.SEPARATOR,
             M("Quit", lambda: self.q.put(("call", self.quit))),
         )

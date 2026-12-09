@@ -36,6 +36,10 @@ chmod +x stellai-setup.sh
 
 ## 3. Answer the setup screens
 
+The first screen shows this computer and **what to expect** from it, then asks **Easy (recommended)** or
+**Custom**. Easy picks everything below for you (the recommended choice on every screen) and goes straight to the
+install; pick Custom to choose each one. The rest of this section is for Custom.
+
 Use the arrow keys to move, the **space bar** to tick boxes, **Enter** to confirm and **Tab** to reach OK/Cancel.
 
 | Screen | What to pick |
@@ -73,7 +77,9 @@ window (it stops Stella for the test and starts her again).
 
 ## 5. Start StellAI
 
-- **Desktop:** open **StellAI** from the menu (the only StellAI entry). The window has:
+- **Desktop:** open **StellAI** from the menu (the only StellAI entry). It opens simple: Start/Stop, connect
+  your phone, *Web chat*, *Avatar screen*, *Health check*, *Report a bug* and the language. **Show more** adds
+  everything else (it remembers):
   - **Start / Stop / Restart** and a light for each part: Stella's model, sync & tools, voice, helper, file search.
     She runs as a service, so closing the window leaves her running. **Change model…** lists the models that fit
     (download, switch).

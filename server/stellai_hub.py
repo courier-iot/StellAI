@@ -15582,6 +15582,7 @@ const store = { get(k, d) { try { const v = localStorage.getItem("stellai." + k)
 
 // Key from the link the server app opens: a one-time code (#code=..., swapped for the key here, so the key never
 // lands in the browser's history), or the key itself (#key=..., older servers and Stella moving), or saved earlier
+const OPEN_AT = (location.hash.match(/(?:^#|&)open=(\w+)/) || [])[1] || "";   // e.g. #key=…&open=report (the Windows tray)
 (function () {
   const c = location.hash.match(/code=([A-Za-z0-9]+)/);
   if (c) {
@@ -16018,7 +16019,7 @@ async function runOnServer(convId, photos, voice = false, fresh = false) {
       headers: { Authorization: "Bearer " + KEY, "Content-Type": "application/json" },
       body: JSON.stringify({ client: "web", name: NAME(), voice, fresh, photos: photos.map(p => p.id), thinking, forced,
         conversation: S.convs.get(convId), messages: (S.msgs.get(convId) || []).slice(-400),
-        auto_level: store.get("autoModes", "auto"), now: isoNow(), now_line: nowLine(), room: store.get("room", ""), profile: profileFor(voice) }) });
+        auto_level: store.get("autoModes", "auto"), now: isoNow(), now_line: nowLine(), room: store.get("room", ""), profile: profileFor(voice), lang: uiLang() }) });
     if (!r.ok) { const e = new Error("HTTP " + r.status); e.status = r.status; throw e; }
     const reader = r.body.getReader(); const dec = new TextDecoder(); let buf = "";
     SPEAK.begin();
@@ -16231,6 +16232,9 @@ async function openSettings() {
       <button class="ghost" id="trainBtn">${icon("sparkle")}Personality training</button>
       <button class="ghost" id="dataBtn">${icon("clock")}Backups off-site</button>
       <button class="ghost" id="probBtn">${icon("warn")}Problems</button></div>
+    <div class="btns" style="justify-content:flex-start;flex-wrap:wrap;margin-top:0"><button class="ghost" id="langBtn">${icon("chat")}Language</button>
+      <button class="ghost" id="bugBtn">${icon("warn")}Report a bug</button><button class="ghost" id="legalBtn">${icon("book")}Privacy and licences</button>
+      <button class="ghost" id="welBtn">${icon("sparkle")}Welcome</button></div>
     <label class="sub" style="display:block;margin-top:10px">Who uses this screen</label>
     <select id="screenUser"><option value="owner" ${store.get("screenUser", "owner") !== "shared" ? "selected" : ""}>Me: it's mine (voice ID only changes it for people it knows)</option>
       <option value="shared" ${store.get("screenUser", "owner") === "shared" ? "selected" : ""}>Shared: voice ID decides; typing and unknown voices are guests</option></select>
@@ -16246,7 +16250,7 @@ async function openSettings() {
     <p class="sub">${gh.token_set ? (gh.user ? "Connected as <b>" + esc(gh.user) + "</b>." : "Token saved" + (gh.error ? ": " + esc(gh.error) : ".")) : "Not connected: public repositories only, read-only."}
     For private repos and commits, create a fine-grained token on GitHub (Settings → Developer settings → Fine-grained tokens) with access to your repos and permissions: Contents read/write, Pull requests read/write, Actions read, Issues read.</p>
     <input id="tok" type="password" placeholder="${gh.token_set ? "•••••••• (leave empty to keep)" : "GitHub token"}" autocomplete="off">
-    <input id="repo" style="margin-top:8px" placeholder="Default repository, e.g. courier-iot/StellAI" value="${esc(gh.default_repo || "")}">
+    <input id="repo" style="margin-top:8px" placeholder="Default repository, e.g. owner/repo" value="${esc(gh.default_repo || "")}">
     <div class="btns" style="justify-content:flex-start">${gh.token_set ? `<button class="ghost" id="untok">Remove token</button>` : ""}</div>
     <h3 class="hud" style="margin-top:18px">This browser</h3>
     <button id="logout">Forget the API key here</button>
@@ -16259,7 +16263,8 @@ async function openSettings() {
   for (const [id, fn] of [["#mcpBtn", openMcp], ["#setupBtn", openSetup], ["#featBtn", openFeatures], ["#tlBtn", openTimeline], ["#gameBtn", openGame], ["#foBtn", openFailover],
                           ["#homeBtn", openHome], ["#briefBtn", openBriefing], ["#monBtn", openMonitors], ["#enBtn", openEnergy], ["#learnBtn", openLearning], ["#keepBtn", openKeep],
                           ["#peopleBtn", openPeople], ["#mailBtn", openMail],
-                          ["#secBtn", openSecurity], ["#trainBtn", openTraining], ["#dataBtn", openData], ["#probBtn", openProblems]])
+                          ["#secBtn", openSecurity], ["#trainBtn", openTraining], ["#dataBtn", openData], ["#probBtn", openProblems],
+                          ["#langBtn", openLanguage], ["#bugBtn", openBugReport], ["#legalBtn", openLegal], ["#welBtn", () => openWelcome(true)]])
     d.querySelector(id).onclick = () => { d.remove(); fn(); };
   d.querySelector("#roomIn").onchange = e => store.set("room", e.target.value.trim());
   d.querySelector("#screenUser").onchange = e => store.set("screenUser", e.target.value);
@@ -16549,7 +16554,7 @@ async function openHome() {
     ${inp("haPeople", "People to follow for home/away (optional)", h.presence_entities.join(", "), "person.me, person.partner")}
     ${inp("tsDev", "Phones on Tailscale to follow (their Tailscale names; home when reached on the home network)" + (h.tailscale ? "" : " — Tailscale isn't on this server"), (h.tailscale_devices || []).join(", "), "pixel-8a")}
     <h3 class="hud" style="margin-top:14px">Where home is</h3><p class="sub">For the weather and for "after dark" routines.</p>
-    ${inp("plLat", "Latitude", h.place.lat ?? "", "50.45")}${inp("plLon", "Longitude", h.place.lon ?? "", "-104.61")}${inp("plName", "Place name", h.place.name, "Regina")}
+    ${inp("plLat", "Latitude", h.place.lat ?? "", "e.g. 48.86")}${inp("plLon", "Longitude", h.place.lon ?? "", "e.g. 2.35")}${inp("plName", "Place name", h.place.name, "e.g. Home")}
     <select id="plUnits" style="margin-top:8px"><option value="metric" ${h.place.units !== "imperial" ? "selected" : ""}>°C, km/h</option><option value="imperial" ${h.place.units === "imperial" ? "selected" : ""}>°F, mph</option></select>
     <h3 class="hud" style="margin-top:14px">Who's home</h3><div class="list">${Object.entries(h.presence.devices).map(([k, v]) => `<div class="row"><span class="t">${esc(k)}</span><span class="sub">${v.home ? "home" : "away"} · ${esc(when(v.at))}</span></div>`).join("") || `<p class="sub">Phones report this once the app is updated.</p>`}</div>
     <h3 class="hud" style="margin-top:14px">Routines</h3><div class="list" id="rl">${h.routines.map(r => `<div class="row"><span class="t">${esc(r.name)}<div class="sub">${esc(r.trigger)}${r.time ? " " + esc(r.time) : ""}${r.only_after_dark ? " · after dark" : ""}${r.between ? " · " + esc(r.between) : ""}${r.only_when_away ? " · nobody home" : ""} → ${esc(r.do)}</div></span><button class="ghost" data-run="${r.id}">Run</button><button class="ghost" data-delr="${r.id}">${icon("trash", "solo")}</button></div>`).join("") || `<p class="sub">Ask ${esc(NAME())}: "when I get home after dark, turn on the hall light".</p>`}</div>
@@ -16600,7 +16605,7 @@ async function openBriefing() {
 async function openMonitors() {
   const d = dialog(`<h2>${icon("eye")}Monitors</h2><p class="sub">Checked every few minutes without the AI; the phones get an alert when something changes. Or just ask ${esc(NAME())}: "tell me when the build fails".</p><div class="list" id="ml"></div>
     <h3 class="hud" style="margin-top:12px">Add one</h3><select id="mk">${[["github_build", "GitHub builds (owner/repo)"], ["web_page", "A web page (https://…)"], ["ha_state", "A Home Assistant entity"]].map(([k, l]) => `<option value="${k}">${l}</option>`).join("")}</select>
-    ${inp("mt", "What to watch", "", "courier-iot/StellAI")}${inp("mn", "Name (optional)")}${inp("me", "Every … minutes", "10")}${chk("mu", "Urgent (alert even in quiet hours)", false)}
+    ${inp("mt", "What to watch", "", "e.g. owner/repo")}${inp("mn", "Name (optional)")}${inp("me", "Every … minutes", "10")}${chk("mu", "Urgent (alert even in quiet hours)", false)}
     <div class="btns"><button id="chk">Check all now</button><button id="close">Close</button><button class="primary" id="add">Add</button></div>`);
   d.querySelector("#close").onclick = () => d.remove();
   const draw = async () => { const r = await api("/monitors"); d.querySelector("#ml").innerHTML = r.monitors.map(m => `<div class="row"><span class="t">${esc(m.name)}<div class="sub">${esc(m.kind)} · every ${m.every_min} min${m.urgent ? " · urgent" : ""}${m.error ? ` · <span style="color:var(--red)">${esc(m.error)}</span>` : ""}</div></span><button class="ghost" data-del="${m.id}">${icon("trash", "solo")}</button></div>`).join("") || `<p class="sub">None yet.</p>`; };
@@ -16800,6 +16805,8 @@ async function openTraining() {
     ${t.can_train ? "" : `<p class="sub" style="color:var(--gold)">${icon("warn")}${esc(t.why_not)}</p>`}
     ${inp("tBase", "Her model on Hugging Face (the original, not the GGUF)", t.base, t.base_guess || "Qwen/Qwen3-8B")}
     <p class="sub">Running now: ${esc(t.model_file || "unknown")}${t.base_guess && !t.base ? ` — probably <b>${esc(t.base_guess)}</b>` : ""}</p>
+    ${t.plan && t.plan.cards.length ? `<p class="sub">${t.plan.ok ? icon("check", "solo") : icon("warn", "solo")} This server ${esc(t.plan.text)}.</p>
+      <p class="sub">${t.plan.cards.map(c => `GPU ${c.index}: ${esc(c.name)}, ${Math.round(c.total_mb / 1024)} GB — trains models up to about ${c.max_b}B${c.cap && c.cap < 8 ? " (float16)" : ""}`).join("<br>")}</p>` : ""}
     <div class="row" style="gap:8px"><label class="sub">Passes <select id="tEp" style="width:auto">${[1, 2, 3].map(n => `<option ${t.epochs === n ? "selected" : ""}>${n}</option>`).join("")}</select></label>
       <label class="sub">Strength <select id="tRank" style="width:auto">${[[8, "light"], [16, "normal"], [32, "strong"]].map(([n, l]) => `<option value="${n}" ${t.rank === n ? "selected" : ""}>${l}</option>`).join("")}</select></label></div>
     ${chk("tAll", "Also learn from every reply in your chats you didn't mark bad", t.include_all)}
@@ -17842,12 +17849,177 @@ async function start() {
   try { await sync(); } catch (e) { console.warn("sync", e); }
   if (S.current && !S.convs.has(S.current)) S.current = null;
   try { await loadMeta(); } catch (e) { console.warn("meta", e); }
-  renderSide(); renderMsgs(); updateMeter(); if (!AVATAR_MODE) { refreshDocs(); loadRatings(S.current); }
+  renderSide(); renderMsgs(); updateMeter(); if (!AVATAR_MODE) { refreshDocs(); loadRatings(S.current); maybeWelcome(); }
   if (AVATAR_MODE) $("#avName").textContent = NAME().toUpperCase();
 }
 setInterval(() => { if (KEY && !S.busy) sync(); if (KEY && !S.busy && document.body.classList.contains("docs") && !D.editing) refreshDocs(); }, 20000);
 setInterval(() => { if (KEY) loadMeta(); }, 300000);
 start();
+// ---------------------------------------------------------------- languages, welcome, bug reports, legal (0.44)
+// Menus in the chosen language: every text on the page that matches a line of the language's file (server/i18n/)
+// is shown translated, as it appears (a MutationObserver catches dialogs as they open). Chat messages, documents
+// and anything typed are never touched. English is the default: no file, nothing changes.
+const I18 = { lang: "en", map: {}, orig: new WeakMap() };
+const I18_SKIP = "#wrap, #docBody, #docOutline, textarea, pre, code, [contenteditable], [data-notr]";
+function uiLang() { return I18.lang; }
+function T(s) { return (I18.map && I18.map[s]) || s; }
+function i18nText(node) {
+  const el = node.parentElement;
+  if (!el || el.closest(I18_SKIP)) return;
+  const raw = I18.orig.has(node) ? I18.orig.get(node) : node.nodeValue;
+  const key = raw.trim();
+  if (!key || !I18.map[key]) return;
+  if (!I18.orig.has(node)) I18.orig.set(node, raw);
+  const next = raw.replace(key, I18.map[key]);
+  if (node.nodeValue !== next) node.nodeValue = next;
+}
+function i18nAttrs(el) {
+  for (const a of ["title", "placeholder", "aria-label"]) {
+    const v = el.getAttribute(a); if (!v) continue;
+    const src = el.dataset["i18n" + a.replace("-", "")] || v;
+    if (I18.map[src]) { el.dataset["i18n" + a.replace("-", "")] = src; if (v !== I18.map[src]) el.setAttribute(a, I18.map[src]); }
+  }
+}
+function i18nApply(root) {
+  if (I18.lang === "en" || !root) return;
+  if (root.nodeType === 3) return i18nText(root);
+  if (root.nodeType !== 1 || root.closest(I18_SKIP)) return;
+  i18nAttrs(root);
+  root.querySelectorAll("[title],[placeholder],[aria-label]").forEach(el => { if (!el.closest(I18_SKIP)) i18nAttrs(el); });
+  const w = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+  for (let n = w.nextNode(); n; n = w.nextNode()) i18nText(n);
+}
+async function i18nStart() {
+  let lang = store.get("lang", "");          // this browser's own pick; empty = the server's language
+  if (!lang) { try { lang = (await fetch("/i18n").then(r => r.json())).current || "en"; } catch { lang = "en"; } }
+  I18.lang = lang;
+  document.documentElement.lang = lang;
+  if (lang === "en") return;
+  try { I18.map = await fetch(`/i18n/${encodeURIComponent(lang)}.json`).then(r => r.ok ? r.json() : {}); } catch { I18.map = {}; }
+  i18nApply(document.body);
+  new MutationObserver(list => { for (const m of list) {
+    if (m.type === "characterData") { i18nText(m.target); continue; }
+    for (const n of m.addedNodes) i18nApply(n);
+  } }).observe(document.body, { childList: true, subtree: true, characterData: true });
+}
+i18nStart();
+
+async function openLanguage() {
+  let info = { languages: [{ code: "en", name: "English" }], current: "en" };
+  try { info = await fetch("/i18n").then(r => r.json()); } catch {}
+  const mine = store.get("lang", "");
+  const d = dialog(`<h2>${icon("chat")}Language</h2><p class="sub">Language of the menus and of Stella's replies</p>
+    <label class="sub">This browser</label><select id="lgMine"><option value="">Follow the server</option>
+      ${info.languages.map(l => `<option value="${l.code}" ${mine === l.code ? "selected" : ""}>${esc(l.name)}</option>`).join("")}</select>
+    <label class="sub" style="display:block;margin-top:10px">Server</label><select id="lgSrv">
+      ${info.languages.map(l => `<option value="${l.code}" ${info.current === l.code ? "selected" : ""}>${esc(l.name)}</option>`).join("")}</select>
+    <div class="btns"><button id="close">Cancel</button><button class="primary" id="save">Save</button></div>`);
+  d.querySelector("#close").onclick = () => d.remove();
+  d.querySelector("#save").onclick = async () => {
+    try { await api("/language", { method: "POST", json: { lang: d.querySelector("#lgSrv").value } }); } catch (e) { return alertBox(e.message); }
+    store.set("lang", d.querySelector("#lgMine").value);
+    location.reload();
+  };
+}
+
+// ---- first-run welcome
+async function maybeWelcome() {
+  if (OPEN_AT === "report") return openBugReport();
+  if (OPEN_AT === "legal") return openLegal();
+  if (store.get("welcomed", false)) return;
+  try { const w = await api("/welcome"); if (w.done) { store.set("welcomed", true); return; } openWelcome(false, w); } catch {}
+}
+async function openWelcome(again, w) {
+  if (document.querySelector("#welDlg")) return;
+  try { w = w || await api("/welcome"); } catch (e) { return alertBox(e.message); }
+  const r = w.rating || {};
+  const tierCol = { great: "#5fd38d", good: "var(--accent)", slow: "var(--gold)", poor: "var(--red)" }[r.tier] || "var(--muted)";
+  const d = dialog(`<h2 id="welDlg">${icon("sparkle")}Welcome to StellAI</h2>
+    <p class="sub">Your private assistant runs on your own computer. What you say stays there unless you connect an outside service yourself.</p>
+    <label class="sub">Language</label><select id="wLang">${w.languages.map(l => `<option value="${l.code}" ${w.language === l.code ? "selected" : ""}>${esc(l.name)}</option>`).join("")}</select>
+    <label class="sub" style="display:block;margin-top:10px">What should she call you?</label><input id="wOwner" placeholder="Your name" value="${esc(w.owner_name || "")}" maxlength="40">
+    <label class="sub" style="display:block;margin-top:10px">Her name</label><input id="wName" value="${esc(NAME())}" maxlength="30">
+    <h3 class="hud" style="margin-top:16px">What to expect on this computer</h3>
+    ${r.tier ? `<div style="border:1px solid var(--line);border-left:3px solid ${tierCol};border-radius:10px;padding:8px 10px"><b>${esc(r.label)}</b><div class="sub">${esc(r.summary)}</div>
+      ${r.model ? `<div class="sub" style="margin-top:4px" data-notr>${esc(r.model)} · ~${r.words_per_s} words/s</div>` : ""}
+      ${(r.notes || []).map(n => `<div class="sub" data-notr>• ${esc(n)}</div>`).join("")}</div>` : `<p class="sub">${esc(r.summary || "")}</p>`}
+    <h3 class="hud" style="margin-top:16px">Connect your phone</h3>
+    <p class="sub">Scan the QR code in the StellAI window on the server, or enter its address and API key in the phone app.</p>
+    <h3 class="hud" style="margin-top:16px">Privacy</h3>
+    <div class="btns" style="justify-content:flex-start;flex-wrap:wrap;margin-top:0"><button class="ghost" data-legal="privacy">Privacy</button>
+      <button class="ghost" data-legal="terms">Terms</button><button class="ghost" data-legal="licences">Third-party licences</button></div>
+    <div class="btns">${again ? `<button id="close">Close</button>` : `<button id="skip">Skip</button>`}<button class="primary" id="go">Get started</button></div>`);
+  const q = s => d.querySelector(s);
+  d.querySelectorAll("[data-legal]").forEach(b => b.onclick = () => openLegal(b.dataset.legal));
+  const finish = async (save) => {
+    const body = { done: true };
+    if (save) { body.language = q("#wLang").value; body.owner_name = q("#wOwner").value.trim(); }
+    try { await api("/welcome", { method: "POST", json: body }); } catch (e) { return alertBox(e.message); }
+    store.set("welcomed", true);
+    if (save) { const n = q("#wName").value.trim(); if (n) store.set("name", n); }
+    d.remove();
+    if (save && (body.language !== I18.lang) && !store.get("lang", "")) location.reload(); else { renderBar(); }
+  };
+  if (q("#skip")) q("#skip").onclick = () => finish(false);
+  if (q("#close")) q("#close").onclick = () => d.remove();
+  q("#go").onclick = () => finish(true);
+}
+
+// ---- legal pages
+async function openLegal(which) {
+  if (!which) {
+    const d = dialog(`<h2>${icon("book")}Privacy and licences</h2>
+      <div class="pick" data-l="privacy"><div>Privacy</div></div><div class="pick" data-l="terms"><div>Terms</div></div>
+      <div class="pick" data-l="licences"><div>Third-party licences</div></div><div class="btns"><button id="close">Close</button></div>`);
+    d.querySelector("#close").onclick = () => d.remove();
+    d.querySelectorAll("[data-l]").forEach(el => el.onclick = () => { d.remove(); openLegal(el.dataset.l); });
+    return;
+  }
+  let doc; try { doc = await fetch(`/legal/${which}`).then(r => r.json()); } catch (e) { return alertBox(String(e.message || e)); }
+  const d = dialog(`<div data-notr class="mdoc" style="max-height:65vh;overflow:auto">${md(doc.text)}</div>
+    <div class="btns"><a class="ghost" href="/legal/${which}.md" target="_blank" rel="noopener" style="margin-right:auto">${esc(doc.title)} (text)</a><button id="close">Close</button></div>`);
+  d.querySelector("#close").onclick = () => d.remove();
+}
+
+// ---- bug reports: a zip made by the server, then the device's own email app (nothing is sent by StellAI)
+function fileToData(f) { return new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(r.result); r.onerror = () => rej(r.error); r.readAsDataURL(f); }); }
+async function openBugReport() {
+  const shots = [];
+  const d = dialog(`<h2>${icon("warn")}Report a bug</h2>
+    <label class="sub">What happened?</label><textarea id="bugText" rows="6" placeholder="What did you do, what did you expect, and what happened instead?"></textarea>
+    <label class="sub" style="display:block;margin-top:10px">Screenshots (optional)</label>
+    <div id="bugShots" class="sub" data-notr></div><button class="ghost" id="bugAdd">${icon("image")}Add screenshots</button><input type="file" id="bugIn" accept="image/*" multiple hidden>
+    <label style="display:flex;gap:8px;align-items:center;margin-top:10px"><input type="checkbox" id="bugDiag" style="width:auto" checked>Include diagnostics (health check and recent log, keys removed)</label>
+    <p class="sub" style="margin-top:10px">Your email app opens with the report addressed to the StellAI team. Attach the downloaded file (stellai-report.zip) and press Send.</p>
+    <p class="sub">Nothing is sent until you press Send in your email app.</p>
+    <div class="btns"><button id="close">Cancel</button><button class="primary" id="bugGo">Make the report</button></div>`);
+  const q = s => d.querySelector(s);
+  const show = () => { q("#bugShots").innerHTML = shots.map((s, i) => `<div>${esc(s.name)} <button class="ghost" data-rm="${i}">${icon("close", "solo")}</button></div>`).join("");
+    q("#bugShots").querySelectorAll("[data-rm]").forEach(b => b.onclick = () => { shots.splice(+b.dataset.rm, 1); show(); }); };
+  q("#close").onclick = () => d.remove();
+  q("#bugAdd").onclick = () => q("#bugIn").click();
+  q("#bugIn").onchange = async () => { for (const f of [...q("#bugIn").files].slice(0, 6 - shots.length)) shots.push({ name: f.name, data: await fileToData(f) }); show(); };
+  d.querySelector(".dialog").addEventListener("paste", async e => {      // a screenshot pasted straight in
+    for (const it of e.clipboardData.items) if (it.type.startsWith("image/") && shots.length < 6) { const f = it.getAsFile(); shots.push({ name: "pasted.png", data: await fileToData(f) }); }
+    show(); });
+  q("#bugGo").onclick = async () => {
+    const description = q("#bugText").value.trim();
+    if (!description && !shots.length) return alertBox(T("What happened?"));
+    q("#bugGo").disabled = true;
+    try {
+      const r = await fetch("/support/report", { method: "POST", headers: { Authorization: "Bearer " + KEY, "Content-Type": "application/json" },
+        body: JSON.stringify({ description, shots, diagnostics: q("#bugDiag").checked, device: "web chat · " + navigator.userAgent.slice(0, 90) }) });
+      if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || "HTTP " + r.status);
+      const blob = await r.blob();
+      const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = "stellai-report.zip"; document.body.appendChild(a); a.click(); a.remove();
+      const to = r.headers.get("X-Report-Email") || "stellai.blank036@passfwd.com";
+      const subject = decodeURIComponent(r.headers.get("X-Report-Subject") || "StellAI bug");
+      const body = decodeURIComponent(r.headers.get("X-Report-Body") || description);
+      location.href = `mailto:${to}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`;
+      d.remove();
+    } catch (e) { q("#bugGo").disabled = false; alertBox(e.message); }
+  };
+}
 </script>
 </body>
 </html>
@@ -24237,8 +24409,11 @@ EXTRA_ROUTES.append(_security_routes)
 #
 #   1. Settings → Personality: see how many examples there are (50+ recommended), and the base model on Hugging
 #      Face that matches the running GGUF file (e.g. Qwen/Qwen3-8B for Qwen3-8B-Q4_K_M.gguf).
-#   2. Train: her model pauses (the card is needed), the base model downloads once (~2 GB per billion parameters),
-#      a few minutes to an hour of training, then conversion with the server's own llama.cpp scripts.
+#   2. Train: on a graphics card her model isn't using, if there's one with room (she keeps answering), otherwise on
+#      her card with her model paused; the base model downloads once (~2 GB per billion parameters), a few minutes
+#      to an hour of training, then conversion with the server's own llama.cpp scripts. training_plan() picks the
+#      card, the number format the card can do (bfloat16 on newer cards, float16 on older ones like the Tesla T4 or
+#      RTX 20xx) and says how big a model each card can train, so every server gets its own advice.
 #   3. Check: the model loads with the adapter; the test set runs with it switched off, then on. It's kept only if
 #      it does at least as well; otherwise it's set aside and the alert says why.
 #
@@ -24264,12 +24439,13 @@ args = json.loads(sys.argv[1])
 say = lambda **k: print(json.dumps(k), flush=True)
 rows = [json.loads(l) for l in open(args["data"], encoding="utf-8") if l.strip()]
 random.Random(7).shuffle(rows)
-say(stage="loading", text=f"loading {args['base']} (downloaded once)")
+dtype = torch.bfloat16 if args.get("dtype") == "bfloat16" else torch.float16   # older cards (T4, RTX 20xx): float16
+say(stage="loading", text=f"loading {args['base']} (downloaded once; {args.get('dtype', 'float16')})")
 tok = AutoTokenizer.from_pretrained(args["base"], cache_dir=args["cache"])
-q = BitsAndBytesConfig(load_in_4bit=True, bnb_4bit_quant_type="nf4", bnb_4bit_compute_dtype=torch.bfloat16,
+q = BitsAndBytesConfig(load_in_4bit=True, bnb_4bit_quant_type="nf4", bnb_4bit_compute_dtype=dtype,
                        bnb_4bit_use_double_quant=True)
 model = AutoModelForCausalLM.from_pretrained(args["base"], cache_dir=args["cache"], quantization_config=q,
-                                             device_map={"": 0}, torch_dtype=torch.bfloat16)
+                                             device_map={"": 0}, torch_dtype=dtype)
 model = prepare_model_for_kbit_training(model, use_gradient_checkpointing=True)
 model = get_peft_model(model, LoraConfig(r=args["rank"], lora_alpha=args["rank"] * 2, lora_dropout=0.05,
                                          target_modules=["q_proj", "k_proj", "v_proj", "o_proj", "gate_proj",
@@ -24290,18 +24466,24 @@ def encode(row):
 
 
 data = [encode(r) for r in rows]
+for prm in model.parameters():          # the adapter's own weights train in float32 (steadier, and needed for float16)
+    if prm.requires_grad:
+        prm.data = prm.data.float()
 opt = torch.optim.AdamW([p for p in model.parameters() if p.requires_grad], lr=args["lr"])
+scaler = torch.cuda.amp.GradScaler(enabled=dtype == torch.float16)   # float16 needs loss scaling to avoid underflow
 steps = math.ceil(len(data) * args["epochs"] / args["accum"])
 sched = torch.optim.lr_scheduler.LambdaLR(opt, lambda s: min(1.0, (s + 1) / 10) * max(0.0, 1 - s / max(1, steps)))
 model.train()
 step, t0 = 0, time.time()
 for epoch in range(args["epochs"]):
     for i, (ids, labels) in enumerate(data):
-        out = model(input_ids=ids.to(0), labels=labels.to(0))
-        (out.loss / args["accum"]).backward()
+        with torch.autocast("cuda", dtype=dtype):
+            out = model(input_ids=ids.to(0), labels=labels.to(0))
+        scaler.scale(out.loss / args["accum"]).backward()
         if (i + 1) % args["accum"] == 0 or i == len(data) - 1:
-            torch.nn.utils.clip_grad_norm_(model.parameters(), 1.0)
-            opt.step(); sched.step(); opt.zero_grad(); step += 1
+            scaler.unscale_(opt)
+            torch.nn.utils.clip_grad_norm_([p for p in model.parameters() if p.requires_grad], 1.0)
+            scaler.step(opt); scaler.update(); sched.step(); opt.zero_grad(); step += 1
             say(stage="training", step=step, steps=steps, loss=round(float(out.loss), 4), seconds=int(time.time() - t0))
 model.save_pretrained(args["out"])
 say(stage="saved", text=args["out"])
@@ -24427,12 +24609,108 @@ def training_status():
         why_not = "training runs on Linux servers (the Windows app can't load an adapter yet)"
     elif not llama_source_dir():
         why_not = "the llama.cpp source isn't on this server (re-run the setup)"
-    elif not shutil_which("nvidia-smi"):
-        why_not = "training needs an NVIDIA graphics card"
-    return {**s, "examples": len(ex), "recommended": TRAIN_GOOD_EXAMPLES, "minimum": TRAIN_MIN_EXAMPLES,
+    plan = training_plan(s["base"])
+    if not why_not and not plan["ok"]:
+        why_not = plan["text"]
+    return {**s, "plan": plan, "examples": len(ex), "recommended": TRAIN_GOOD_EXAMPLES, "minimum": TRAIN_MIN_EXAMPLES,
             "model_file": model_file, "base_guess": guess_base_model(model_file), "adapter": adapter,
             "installed": bool(trainer_python()), "can_train": not why_not, "why_not": why_not,
             "job": TRAIN["job"], "enabled": feature_on("training")}
+
+
+# ---- which card trains, and what it can do ---------------------------------------------------------------------
+def _gpu_caps():
+    """{index: compute capability} from nvidia-smi (7.5 = Tesla T4 / RTX 20xx, 8.0+ = A100 / RTX 30xx and newer)."""
+    import shutil as _sh
+    smi = _sh.which("nvidia-smi")
+    if not smi:
+        return {}
+    try:
+        out = subprocess.run([smi, "--query-gpu=index,compute_cap", "--format=csv,noheader,nounits"],
+                             capture_output=True, text=True, timeout=15,
+                             creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0)).stdout
+    except (OSError, subprocess.SubprocessError):
+        return {}
+    caps = {}
+    for line in out.strip().splitlines():
+        parts = [x.strip() for x in line.split(",")]
+        try:
+            caps[int(parts[0])] = float(parts[1])
+        except (ValueError, IndexError):
+            pass
+    return caps
+
+
+def model_billions(name):
+    """Parameters in billions from a model's name: Qwen3-8B -> 8, Qwen3-30B-A3B -> 30, gemma-3-12b-it -> 12."""
+    m = re.findall(r"(?<![A-Za-z])(\d+(?:\.\d+)?)\s*[bB](?![A-Za-z])", str(name or ""))
+    return max(float(x) for x in m) if m else 0.0
+
+
+def train_mb_needed(billions):
+    """Graphics memory for 4-bit LoRA training at 2,048 tokens: the 4-bit weights (~0.6 GB per billion) plus the
+    adapter, its optimizer and the activations (~3 GB). A rough guide, on the safe side."""
+    return int((0.6 * billions + 3.0) * 1024) if billions else 0
+
+
+def max_billions_for(total_mb):
+    return max(0.0, round((total_mb / 1024 - 3.0) / 0.6 * 0.9, 1))     # 10% kept free
+
+
+def _llama_gpu_ids(all_ids):
+    """The cards her model uses: LLAMA_GPUS in model.conf ("0", "0,1"; "-1" = none, on the CPU); empty = all."""
+    conf = SERVER_CONTROL._read_conf() if SERVER_CONTROL and hasattr(SERVER_CONTROL, "_read_conf") else {}
+    v = str(conf.get("LLAMA_GPUS", "")).strip()
+    if v == "-1":
+        return []
+    ids = [int(x) for x in v.split(",") if x.strip().isdigit()]
+    return ids or list(all_ids)
+
+
+def training_plan(base=""):
+    """Which card trains and how, for this server: {ok, gpu, name, pause, dtype, need_mb, max_b, text, cards}."""
+    gpus = _gpus()
+    caps = _gpu_caps()
+    cards = [{"index": i, "name": n, "free_mb": f, "total_mb": t, "cap": caps.get(i, 0.0),
+              "max_b": max_billions_for(t)} for i, f, t, n in gpus]
+    plan = {"ok": False, "gpu": None, "name": "", "pause": False, "dtype": "", "cards": cards,
+            "need_mb": 0, "max_b": max((c["max_b"] for c in cards), default=0.0), "text": ""}
+    if not cards:
+        plan["text"] = "training needs an NVIDIA graphics card (none found)"
+        return plan
+    usable = [c for c in cards if not c["cap"] or c["cap"] >= 6.0]
+    if not usable:
+        plan["text"] = (f"{cards[0]['name']} is too old for 4-bit training (it needs compute capability 6.0 or "
+                        "newer: GTX 10xx, Tesla P4/P40, T4, RTX cards and up)")
+        return plan
+    billions = model_billions(base) or model_billions(
+        (SERVER_CONTROL.status().get("file") if SERVER_CONTROL else "") or "")
+    need = train_mb_needed(billions)
+    plan["need_mb"] = need
+    llama_ids = _llama_gpu_ids([c["index"] for c in cards])
+    spare = sorted((c for c in usable if c["index"] not in llama_ids and c["free_mb"] >= max(need, 4096)),
+                   key=lambda c: -c["free_mb"])
+    shared = sorted((c for c in usable if c["total_mb"] >= max(need, 4096)), key=lambda c: -c["total_mb"])
+    pick = spare[0] if spare else (shared[0] if shared else None)
+    if not pick:
+        big = max(usable, key=lambda c: c["total_mb"])
+        plan["text"] = (f"a {billions:g}B model needs about {need // 1024} GB to train; the biggest card here "
+                        f"({big['name']}, {big['total_mb'] // 1024} GB) can train models up to about {big['max_b']:g}B")
+        return plan
+    pause = not spare and pick["index"] in llama_ids
+    dtype = "bfloat16" if pick["cap"] >= 8.0 else "float16"
+    plan.update(ok=True, gpu=pick["index"], name=pick["name"], pause=pause, dtype=dtype, max_b=pick["max_b"])
+    where = f"GPU {pick['index']} ({pick['name']}, {pick['total_mb'] // 1024} GB)"
+    plan["text"] = (f"trains on {where} " + ("with her model paused (it shares that card)" if pause
+                                             else "while she keeps answering on her own card") +
+                    f"; {dtype}; this card can train models up to about {pick['max_b']:g}B" +
+                    (f" (yours is {billions:g}B)" if billions else ""))
+    if pause and len(cards) == 1:
+        plan["text"] += ". A second card would let her keep answering while she trains"
+    elif pause and len(cards) > 1:
+        plan["text"] += (". The other card(s) don't have room; to train without pausing, keep her model on one card "
+                         "(LLAMA_GPUS in model.conf) and leave another free")
+    return plan
 
 
 def shutil_which(name):
@@ -24506,20 +24784,29 @@ def _train_job(job):
             for e in ex:
                 f.write(json.dumps(e, ensure_ascii=False) + "\n")
         job["examples"] = len(ex)
+        plan = training_plan(s["base"])
+        if not plan["ok"]:
+            raise RuntimeError(plan["text"])
+        job["plan"] = plan["text"]
         cases = len([c for c in eval_cases() if c["enabled"]])
         before = None
         if cases >= 3:
             step("checking", "running her test set on the current model first")
             before, _ = _eval_ratio()
-        step("pausing", "pausing her model: the graphics card is needed for training")
-        _pause_model()
-        paused = True
+        if plan["pause"]:
+            step("pausing", "pausing her model: training needs her graphics card")
+            _pause_model()
+            paused = True
+        else:
+            step("starting", f"training on GPU {plan['gpu']} ({plan['name']}); she keeps answering")
         script = training_dir("train_lora.py")
         with open(script, "w", encoding="utf-8") as f:
             f.write(TRAIN_SCRIPT)
         args = {"base": s["base"], "data": data, "out": os.path.join(out_dir, "adapter"), "epochs": s["epochs"],
-                "rank": s["rank"], "lr": 2e-4, "accum": 4, "max_len": 2048, "cache": training_dir("hf-cache")}
-        env = dict(os.environ, HF_HOME=training_dir("hf-cache"), PYTHONUNBUFFERED="1", TOKENIZERS_PARALLELISM="false")
+                "rank": s["rank"], "lr": 2e-4, "accum": 4, "max_len": 2048, "cache": training_dir("hf-cache"),
+                "dtype": plan["dtype"]}
+        env = dict(os.environ, HF_HOME=training_dir("hf-cache"), PYTHONUNBUFFERED="1", TOKENIZERS_PARALLELISM="false",
+                   CUDA_VISIBLE_DEVICES=str(plan["gpu"]))      # the trainer only sees the card chosen for it
         p = subprocess.Popen([trainer_python(), script, json.dumps(args)], stdout=subprocess.PIPE,
                              stderr=subprocess.STDOUT, text=True, env=env, cwd=out_dir)
         TRAIN["proc"] = p
@@ -24527,7 +24814,7 @@ def _train_job(job):
         last_touch = 0
         for line in p.stdout:
             tail = (tail + [line.rstrip()])[-30:]
-            if time.time() - last_touch > 60:            # the launcher gives up a pause after 40 quiet minutes
+            if paused and time.time() - last_touch > 60:   # the launcher gives up a pause after 40 quiet minutes
                 last_touch = time.time()
                 try:
                     os.utime(os.path.join(_llm_dir(), ".pause-model"))
@@ -24559,8 +24846,9 @@ def _train_job(job):
         if conv.returncode != 0 or not os.path.isfile(gguf):
             raise RuntimeError("couldn't convert the adapter: " + (conv.stderr or conv.stdout)[-500:])
         step("loading", "loading her model with the new adapter")
-        _resume_model()
-        paused = False
+        if paused:
+            _resume_model()
+            paused = False
         _set_adapter(gguf, model_path)
         if not _wait_model(600):
             raise RuntimeError("her model didn't come back with the adapter")
@@ -25401,6 +25689,297 @@ def _problems_routes(routes, cfg, chats):
 
 
 EXTRA_ROUTES.append(_problems_routes)
+# ---- Languages, the first-run welcome, hardware expectations, bug reports and the legal pages (0.44) --------------
+# Languages: English is the default and the source. The menus of the web chat, the phone app and the StellAI window
+# can also be in Spanish, French, German, Portuguese, Japanese or Chinese (server/i18n/*.json, carried inside this
+# file), and Stella then answers in that language too (unless you write to her in another one). The server's
+# language starts as the setup's (the computer's language) and is changed in the web chat (Settings → Language).
+# Each device may also pick its own; it sends it with each message ("lang").
+#
+# Welcome: the first time the web chat opens it walks through the language, names, what to expect from this
+# hardware (stellai_tune.assess: the same speed estimates as the model list), pairing a phone and the privacy
+# note. Bug reports: a zip made here (description, screenshots, a health check and the recent log with keys
+# removed) that the device's own email app sends to the StellAI team; nothing is sent from this server.
+
+LANGUAGES = {"en": "English", "es": "Español", "fr": "Français", "de": "Deutsch", "pt": "Português",
+             "ja": "日本語", "zh": "中文"}
+LANGUAGE_ENGLISH_NAMES = {"en": "English", "es": "Spanish", "fr": "French", "de": "German", "pt": "Portuguese",
+                          "ja": "Japanese", "zh": "Chinese (simplified)"}
+I18N_JSON = r"""{"de": {"+ New chat": "+ Neuer Chat", "A bigger model for hard problems": "Ein größeres Modell für schwere Probleme", "API key": "API-Schlüssel", "API key:": "API-Schlüssel:", "Activity timeline": "Aktivitätsverlauf", "Add": "Hinzufügen", "Add a photo": "Foto hinzufügen", "Add screenshots": "Bildschirmfotos hinzufügen", "Address:": "Adresse:", "Advanced": "Erweitert", "Always": "Immer", "Assistant name (this browser)": "Name der Assistentin (dieser Browser)", "Auto: only for hard questions": "Auto: nur bei schweren Fragen", "Avatar screen": "Avatar-Bildschirm", "Avatar settings": "Avatar-Einstellungen", "Background jobs": "Hintergrundaufgaben", "Backup servers": "Ersatzserver", "Backups off-site": "Externe Sicherungen", "Bigger brain": "Größeres Gehirn", "Browsers need one tap before a page can talk": "Browser brauchen einen Tipp, bevor eine Seite sprechen darf", "Cancel": "Abbrechen", "Chats": "Chats", "Check for updates": "Nach Updates suchen", "Checking…": "Wird geprüft…", "Close": "Schließen", "Connect": "Verbinden", "Connect to Stella": "Mit Stella verbinden", "Connect your phone": "Telefon verbinden", "Connection": "Verbindung", "Contacting server…": "Server wird kontaktiert…", "Context": "Kontext", "Copied": "Kopiert", "Copy": "Kopieren", "Copy address": "Adresse kopieren", "Delete": "Löschen", "Documents beside this chat: long code, chapters and write-ups": "Dokumente neben diesem Chat: langer Code, Kapitel und Berichte", "Download": "Herunterladen", "Edit": "Bearbeiten", "Email and calendar": "E-Mail und Kalender", "Energy": "Energie", "Features": "Funktionen", "Follow the phone": "Wie das Telefon", "Follow the server": "Wie der Server", "Full screen": "Vollbild", "Game mode": "Spielmodus", "Get started": "Los geht's", "Good": "Gut", "Great": "Sehr gut", "Health check": "Systemprüfung", "Help and legal": "Hilfe und Rechtliches", "Her name": "Ihr Name (Assistentin)", "Home": "Zuhause", "How full Stella's memory is for this chat": "Wie voll Stellas Gedächtnis für diesen Chat ist", "How-to guides and lessons": "Anleitungen und Lektionen", "I'm up": "Bin wach", "Inbox": "Posteingang", "Include diagnostics (health check and recent log, keys removed)": "Diagnose beilegen (Prüfung und aktuelles Protokoll, ohne Schlüssel)", "Keep records": "Aufbewahrung", "Language": "Sprache", "Language of the menus and of Stella's replies": "Sprache der Menüs und von Stellas Antworten", "Learning": "Lernen", "Library": "Bibliothek", "MCP servers": "MCP-Server", "Make the report": "Bericht erstellen", "Memory": "Gedächtnis", "Message Stella… (Enter to send, Shift+Enter for a new line)": "Nachricht an Stella… (Enter zum Senden, Umschalt+Enter für neue Zeile)", "Mode for this chat": "Modus für diesen Chat", "Monitors": "Überwachung", "Morning briefing": "Morgen-Briefing", "Name": "Name", "Never": "Nie", "New chat": "Neuer Chat", "New document": "Neues Dokument", "No chats found.": "Keine Chats gefunden.", "No documents in this chat yet.": "Noch keine Dokumente in diesem Chat.", "Not recommended": "Nicht empfohlen", "Not set up yet": "Noch nicht eingerichtet", "Nothing is sent until you press Send in your email app.": "Nichts wird gesendet, bevor Sie in Ihrer E-Mail-App auf Senden tippen.", "Nothing yet.": "Noch nichts.", "OK": "OK", "Off": "Aus", "On": "An", "On-phone brain": "Gehirn auf dem Telefon", "People": "Personen", "People and voice ID": "Personen und Stimmerkennung", "Personality training": "Persönlichkeitstraining", "Phone access": "Telefonzugriff", "Pinned notes: facts kept in mind for this whole chat": "Angeheftete Notizen: Fakten für den ganzen Chat", "Presence and the morning briefing": "Anwesenheit und Morgen-Briefing", "Privacy": "Datenschutz", "Privacy and licences": "Datenschutz und Lizenzen", "Private chat: never learned from (memories, lessons, work log, learning from history)": "Privater Chat: es wird nie daraus gelernt (Erinnerungen, Lektionen, Arbeitsprotokoll, Verlauf)", "Problems": "Probleme", "Projects": "Projekte", "Quick replies; long answers take a few seconds; voice works well.": "Schnelle Antworten; lange dauern einige Sekunden; Sprache funktioniert gut.", "Rated replies, replayed with a score": "Bewertete Antworten, mit Punktzahl wiederholt", "Reminders": "Erinnerungen", "Replies start at once and stream faster than you read; voice conversations feel natural.": "Antworten beginnen sofort und kommen schneller, als Sie lesen; Sprachgespräche wirken natürlich.", "Replies take 10–60 seconds; fine for typing and for a server you don't wait on, but voice conversations will feel slow.": "Antworten dauern 10–60 Sekunden; gut zum Tippen und für einen Server, auf den Sie nicht warten, aber Sprache wirkt langsam.", "Replies would take minutes. Use this computer as a client of a stronger StellAI server instead (setup: Client only).": "Antworten würden Minuten dauern. Nutzen Sie diesen Computer lieber als Client eines stärkeren StellAI-Servers (Einrichtung: Nur Client).", "Report a bug": "Fehler melden", "Report a bug, privacy, licences": "Fehler melden, Datenschutz, Lizenzen", "Restart": "Neu starten", "Save": "Speichern", "Save changes": "Änderungen speichern", "Saved.": "Gespeichert.", "Scan the QR code in the StellAI window on the server, or enter its address and API key in the phone app.": "Scannen Sie den QR-Code im StellAI-Fenster auf dem Server oder geben Sie Adresse und API-Schlüssel in der Telefon-App ein.", "Screenshots (optional)": "Bildschirmfotos (optional)", "Search past chats": "Frühere Chats durchsuchen", "Searching the web": "Sucht im Web", "Searching…": "Sucht…", "Security and devices": "Sicherheit und Geräte", "Send": "Senden", "Send by email": "Per E-Mail senden", "Server": "Server", "Server features": "Serverfunktionen", "Settings": "Einstellungen", "Setup checklist": "Einrichtungs-Checkliste", "Show": "Anzeigen", "Show less": "Weniger anzeigen", "Show more": "Mehr anzeigen", "Show the chat": "Chat anzeigen", "Skills": "Fähigkeiten", "Skills and lessons": "Fähigkeiten und Lektionen", "Skip": "Überspringen", "Snooze 9 min": "9 Min. schlummern", "Start": "Starten", "Stop": "Stoppen", "Stopped. Press Start.": "Gestoppt. Auf Starten drücken.", "Switch mode": "Modus wechseln", "Sync": "Synchronisierung", "Talk (Space on the avatar screen)": "Sprechen (Leertaste auf dem Avatar-Bildschirm)", "Tap to wake Stella": "Tippen, um Stella zu wecken", "Terms": "Bedingungen", "Test set": "Testsatz", "Things she does at set times": "Was sie zu festen Zeiten tut", "Thinking before answering": "Vor dem Antworten nachdenken", "Thinking…": "Denkt nach…", "Third-party licences": "Lizenzen Dritter", "Turn off": "Ausschalten", "Turn on": "Einschalten", "Turn parts of the server on or off": "Teile des Servers ein- oder ausschalten", "Voice": "Stimme", "Voice ID: who's talking": "Stimmerkennung: wer spricht", "Wake word off": "Aktivierungswort aus", "Wake word on": "Aktivierungswort an", "Web chat": "Web-Chat", "Welcome": "Willkommen", "Welcome to StellAI": "Willkommen bei StellAI", "What Stella may do on this phone": "Was Stella auf diesem Telefon darf", "What did you do, what did you expect, and what happened instead?": "Was haben Sie getan, was erwartet, und was ist stattdessen passiert?", "What happened?": "Was ist passiert?", "What should she call you?": "Wie soll sie Sie nennen?", "What to expect on this computer": "Was Sie auf diesem Computer erwarten können", "Who uses this screen": "Wer diesen Bildschirm nutzt", "Works, but slowly": "Läuft, aber langsam", "Writing…": "Schreibt…", "Wrong API key": "Falscher API-Schlüssel", "Your email app opens with the report addressed to the StellAI team. Attach the downloaded file (stellai-report.zip) and press Send.": "Ihre E-Mail-App öffnet sich mit dem Bericht an das StellAI-Team. Hängen Sie die heruntergeladene Datei (stellai-report.zip) an und tippen Sie auf Senden.", "Your name": "Ihr Name", "Your private assistant runs on your own computer. What you say stays there unless you connect an outside service yourself.": "Ihre private Assistentin läuft auf Ihrem eigenen Computer. Was Sie sagen, bleibt dort, außer Sie verbinden selbst einen externen Dienst.", "_language": "Deutsch"}, "es": {"+ New chat": "+ Nuevo chat", "A bigger model for hard problems": "Un modelo más grande para problemas difíciles", "API key": "Clave de API", "API key:": "Clave de API:", "Activity timeline": "Historial de actividad", "Add": "Añadir", "Add a photo": "Añadir una foto", "Add screenshots": "Añadir capturas", "Address:": "Dirección:", "Advanced": "Avanzado", "Always": "Siempre", "Assistant name (this browser)": "Nombre de la asistente (este navegador)", "Auto: only for hard questions": "Auto: solo para preguntas difíciles", "Avatar screen": "Pantalla del avatar", "Avatar settings": "Ajustes del avatar", "Background jobs": "Tareas en segundo plano", "Backup servers": "Servidores de respaldo", "Backups off-site": "Copias fuera de casa", "Bigger brain": "Cerebro más grande", "Browsers need one tap before a page can talk": "Los navegadores necesitan un toque antes de que una página pueda hablar", "Cancel": "Cancelar", "Chats": "Chats", "Check for updates": "Buscar actualizaciones", "Checking…": "Comprobando…", "Close": "Cerrar", "Connect": "Conectar", "Connect to Stella": "Conectar con Stella", "Connect your phone": "Conecta tu teléfono", "Connection": "Conexión", "Contacting server…": "Contactando con el servidor…", "Context": "Contexto", "Copied": "Copiado", "Copy": "Copiar", "Copy address": "Copiar dirección", "Delete": "Eliminar", "Documents beside this chat: long code, chapters and write-ups": "Documentos junto a este chat: código largo, capítulos e informes", "Download": "Descargar", "Edit": "Editar", "Email and calendar": "Correo y calendario", "Energy": "Energía", "Features": "Funciones", "Follow the phone": "Igual que el teléfono", "Follow the server": "Igual que el servidor", "Full screen": "Pantalla completa", "Game mode": "Modo juego", "Get started": "Empezar", "Good": "Bueno", "Great": "Excelente", "Health check": "Revisión", "Help and legal": "Ayuda y aviso legal", "Her name": "Su nombre", "Home": "Casa", "How full Stella's memory is for this chat": "Cuánto de la memoria de Stella ocupa este chat", "How-to guides and lessons": "Guías y lecciones", "I'm up": "Ya me levanté", "Inbox": "Bandeja", "Include diagnostics (health check and recent log, keys removed)": "Incluir diagnóstico (revisión y registro reciente, sin claves)", "Keep records": "Conservar registros", "Language": "Idioma", "Language of the menus and of Stella's replies": "Idioma de los menús y de las respuestas de Stella", "Learning": "Aprendizaje", "Library": "Biblioteca", "MCP servers": "Servidores MCP", "Make the report": "Crear el informe", "Memory": "Memoria", "Message Stella… (Enter to send, Shift+Enter for a new line)": "Escribe a Stella… (Intro para enviar, Mayús+Intro para nueva línea)", "Mode for this chat": "Modo de este chat", "Monitors": "Monitores", "Morning briefing": "Resumen matutino", "Name": "Nombre", "Never": "Nunca", "New chat": "Nuevo chat", "New document": "Nuevo documento", "No chats found.": "No se encontraron chats.", "No documents in this chat yet.": "Aún no hay documentos en este chat.", "Not recommended": "No recomendado", "Not set up yet": "Sin configurar", "Nothing is sent until you press Send in your email app.": "No se envía nada hasta que pulses Enviar en tu app de correo.", "Nothing yet.": "Nada todavía.", "OK": "Aceptar", "Off": "Desactivado", "On": "Activado", "On-phone brain": "Cerebro en el teléfono", "People": "Personas", "People and voice ID": "Personas e identificación por voz", "Personality training": "Entrenamiento de personalidad", "Phone access": "Acceso al teléfono", "Pinned notes: facts kept in mind for this whole chat": "Notas fijadas: datos que tiene presentes en todo el chat", "Presence and the morning briefing": "Presencia y resumen matutino", "Privacy": "Privacidad", "Privacy and licences": "Privacidad y licencias", "Private chat: never learned from (memories, lessons, work log, learning from history)": "Chat privado: nunca se aprende de él (recuerdos, lecciones, registro de trabajo, historial)", "Problems": "Problemas", "Projects": "Proyectos", "Quick replies; long answers take a few seconds; voice works well.": "Respuestas rápidas; las largas tardan unos segundos; la voz funciona bien.", "Rated replies, replayed with a score": "Respuestas valoradas, repetidas con puntuación", "Reminders": "Recordatorios", "Replies start at once and stream faster than you read; voice conversations feel natural.": "Las respuestas empiezan al instante y llegan más rápido de lo que lees; hablar con ella resulta natural.", "Replies take 10–60 seconds; fine for typing and for a server you don't wait on, but voice conversations will feel slow.": "Las respuestas tardan 10–60 segundos; sirve para escribir y para un servidor que no esperas, pero la voz se sentirá lenta.", "Replies would take minutes. Use this computer as a client of a stronger StellAI server instead (setup: Client only).": "Las respuestas tardarían minutos. Usa este equipo como cliente de un servidor StellAI más potente (configuración: Solo cliente).", "Report a bug": "Informar de un error", "Report a bug, privacy, licences": "Informar de un error, privacidad, licencias", "Restart": "Reiniciar", "Save": "Guardar", "Save changes": "Guardar cambios", "Saved.": "Guardado.", "Scan the QR code in the StellAI window on the server, or enter its address and API key in the phone app.": "Escanea el código QR de la ventana StellAI del servidor, o escribe su dirección y clave de API en la app del teléfono.", "Screenshots (optional)": "Capturas de pantalla (opcional)", "Search past chats": "Buscar en chats anteriores", "Searching the web": "Buscando en la web", "Searching…": "Buscando…", "Security and devices": "Seguridad y dispositivos", "Send": "Enviar", "Send by email": "Enviar por correo", "Server": "Servidor", "Server features": "Funciones del servidor", "Settings": "Ajustes", "Setup checklist": "Lista de configuración", "Show": "Mostrar", "Show less": "Mostrar menos", "Show more": "Mostrar más", "Show the chat": "Mostrar el chat", "Skills": "Habilidades", "Skills and lessons": "Habilidades y lecciones", "Skip": "Omitir", "Snooze 9 min": "Posponer 9 min", "Start": "Iniciar", "Stop": "Detener", "Stopped. Press Start.": "Detenida. Pulsa Iniciar.", "Switch mode": "Cambiar de modo", "Sync": "Sincronización", "Talk (Space on the avatar screen)": "Hablar (Espacio en la pantalla del avatar)", "Tap to wake Stella": "Toca para despertar a Stella", "Terms": "Condiciones", "Test set": "Conjunto de prueba", "Things she does at set times": "Cosas que hace a horas fijas", "Thinking before answering": "Pensar antes de responder", "Thinking…": "Pensando…", "Third-party licences": "Licencias de terceros", "Turn off": "Desactivar", "Turn on": "Activar", "Turn parts of the server on or off": "Activa o desactiva partes del servidor", "Voice": "Voz", "Voice ID: who's talking": "Identificación por voz: quién habla", "Wake word off": "Palabra de activación desactivada", "Wake word on": "Palabra de activación activada", "Web chat": "Chat web", "Welcome": "Bienvenida", "Welcome to StellAI": "Bienvenido a StellAI", "What Stella may do on this phone": "Lo que Stella puede hacer en este teléfono", "What did you do, what did you expect, and what happened instead?": "¿Qué hiciste, qué esperabas y qué pasó en su lugar?", "What happened?": "¿Qué pasó?", "What should she call you?": "¿Cómo quieres que te llame?", "What to expect on this computer": "Qué esperar en este equipo", "Who uses this screen": "Quién usa esta pantalla", "Works, but slowly": "Funciona, pero lento", "Writing…": "Escribiendo…", "Wrong API key": "Clave de API incorrecta", "Your email app opens with the report addressed to the StellAI team. Attach the downloaded file (stellai-report.zip) and press Send.": "Tu app de correo se abre con el informe dirigido al equipo de StellAI. Adjunta el archivo descargado (stellai-report.zip) y pulsa Enviar.", "Your name": "Tu nombre", "Your private assistant runs on your own computer. What you say stays there unless you connect an outside service yourself.": "Tu asistente privada funciona en tu propio equipo. Lo que dices se queda ahí, salvo que tú conectes un servicio externo.", "_language": "Español"}, "fr": {"+ New chat": "+ Nouvelle discussion", "A bigger model for hard problems": "Un modèle plus grand pour les problèmes difficiles", "API key": "Clé d'API", "API key:": "Clé d'API :", "Activity timeline": "Chronologie d'activité", "Add": "Ajouter", "Add a photo": "Ajouter une photo", "Add screenshots": "Ajouter des captures", "Address:": "Adresse :", "Advanced": "Avancé", "Always": "Toujours", "Assistant name (this browser)": "Nom de l'assistante (ce navigateur)", "Auto: only for hard questions": "Auto : seulement pour les questions difficiles", "Avatar screen": "Écran de l'avatar", "Avatar settings": "Réglages de l'avatar", "Background jobs": "Tâches de fond", "Backup servers": "Serveurs de secours", "Backups off-site": "Sauvegardes externes", "Bigger brain": "Cerveau plus grand", "Browsers need one tap before a page can talk": "Les navigateurs demandent un toucher avant qu'une page puisse parler", "Cancel": "Annuler", "Chats": "Discussions", "Check for updates": "Rechercher des mises à jour", "Checking…": "Vérification…", "Close": "Fermer", "Connect": "Connecter", "Connect to Stella": "Se connecter à Stella", "Connect your phone": "Connectez votre téléphone", "Connection": "Connexion", "Contacting server…": "Connexion au serveur…", "Context": "Contexte", "Copied": "Copié", "Copy": "Copier", "Copy address": "Copier l'adresse", "Delete": "Supprimer", "Documents beside this chat: long code, chapters and write-ups": "Documents à côté de la discussion : long code, chapitres et rapports", "Download": "Télécharger", "Edit": "Modifier", "Email and calendar": "E-mail et agenda", "Energy": "Énergie", "Features": "Fonctions", "Follow the phone": "Comme le téléphone", "Follow the server": "Comme le serveur", "Full screen": "Plein écran", "Game mode": "Mode jeu", "Get started": "Commencer", "Good": "Bon", "Great": "Excellent", "Health check": "Bilan de santé", "Help and legal": "Aide et mentions légales", "Her name": "Son nom", "Home": "Maison", "How full Stella's memory is for this chat": "Taux de remplissage de la mémoire de Stella pour cette discussion", "How-to guides and lessons": "Guides et leçons", "I'm up": "Je suis levé", "Inbox": "Boîte de réception", "Include diagnostics (health check and recent log, keys removed)": "Inclure le diagnostic (bilan et journal récent, clés retirées)", "Keep records": "Conservation", "Language": "Langue", "Language of the menus and of Stella's replies": "Langue des menus et des réponses de Stella", "Learning": "Apprentissage", "Library": "Bibliothèque", "MCP servers": "Serveurs MCP", "Make the report": "Créer le rapport", "Memory": "Mémoire", "Message Stella… (Enter to send, Shift+Enter for a new line)": "Écrire à Stella… (Entrée pour envoyer, Maj+Entrée pour une nouvelle ligne)", "Mode for this chat": "Mode de cette discussion", "Monitors": "Surveillances", "Morning briefing": "Point du matin", "Name": "Nom", "Never": "Jamais", "New chat": "Nouvelle discussion", "New document": "Nouveau document", "No chats found.": "Aucune discussion trouvée.", "No documents in this chat yet.": "Pas encore de documents dans cette discussion.", "Not recommended": "Déconseillé", "Not set up yet": "Pas encore configuré", "Nothing is sent until you press Send in your email app.": "Rien n'est envoyé tant que vous n'appuyez pas sur Envoyer dans votre messagerie.", "Nothing yet.": "Rien pour l'instant.", "OK": "OK", "Off": "Désactivé", "On": "Activé", "On-phone brain": "Cerveau sur le téléphone", "People": "Personnes", "People and voice ID": "Personnes et reconnaissance vocale", "Personality training": "Entraînement de la personnalité", "Phone access": "Accès au téléphone", "Pinned notes: facts kept in mind for this whole chat": "Notes épinglées : faits gardés en tête pour toute la discussion", "Presence and the morning briefing": "Présence et point du matin", "Privacy": "Confidentialité", "Privacy and licences": "Confidentialité et licences", "Private chat: never learned from (memories, lessons, work log, learning from history)": "Discussion privée : jamais utilisée pour apprendre (souvenirs, leçons, journal, historique)", "Problems": "Problèmes", "Projects": "Projets", "Quick replies; long answers take a few seconds; voice works well.": "Réponses rapides ; les longues prennent quelques secondes ; la voix fonctionne bien.", "Rated replies, replayed with a score": "Réponses notées, rejouées avec un score", "Reminders": "Rappels", "Replies start at once and stream faster than you read; voice conversations feel natural.": "Les réponses démarrent tout de suite et défilent plus vite que vous ne lisez ; la conversation vocale est naturelle.", "Replies take 10–60 seconds; fine for typing and for a server you don't wait on, but voice conversations will feel slow.": "Les réponses prennent 10 à 60 secondes ; correct à l'écrit ou pour un serveur qu'on n'attend pas, mais la voix paraîtra lente.", "Replies would take minutes. Use this computer as a client of a stronger StellAI server instead (setup: Client only).": "Les réponses prendraient des minutes. Utilisez plutôt cet ordinateur comme client d'un serveur StellAI plus puissant (installation : Client seulement).", "Report a bug": "Signaler un bug", "Report a bug, privacy, licences": "Signaler un bug, confidentialité, licences", "Restart": "Redémarrer", "Save": "Enregistrer", "Save changes": "Enregistrer les modifications", "Saved.": "Enregistré.", "Scan the QR code in the StellAI window on the server, or enter its address and API key in the phone app.": "Scannez le code QR de la fenêtre StellAI du serveur, ou saisissez son adresse et sa clé d'API dans l'app du téléphone.", "Screenshots (optional)": "Captures d'écran (facultatif)", "Search past chats": "Chercher dans les discussions", "Searching the web": "Recherche sur le web", "Searching…": "Recherche…", "Security and devices": "Sécurité et appareils", "Send": "Envoyer", "Send by email": "Envoyer par e-mail", "Server": "Serveur", "Server features": "Fonctions du serveur", "Settings": "Réglages", "Setup checklist": "Liste d'installation", "Show": "Afficher", "Show less": "Afficher moins", "Show more": "Afficher plus", "Show the chat": "Afficher la discussion", "Skills": "Compétences", "Skills and lessons": "Compétences et leçons", "Skip": "Passer", "Snooze 9 min": "Répéter dans 9 min", "Start": "Démarrer", "Stop": "Arrêter", "Stopped. Press Start.": "Arrêtée. Appuyez sur Démarrer.", "Switch mode": "Changer de mode", "Sync": "Synchronisation", "Talk (Space on the avatar screen)": "Parler (Espace sur l'écran de l'avatar)", "Tap to wake Stella": "Touchez pour réveiller Stella", "Terms": "Conditions", "Test set": "Jeu de test", "Things she does at set times": "Ce qu'elle fait à heures fixes", "Thinking before answering": "Réfléchir avant de répondre", "Thinking…": "Réflexion…", "Third-party licences": "Licences tierces", "Turn off": "Désactiver", "Turn on": "Activer", "Turn parts of the server on or off": "Activer ou désactiver des parties du serveur", "Voice": "Voix", "Voice ID: who's talking": "Reconnaissance vocale : qui parle", "Wake word off": "Mot d'activation désactivé", "Wake word on": "Mot d'activation activé", "Web chat": "Discussion web", "Welcome": "Bienvenue", "Welcome to StellAI": "Bienvenue dans StellAI", "What Stella may do on this phone": "Ce que Stella peut faire sur ce téléphone", "What did you do, what did you expect, and what happened instead?": "Qu'avez-vous fait, qu'attendiez-vous, et que s'est-il passé à la place ?", "What happened?": "Que s'est-il passé ?", "What should she call you?": "Comment doit-elle vous appeler ?", "What to expect on this computer": "À quoi s'attendre sur cet ordinateur", "Who uses this screen": "Qui utilise cet écran", "Works, but slowly": "Fonctionne, mais lentement", "Writing…": "Écriture…", "Wrong API key": "Clé d'API incorrecte", "Your email app opens with the report addressed to the StellAI team. Attach the downloaded file (stellai-report.zip) and press Send.": "Votre app de messagerie s'ouvre avec le rapport adressé à l'équipe StellAI. Joignez le fichier téléchargé (stellai-report.zip) et appuyez sur Envoyer.", "Your name": "Votre nom", "Your private assistant runs on your own computer. What you say stays there unless you connect an outside service yourself.": "Votre assistante privée fonctionne sur votre propre ordinateur. Ce que vous dites y reste, sauf si vous connectez vous-même un service extérieur.", "_language": "Français"}, "ja": {"+ New chat": "+ 新しいチャット", "A bigger model for hard problems": "難しい問題のための大きなモデル", "API key": "API キー", "API key:": "API キー:", "Activity timeline": "アクティビティの履歴", "Add": "追加", "Add a photo": "写真を追加", "Add screenshots": "スクリーンショットを追加", "Address:": "アドレス:", "Advanced": "詳細設定", "Always": "常に", "Assistant name (this browser)": "アシスタントの名前(このブラウザー)", "Auto: only for hard questions": "自動: 難しい質問のときだけ", "Avatar screen": "アバター画面", "Avatar settings": "アバターの設定", "Background jobs": "バックグラウンドの作業", "Backup servers": "予備サーバー", "Backups off-site": "外部バックアップ", "Bigger brain": "より大きな頭脳", "Browsers need one tap before a page can talk": "ページが話すには、ブラウザーで一度タップが必要です", "Cancel": "キャンセル", "Chats": "チャット", "Check for updates": "アップデートを確認", "Checking…": "確認中…", "Close": "閉じる", "Connect": "接続", "Connect to Stella": "Stella に接続", "Connect your phone": "スマートフォンを接続", "Connection": "接続", "Contacting server…": "サーバーに接続中…", "Context": "コンテキスト", "Copied": "コピーしました", "Copy": "コピー", "Copy address": "アドレスをコピー", "Delete": "削除", "Documents beside this chat: long code, chapters and write-ups": "チャットの横の文書: 長いコード、章、レポート", "Download": "ダウンロード", "Edit": "編集", "Email and calendar": "メールとカレンダー", "Energy": "電力", "Features": "機能", "Follow the phone": "スマートフォンに合わせる", "Follow the server": "サーバーに合わせる", "Full screen": "全画面", "Game mode": "ゲームモード", "Get started": "はじめる", "Good": "快適", "Great": "とても快適", "Health check": "ヘルスチェック", "Help and legal": "ヘルプと法的情報", "Her name": "アシスタントの名前", "Home": "ホーム", "How full Stella's memory is for this chat": "このチャットで Stella の記憶がどれだけ埋まっているか", "How-to guides and lessons": "手順ガイドと教訓", "I'm up": "起きた", "Inbox": "受信トレイ", "Include diagnostics (health check and recent log, keys removed)": "診断情報を含める(ヘルスチェックと最近のログ、キーは除去)", "Keep records": "記録の保存", "Language": "言語", "Language of the menus and of Stella's replies": "メニューと Stella の返答の言語", "Learning": "学習", "Library": "ライブラリ", "MCP servers": "MCP サーバー", "Make the report": "報告を作成", "Memory": "メモリー", "Message Stella… (Enter to send, Shift+Enter for a new line)": "Stella へのメッセージ…(Enter で送信、Shift+Enter で改行)", "Mode for this chat": "このチャットのモード", "Monitors": "モニター", "Morning briefing": "朝のブリーフィング", "Name": "名前", "Never": "しない", "New chat": "新しいチャット", "New document": "新しい文書", "No chats found.": "チャットが見つかりません。", "No documents in this chat yet.": "このチャットにはまだ文書がありません。", "Not recommended": "おすすめしません", "Not set up yet": "未設定", "Nothing is sent until you press Send in your email app.": "メールアプリで送信を押すまで、何も送られません。", "Nothing yet.": "まだありません。", "OK": "OK", "Off": "オフ", "On": "オン", "On-phone brain": "スマホ上の頭脳", "People": "人物", "People and voice ID": "人物と声の識別", "Personality training": "性格のトレーニング", "Phone access": "スマートフォンへのアクセス", "Pinned notes: facts kept in mind for this whole chat": "ピン留めメモ: このチャット全体で覚えておく事実", "Presence and the morning briefing": "在宅状況と朝のブリーフィング", "Privacy": "プライバシー", "Privacy and licences": "プライバシーとライセンス", "Private chat: never learned from (memories, lessons, work log, learning from history)": "プライベートチャット: 学習には使われません(記憶、教訓、作業ログ、履歴)", "Problems": "問題", "Projects": "プロジェクト", "Quick replies; long answers take a few seconds; voice works well.": "返答は速く、長い答えは数秒かかります。音声もよく動きます。", "Rated replies, replayed with a score": "評価した返答をスコア付きで再実行", "Reminders": "リマインダー", "Replies start at once and stream faster than you read; voice conversations feel natural.": "返答はすぐに始まり、読むより速く表示されます。音声での会話も自然です。", "Replies take 10–60 seconds; fine for typing and for a server you don't wait on, but voice conversations will feel slow.": "返答に10〜60秒かかります。文字入力や待たなくてよいサーバーには十分ですが、音声会話は遅く感じます。", "Replies would take minutes. Use this computer as a client of a stronger StellAI server instead (setup: Client only).": "返答に数分かかります。より強力な StellAI サーバーのクライアントとして使ってください(セットアップ: クライアントのみ)。", "Report a bug": "不具合を報告", "Report a bug, privacy, licences": "不具合の報告、プライバシー、ライセンス", "Restart": "再起動", "Save": "保存", "Save changes": "変更を保存", "Saved.": "保存しました。", "Scan the QR code in the StellAI window on the server, or enter its address and API key in the phone app.": "サーバーの StellAI ウィンドウの QR コードを読み取るか、スマートフォンのアプリにアドレスと API キーを入力してください。", "Screenshots (optional)": "スクリーンショット(任意)", "Search past chats": "過去のチャットを検索", "Searching the web": "ウェブを検索中", "Searching…": "検索中…", "Security and devices": "セキュリティとデバイス", "Send": "送信", "Send by email": "メールで送信", "Server": "サーバー", "Server features": "サーバーの機能", "Settings": "設定", "Setup checklist": "セットアップチェックリスト", "Show": "表示", "Show less": "表示を減らす", "Show more": "詳細を表示", "Show the chat": "チャットを表示", "Skills": "スキル", "Skills and lessons": "スキルと教訓", "Skip": "スキップ", "Snooze 9 min": "9分後に再通知", "Start": "開始", "Stop": "停止", "Stopped. Press Start.": "停止中です。開始を押してください。", "Switch mode": "モードを切り替え", "Sync": "同期", "Talk (Space on the avatar screen)": "話す(アバター画面ではスペースキー)", "Tap to wake Stella": "タップして Stella を起こす", "Terms": "利用条件", "Test set": "テストセット", "Things she does at set times": "決まった時刻に行うこと", "Thinking before answering": "答える前に考える", "Thinking…": "考え中…", "Third-party licences": "サードパーティのライセンス", "Turn off": "オフにする", "Turn on": "オンにする", "Turn parts of the server on or off": "サーバーの機能をオン/オフ", "Voice": "音声", "Voice ID: who's talking": "声の識別: 誰が話しているか", "Wake word off": "ウェイクワード オフ", "Wake word on": "ウェイクワード オン", "Web chat": "ウェブチャット", "Welcome": "ようこそ", "Welcome to StellAI": "StellAI へようこそ", "What Stella may do on this phone": "この電話で Stella ができること", "What did you do, what did you expect, and what happened instead?": "何をして、何を期待し、代わりに何が起きましたか?", "What happened?": "何が起きましたか?", "What should she call you?": "あなたを何と呼べばいいですか?", "What to expect on this computer": "このコンピューターでの動作の目安", "Who uses this screen": "この画面を使う人", "Works, but slowly": "動くが遅い", "Writing…": "書いています…", "Wrong API key": "API キーが違います", "Your email app opens with the report addressed to the StellAI team. Attach the downloaded file (stellai-report.zip) and press Send.": "StellAI チーム宛ての報告がメールアプリで開きます。ダウンロードしたファイル(stellai-report.zip)を添付して送信してください。", "Your name": "あなたの名前", "Your private assistant runs on your own computer. What you say stays there unless you connect an outside service yourself.": "あなた専用のアシスタントは、あなた自身のコンピューターで動きます。外部サービスを自分で接続しない限り、話した内容はそこから出ません。", "_language": "日本語"}, "pt": {"+ New chat": "+ Nova conversa", "A bigger model for hard problems": "Um modelo maior para problemas difíceis", "API key": "Chave de API", "API key:": "Chave de API:", "Activity timeline": "Linha do tempo", "Add": "Adicionar", "Add a photo": "Adicionar uma foto", "Add screenshots": "Adicionar capturas", "Address:": "Endereço:", "Advanced": "Avançado", "Always": "Sempre", "Assistant name (this browser)": "Nome da assistente (este navegador)", "Auto: only for hard questions": "Auto: só para perguntas difíceis", "Avatar screen": "Tela do avatar", "Avatar settings": "Configurações do avatar", "Background jobs": "Tarefas em segundo plano", "Backup servers": "Servidores reserva", "Backups off-site": "Backups externos", "Bigger brain": "Cérebro maior", "Browsers need one tap before a page can talk": "Os navegadores precisam de um toque antes que uma página possa falar", "Cancel": "Cancelar", "Chats": "Conversas", "Check for updates": "Verificar atualizações", "Checking…": "Verificando…", "Close": "Fechar", "Connect": "Conectar", "Connect to Stella": "Conectar à Stella", "Connect your phone": "Conecte seu celular", "Connection": "Conexão", "Contacting server…": "Contatando o servidor…", "Context": "Contexto", "Copied": "Copiado", "Copy": "Copiar", "Copy address": "Copiar endereço", "Delete": "Excluir", "Documents beside this chat: long code, chapters and write-ups": "Documentos ao lado da conversa: código longo, capítulos e relatórios", "Download": "Baixar", "Edit": "Editar", "Email and calendar": "E-mail e agenda", "Energy": "Energia", "Features": "Recursos", "Follow the phone": "Igual ao celular", "Follow the server": "Igual ao servidor", "Full screen": "Tela cheia", "Game mode": "Modo jogo", "Get started": "Começar", "Good": "Bom", "Great": "Ótimo", "Health check": "Verificação", "Help and legal": "Ajuda e aviso legal", "Her name": "Nome dela", "Home": "Casa", "How full Stella's memory is for this chat": "Quanto da memória da Stella este chat ocupa", "How-to guides and lessons": "Guias e lições", "I'm up": "Já acordei", "Inbox": "Caixa de entrada", "Include diagnostics (health check and recent log, keys removed)": "Incluir diagnóstico (verificação e registro recente, sem chaves)", "Keep records": "Manter registros", "Language": "Idioma", "Language of the menus and of Stella's replies": "Idioma dos menus e das respostas da Stella", "Learning": "Aprendizado", "Library": "Biblioteca", "MCP servers": "Servidores MCP", "Make the report": "Criar o relatório", "Memory": "Memória", "Message Stella… (Enter to send, Shift+Enter for a new line)": "Mensagem para Stella… (Enter para enviar, Shift+Enter para nova linha)", "Mode for this chat": "Modo desta conversa", "Monitors": "Monitores", "Morning briefing": "Resumo matinal", "Name": "Nome", "Never": "Nunca", "New chat": "Nova conversa", "New document": "Novo documento", "No chats found.": "Nenhuma conversa encontrada.", "No documents in this chat yet.": "Ainda não há documentos nesta conversa.", "Not recommended": "Não recomendado", "Not set up yet": "Ainda não configurado", "Nothing is sent until you press Send in your email app.": "Nada é enviado até você tocar em Enviar no seu app de e-mail.", "Nothing yet.": "Nada ainda.", "OK": "OK", "Off": "Desligado", "On": "Ligado", "On-phone brain": "Cérebro no celular", "People": "Pessoas", "People and voice ID": "Pessoas e identificação por voz", "Personality training": "Treino de personalidade", "Phone access": "Acesso ao celular", "Pinned notes: facts kept in mind for this whole chat": "Notas fixadas: fatos lembrados durante toda a conversa", "Presence and the morning briefing": "Presença e resumo matinal", "Privacy": "Privacidade", "Privacy and licences": "Privacidade e licenças", "Private chat: never learned from (memories, lessons, work log, learning from history)": "Conversa privada: nunca usada para aprender (memórias, lições, registro de trabalho, histórico)", "Problems": "Problemas", "Projects": "Projetos", "Quick replies; long answers take a few seconds; voice works well.": "Respostas rápidas; as longas levam alguns segundos; a voz funciona bem.", "Rated replies, replayed with a score": "Respostas avaliadas, repetidas com nota", "Reminders": "Lembretes", "Replies start at once and stream faster than you read; voice conversations feel natural.": "As respostas começam na hora e chegam mais rápido do que você lê; conversar por voz é natural.", "Replies take 10–60 seconds; fine for typing and for a server you don't wait on, but voice conversations will feel slow.": "As respostas levam 10–60 segundos; serve para digitar e para um servidor que você não espera, mas a voz vai parecer lenta.", "Replies would take minutes. Use this computer as a client of a stronger StellAI server instead (setup: Client only).": "As respostas levariam minutos. Use este computador como cliente de um servidor StellAI mais forte (instalação: Só cliente).", "Report a bug": "Relatar um erro", "Report a bug, privacy, licences": "Relatar erro, privacidade, licenças", "Restart": "Reiniciar", "Save": "Salvar", "Save changes": "Salvar alterações", "Saved.": "Salvo.", "Scan the QR code in the StellAI window on the server, or enter its address and API key in the phone app.": "Escaneie o código QR na janela StellAI do servidor, ou digite o endereço e a chave de API no app do celular.", "Screenshots (optional)": "Capturas de tela (opcional)", "Search past chats": "Pesquisar conversas anteriores", "Searching the web": "Pesquisando na web", "Searching…": "Pesquisando…", "Security and devices": "Segurança e dispositivos", "Send": "Enviar", "Send by email": "Enviar por e-mail", "Server": "Servidor", "Server features": "Recursos do servidor", "Settings": "Configurações", "Setup checklist": "Lista de configuração", "Show": "Mostrar", "Show less": "Mostrar menos", "Show more": "Mostrar mais", "Show the chat": "Mostrar a conversa", "Skills": "Habilidades", "Skills and lessons": "Habilidades e lições", "Skip": "Pular", "Snooze 9 min": "Adiar 9 min", "Start": "Iniciar", "Stop": "Parar", "Stopped. Press Start.": "Parada. Toque em Iniciar.", "Switch mode": "Mudar de modo", "Sync": "Sincronização", "Talk (Space on the avatar screen)": "Falar (Espaço na tela do avatar)", "Tap to wake Stella": "Toque para acordar a Stella", "Terms": "Termos", "Test set": "Conjunto de testes", "Things she does at set times": "Coisas que ela faz em horários fixos", "Thinking before answering": "Pensar antes de responder", "Thinking…": "Pensando…", "Third-party licences": "Licenças de terceiros", "Turn off": "Desligar", "Turn on": "Ligar", "Turn parts of the server on or off": "Ligar ou desligar partes do servidor", "Voice": "Voz", "Voice ID: who's talking": "Identificação por voz: quem fala", "Wake word off": "Palavra de ativação desligada", "Wake word on": "Palavra de ativação ligada", "Web chat": "Chat web", "Welcome": "Boas-vindas", "Welcome to StellAI": "Bem-vindo ao StellAI", "What Stella may do on this phone": "O que a Stella pode fazer neste celular", "What did you do, what did you expect, and what happened instead?": "O que você fez, o que esperava e o que aconteceu em vez disso?", "What happened?": "O que aconteceu?", "What should she call you?": "Como ela deve chamar você?", "What to expect on this computer": "O que esperar neste computador", "Who uses this screen": "Quem usa esta tela", "Works, but slowly": "Funciona, mas devagar", "Writing…": "Escrevendo…", "Wrong API key": "Chave de API errada", "Your email app opens with the report addressed to the StellAI team. Attach the downloaded file (stellai-report.zip) and press Send.": "Seu app de e-mail abre com o relatório para a equipe StellAI. Anexe o arquivo baixado (stellai-report.zip) e toque em Enviar.", "Your name": "Seu nome", "Your private assistant runs on your own computer. What you say stays there unless you connect an outside service yourself.": "Sua assistente privada roda no seu próprio computador. O que você diz fica lá, a menos que você mesmo conecte um serviço externo.", "_language": "Português"}, "zh": {"+ New chat": "+ 新聊天", "A bigger model for hard problems": "用于难题的更大模型", "API key": "API 密钥", "API key:": "API 密钥:", "Activity timeline": "活动时间线", "Add": "添加", "Add a photo": "添加照片", "Add screenshots": "添加截图", "Address:": "地址:", "Advanced": "高级", "Always": "总是", "Assistant name (this browser)": "助手名称(此浏览器)", "Auto: only for hard questions": "自动:仅用于难题", "Avatar screen": "形象屏幕", "Avatar settings": "形象设置", "Background jobs": "后台任务", "Backup servers": "备用服务器", "Backups off-site": "异地备份", "Bigger brain": "更强大脑", "Browsers need one tap before a page can talk": "浏览器需要点击一次,网页才能发声", "Cancel": "取消", "Chats": "聊天", "Check for updates": "检查更新", "Checking…": "检查中…", "Close": "关闭", "Connect": "连接", "Connect to Stella": "连接到 Stella", "Connect your phone": "连接你的手机", "Connection": "连接", "Contacting server…": "正在联系服务器…", "Context": "上下文", "Copied": "已复制", "Copy": "复制", "Copy address": "复制地址", "Delete": "删除", "Documents beside this chat: long code, chapters and write-ups": "聊天旁的文档:长代码、章节和报告", "Download": "下载", "Edit": "编辑", "Email and calendar": "邮件与日历", "Energy": "能耗", "Features": "功能", "Follow the phone": "跟随手机", "Follow the server": "跟随服务器", "Full screen": "全屏", "Game mode": "游戏模式", "Get started": "开始使用", "Good": "良好", "Great": "非常好", "Health check": "健康检查", "Help and legal": "帮助与法律信息", "Her name": "她的名字", "Home": "家居", "How full Stella's memory is for this chat": "此聊天占用了 Stella 多少记忆", "How-to guides and lessons": "操作指南与经验", "I'm up": "我起来了", "Inbox": "收件箱", "Include diagnostics (health check and recent log, keys removed)": "包含诊断信息(健康检查和最近日志,已移除密钥)", "Keep records": "记录保留", "Language": "语言", "Language of the menus and of Stella's replies": "菜单和 Stella 回复所用的语言", "Learning": "学习", "Library": "资料库", "MCP servers": "MCP 服务器", "Make the report": "生成报告", "Memory": "记忆", "Message Stella… (Enter to send, Shift+Enter for a new line)": "给 Stella 发消息…(Enter 发送,Shift+Enter 换行)", "Mode for this chat": "此聊天的模式", "Monitors": "监控", "Morning briefing": "晨间简报", "Name": "名称", "Never": "从不", "New chat": "新聊天", "New document": "新文档", "No chats found.": "未找到聊天。", "No documents in this chat yet.": "此聊天中还没有文档。", "Not recommended": "不推荐", "Not set up yet": "尚未设置", "Nothing is sent until you press Send in your email app.": "在你于邮件应用中点击发送之前,不会发送任何内容。", "Nothing yet.": "暂无内容。", "OK": "确定", "Off": "关", "On": "开", "On-phone brain": "手机端大脑", "People": "人员", "People and voice ID": "人员与声纹识别", "Personality training": "性格训练", "Phone access": "手机权限", "Pinned notes: facts kept in mind for this whole chat": "置顶笔记:整个聊天都记住的事实", "Presence and the morning briefing": "在家状态与晨间简报", "Privacy": "隐私", "Privacy and licences": "隐私与许可证", "Private chat: never learned from (memories, lessons, work log, learning from history)": "私密聊天:从不用于学习(记忆、经验、工作日志、历史)", "Problems": "问题", "Projects": "项目", "Quick replies; long answers take a few seconds; voice works well.": "回复迅速;长回答需几秒;语音效果良好。", "Rated replies, replayed with a score": "已评分的回复,重放并打分", "Reminders": "提醒", "Replies start at once and stream faster than you read; voice conversations feel natural.": "回复立即开始,显示速度比你阅读还快;语音对话很自然。", "Replies take 10–60 seconds; fine for typing and for a server you don't wait on, but voice conversations will feel slow.": "回复需要 10–60 秒;打字或无需等待的服务器尚可,但语音对话会显得慢。", "Replies would take minutes. Use this computer as a client of a stronger StellAI server instead (setup: Client only).": "回复需要几分钟。请把这台电脑作为更强 StellAI 服务器的客户端(安装:仅客户端)。", "Report a bug": "报告错误", "Report a bug, privacy, licences": "报告错误、隐私、许可证", "Restart": "重启", "Save": "保存", "Save changes": "保存更改", "Saved.": "已保存。", "Scan the QR code in the StellAI window on the server, or enter its address and API key in the phone app.": "扫描服务器上 StellAI 窗口中的二维码,或在手机应用中输入地址和 API 密钥。", "Screenshots (optional)": "截图(可选)", "Search past chats": "搜索以前的聊天", "Searching the web": "正在搜索网络", "Searching…": "搜索中…", "Security and devices": "安全与设备", "Send": "发送", "Send by email": "通过邮件发送", "Server": "服务器", "Server features": "服务器功能", "Settings": "设置", "Setup checklist": "设置清单", "Show": "显示", "Show less": "显示更少", "Show more": "显示更多", "Show the chat": "显示聊天", "Skills": "技能", "Skills and lessons": "技能与经验", "Skip": "跳过", "Snooze 9 min": "小睡 9 分钟", "Start": "启动", "Stop": "停止", "Stopped. Press Start.": "已停止。请按启动。", "Switch mode": "切换模式", "Sync": "同步", "Talk (Space on the avatar screen)": "说话(在形象屏幕上按空格键)", "Tap to wake Stella": "点击唤醒 Stella", "Terms": "条款", "Test set": "测试集", "Things she does at set times": "她在固定时间做的事", "Thinking before answering": "回答前先思考", "Thinking…": "思考中…", "Third-party licences": "第三方许可证", "Turn off": "关闭", "Turn on": "打开", "Turn parts of the server on or off": "打开或关闭服务器的部分功能", "Voice": "语音", "Voice ID: who's talking": "声纹识别:谁在说话", "Wake word off": "唤醒词已关闭", "Wake word on": "唤醒词已开启", "Web chat": "网页聊天", "Welcome": "欢迎", "Welcome to StellAI": "欢迎使用 StellAI", "What Stella may do on this phone": "Stella 在此手机上可以做什么", "What did you do, what did you expect, and what happened instead?": "你做了什么,期望什么,实际发生了什么?", "What happened?": "发生了什么?", "What should she call you?": "她该怎么称呼你?", "What to expect on this computer": "这台电脑上的预期表现", "Who uses this screen": "谁使用此屏幕", "Works, but slowly": "可用,但较慢", "Writing…": "正在写…", "Wrong API key": "API 密钥错误", "Your email app opens with the report addressed to the StellAI team. Attach the downloaded file (stellai-report.zip) and press Send.": "你的邮件应用会打开发给 StellAI 团队的报告。附上下载的文件(stellai-report.zip)并点击发送。", "Your name": "你的名字", "Your private assistant runs on your own computer. What you say stays there unless you connect an outside service yourself.": "你的私人助手运行在你自己的电脑上。除非你自己连接外部服务,你说的话都留在那里。", "_language": "中文"}}"""  # end of translations
+LEGAL_JSON = r"""{"licences": "# Third-party notices\n\nStellAI uses, downloads or works with the software and AI models below. Each is the work of its own authors and\ncomes under its own licence. The full licence texts come with each program, and are linked from each project's\npage. Where a licence limits use (non-commercial only, or not in some regions), that limit applies to you too.\n\n## Built into StellAI\n\n| Part | Used for | Licence |\n|---|---|---|\n| three.js | the 3D avatar screen | MIT |\n| @pixiv/three-vrm | VRM characters and animations | MIT |\n| Jetpack Compose, AndroidX | the phone app | Apache 2.0 |\n| OkHttp | the phone app's connections | Apache 2.0 |\n| Kotlin coroutines | the phone app | Apache 2.0 |\n| ZXing, zxing-android-embedded | QR codes for pairing | Apache 2.0 |\n| ONNX Runtime | wake word and voice ID on the phone | MIT |\n| Python `cryptography` | encrypted secrets and backups | Apache 2.0 or BSD |\n\n## Downloaded by the setup or on first use\n\n| Part | Used for | Licence |\n|---|---|---|\n| llama.cpp | runs Stella's AI model | MIT |\n| whisper.cpp | speech recognition | MIT |\n| OpenAI Whisper models | speech recognition | MIT |\n| Qwen3.5 / Qwen3.6 models (Alibaba Qwen team) | Stella's model and the helper | Apache 2.0 (check each model's card) |\n| Other models you choose yourself | Stella's model | the licence on that model's page |\n| Piper | Stella's voice | MIT |\n| Piper voices | Stella's voice | each voice's own licence (see its model card); some are non-commercial |\n| Kokoro-82M | Stella's voice (alternative) | Apache 2.0 |\n| openWakeWord (code) | \"Hey Jarvis\"-style wake words | Apache 2.0 |\n| openWakeWord pre-trained wake word models | the built-in wake words | **CC BY-NC-SA 4.0: non-commercial use only** |\n| WeSpeaker ResNet34 | voice ID | Apache 2.0 (see the model card) |\n| uv | Python environments | Apache 2.0 or MIT |\n| Mermaid CLI | diagrams | MIT |\n| schemdraw | circuit diagrams | MIT |\n\n## Separate programs StellAI can install and drive\n\nStellAI starts these as separate programs and doesn't include their code. Each stays under its own licence.\n\n| Program | Used for | Licence |\n|---|---|---|\n| Blender | 3D Modeler | GPL 3.0 or later |\n| FreeCAD | CAD Designer | LGPL 2.1 or later |\n| KiCad | PCB Designer | GPL 3.0 or later |\n| Freerouting | PCB autorouting | GPL 3.0 |\n| SearXNG (in Docker) | private web search | AGPL 3.0 |\n| Docker | runs SearXNG | Apache 2.0 |\n| Tailscale | reaching your server away from home | client BSD 3-Clause; the service has its own terms |\n| Hunyuan3D-2 (Tencent) | photo-to-3D shapes (optional) | **Tencent Hunyuan Community License: not licensed in the European Union, the United Kingdom or South Korea, and with conditions for large commercial use** |\n\n## Names\n\n\"Alexa\" and \"Hey Jarvis\" are wake-word models from openWakeWord. Alexa is a trademark of Amazon. StellAI isn't\naffiliated with Amazon, Alibaba, Tencent, OpenAI, Hugging Face, GitHub or any other company named here.\n\n## The character\n\nStella's character model (Stella.vrm) and her look belong to StellAI's creator and aren't covered by any of\nthe licences above.\n", "privacy": "# StellAI privacy note\n\nLast updated: December 2026 (StellAI 0.44.0)\n\nStellAI is a private assistant you run yourself. It isn't an online service: there is no StellAI account and no\nStellAI cloud, and the people who make StellAI don't receive your chats.\n\n## What stays on your own computers\n\n- **Your chats, memories, reminders, projects, documents and photos** are kept on your StellAI server (the\n  computer you installed it on). Phones and desktops you connect keep copies of what they show you.\n- **Stella's AI model runs on your server.** What you type or say is processed there and not sent anywhere to be\n  answered.\n- **Your voice** is turned into text on your server (Whisper) or on the phone. Voice ID keeps a short voice\n  \"fingerprint\" for each person you add, on the server only. Recordings aren't kept.\n- **Passwords and keys** you give StellAI (email, GitHub, Home Assistant, MCP servers) are stored encrypted on the\n  server, and they're left out of backups.\n\n## When something does leave your computers\n\nOnly for things you turn on or ask for:\n\n- **Web search and web pages** that Stella looks up for you go to the search engines and websites involved. With\n  the private search extra (SearXNG) the searches come from your own server and aren't tied to an account.\n- **Downloads**: models, voices and program updates come from Hugging Face and GitHub. Those sites see your\n  server's internet address, as with any download.\n- **Services you connect**: your email (IMAP/SMTP), calendar (CalDAV), GitHub, Home Assistant, MCP servers and\n  Tailscale. They receive what's needed to do what you asked, under their own privacy policies.\n- **Off-site backups** go where you point them, encrypted with your passphrase before they leave.\n- **Bug reports** are sent only when you press Send in your own email app (see below).\n\nStellAI has no advertising, no analytics and no tracking. It doesn't use Google services.\n\n## Bug reports\n\nReport a bug makes a file on your own device: your description, any screenshots you chose, and, if you leave it\nticked, a health check and the server's recent log, with keys, tokens and passwords removed. Your email app then\nopens a message to stellai.blank036@passfwd.com. You can open the file to check it before attaching it, and\nnothing is sent until you press Send. Reports are used only to find and fix the problem, and are deleted when\nthey're no longer needed for that. Ask at the same address to have a report deleted sooner.\n\n## Children\n\nStellAI isn't made for children under 13 to use on their own.\n\n## Your control\n\nEverything StellAI keeps is on hardware you own: you can look at it, export it (Settings → Backups), or delete\nit (delete chats and memories in the app, or remove StellAI and its data folder). Private chats are never used\nfor learning.\n\n## Questions\n\nstellai.blank036@passfwd.com\n", "terms": "# StellAI terms of use\n\nLast updated: December 2026 (StellAI 0.44.0)\n\nBy installing or using StellAI you agree to these terms.\n\n## Test version\n\nStellAI is in testing. Things will change, and some will break. Keep your own copies of anything important.\nBackups (Settings → Backups) help, but they're not a guarantee.\n\n## No warranty\n\nStellAI is provided \"as is\", without any warranty, express or implied, including fitness for a particular\npurpose. To the extent the law allows, its makers aren't liable for any loss or damage from using it, including\nlost data, damaged hardware, or the results of actions Stella takes.\n\n## Stella can be wrong\n\nStella is an AI. She can misunderstand you, be confidently wrong, and make mistakes in code, designs, numbers and\nadvice. Check what matters, especially:\n\n- medical, legal, financial or safety questions: ask a qualified person;\n- electrical, PCB and CAD designs, before you build or power them;\n- code and commands, before you run them on systems you care about.\n\n## Things Stella can do for you\n\nStella can control smart-home devices, send email, change files and run programs when you allow her. You're\nresponsible for what you let her do. Approvals are on by default for actions that change things: keep them on\nfor anything you can't easily undo, and don't connect devices whose misuse could hurt someone (locks, heaters,\ngarage doors) without approvals.\n\n## Use it lawfully\n\nDon't use StellAI to break the law, harm people, invade someone's privacy, or to record or identify people\nwithout their consent where that's required. Voice ID and cameras are for your own household, with the\nknowledge of the people in it.\n\n## Other people's software and models\n\nStellAI downloads and runs software and AI models made by others. Each comes with its own licence, listed in\n[Third-party notices](../THIRD_PARTY_NOTICES.md). Some are free for personal use only, or not available in some\nregions. Those terms apply to you as well, and in particular if you use StellAI for a business.\n\n## StellAI itself\n\nStellAI and its character, Stella, belong to their creator. All rights are reserved except as a LICENSE file in\nthe StellAI repository says otherwise.\n\n## Changes\n\nThese terms may change with new versions; the version in the app you run is the one that applies.\n\n## Contact\n\nstellai.blank036@passfwd.com\n"}"""  # end of legal pages
+I18N = json.loads(I18N_JSON)
+LEGAL = json.loads(LEGAL_JSON)
+LEGAL_TITLES = {"privacy": "Privacy note", "terms": "Terms of use", "licences": "Third-party notices"}
+SUPPORT_EMAIL = "stellai.blank036@passfwd.com"
+LANG_STATE = {"setup": "en", "speech": "en"}
+REPORT_MAX_SHOTS = 6
+REPORT_MAX_BYTES = 12_000_000
+
+
+def _lang_code(value):
+    v = str(value or "").strip().lower().replace("_", "-").split("-")[0]
+    return v if v in LANGUAGES else ""
+
+
+def hub_language():
+    """The server's language: the one picked in the web chat, else the setup's, else English."""
+    return _lang_code(_read_json("language.json", {}).get("lang")) or LANG_STATE["setup"] or "en"
+
+
+def set_hub_language(code):
+    code = _lang_code(code)
+    if not code:
+        raise ValueError("unknown language; one of: " + ", ".join(LANGUAGES))
+    _write_json("language.json", {"lang": code, "at": _now_ms()})
+    timeline_add("settings", f"Language: {LANGUAGE_ENGLISH_NAMES[code]}", "", why="Settings → Language")
+    return code
+
+
+def translate(text, lang=None):
+    """One English menu text in the given language (English when there's no translation)."""
+    return (I18N.get(lang or hub_language()) or {}).get(text) or text
+
+
+def speech_language(cfg_language="en"):
+    """The language for speech recognition: the server's language, unless only English speech models are here."""
+    lang = hub_language()
+    if lang != "en" and _speech_models_english_only():
+        return "en"
+    return lang if cfg_language else ""      # an empty --language means "detect it" (kept as it was)
+
+
+def _speech_models_english_only():
+    d = DEEP.get("models_dir") or ""
+    try:
+        names = [n for n in os.listdir(d) if n.startswith("ggml-") and n.endswith(".bin")] if d else []
+    except OSError:
+        names = []
+    return bool(names) and all(n.endswith(".en.bin") for n in names)
+
+
+def _language_context(data):
+    """Stella answers in the device's or the server's language."""
+    lang = _lang_code((data or {}).get("lang")) or hub_language()
+    parts = []
+    if lang != "en":
+        name = LANGUAGE_ENGLISH_NAMES[lang]
+        parts.append(f"Language: answer in {name}, unless the user writes to you in another language (then answer "
+                     f"in theirs). Keep code, commands, file names and quoted text as they are.")
+    owner = people_settings().get("owner_name") if "people_settings" in globals() else ""
+    if owner:
+        parts.append(f"The person who owns this StellAI is called {owner}.")
+    return "\n".join(parts), ""
+
+
+CONTEXT_EXTRAS.append(_language_context)
+
+
+# ---- what to expect from this hardware ------------------------------------------------------------------------------
+HW_RATING = {"at": 0, "value": None}
+HARDWARE_DETECT = None     # the Windows app sets its own detection here (stellai_tune.detect reads Linux's /proc)
+
+
+def hardware_rating(fresh=False):
+    """{tier, label, summary, model, words_per_s, notes, text}, refreshed every 10 minutes."""
+    if not fresh and HW_RATING["value"] and time.time() - HW_RATING["at"] < 600:
+        return HW_RATING["value"]
+    if TUNE is None:
+        return {"tier": "", "label": "", "summary": "The hardware check isn't available here.", "notes": [], "text": ""}
+    try:
+        hw = HARDWARE_DETECT() if HARDWARE_DETECT else TUNE.detect(DEEP.get("models_dir") or ".")
+        budget = None
+        try:
+            budget = float(SERVER_CONTROL._read_conf().get("RAM_BUDGET_GB") or 0) or None     # what the setup gave StellAI
+        except Exception:   # noqa: BLE001 - Windows and tests have no model.conf
+            budget = None
+        r = TUNE.assess(hw, budget)
+        r["text"] = TUNE.assess_text(r)
+        r["hardware"] = {"cpu": hw.get("cpu"), "cores": hw.get("cores"), "ram_gb": hw.get("ram_gb"),
+                         "gpus": [f"{g['name']} ({g['vram_gb']:g} GB)" for g in hw.get("gpus") or []],
+                         "ssd": hw.get("disk_ssd")}
+    except Exception as e:   # noqa: BLE001
+        r = {"tier": "", "label": "", "summary": f"Couldn't check this computer ({e}).", "notes": [], "text": ""}
+    HW_RATING.update(at=time.time(), value=r)
+    return r
+
+
+def _language_doctor(add):
+    r = hardware_rating()
+    if r.get("tier"):
+        state = "warn" if r["tier"] == "poor" else "ok"
+        add("What to expect", state, f"{r['label']}: {r['summary']}" + (f" Best model here: {r['model']}, about "
+                                                                          f"{r['words_per_s']:g} words a second."
+                                                                          if r.get("model") else ""),
+            "; ".join(r.get("notes") or []))
+    lang = hub_language()
+    if lang != "en" and _speech_models_english_only():
+        add("Speech language", "warn", f"Stella's language is {LANGUAGE_ENGLISH_NAMES[lang]}, but the speech "
+                                       "recognition installed here understands English only.",
+            "Run the setup again (it picks a multilingual speech model for languages other than English).")
+
+
+DOCTOR_EXTRAS.append(_language_doctor)
+
+
+# ---- first-run welcome ----------------------------------------------------------------------------------------------
+def welcome_state():
+    w = _read_json("welcome.json", {})
+    return {"done": bool(w.get("done")), "language": hub_language(),
+            "languages": [{"code": k, "name": v} for k, v in LANGUAGES.items()],
+            "owner_name": people_settings().get("owner_name", "") if "people_settings" in globals() else "",
+            "rating": hardware_rating(), "legal": [{"id": k, "title": v} for k, v in LEGAL_TITLES.items()],
+            "support_email": SUPPORT_EMAIL}
+
+
+def welcome_save(data):
+    if data.get("language"):
+        set_hub_language(data["language"])
+    if "owner_name" in data and "profile_save" in globals():
+        profile_save({"owner_name": data.get("owner_name") or ""})
+    w = _read_json("welcome.json", {})
+    if data.get("done"):
+        w.update(done=True, at=_now_ms())
+    _write_json("welcome.json", w)
+    return welcome_state()
+
+
+# ---- bug reports ----------------------------------------------------------------------------------------------------
+def _safe_name(name, i):
+    base = re.sub(r"[^\w.-]+", "_", os.path.basename(str(name or "")))[:60].strip("._")
+    ext = os.path.splitext(base)[1].lower()
+    if ext not in (".png", ".jpg", ".jpeg", ".webp", ".gif", ".txt", ".log"):
+        base, ext = f"screenshot-{i + 1}", ".png"
+    return f"{i + 1:02d}-{base or 'file'}" if base.endswith(ext) else f"{i + 1:02d}-{base}{ext}"
+
+
+def bug_report_zip(description, shots=(), diagnostics=True, device="", version=""):
+    """The report as zip bytes, and the email's subject and body. shots: [{"name", "data" (base64)}]."""
+    import base64
+    import io
+    import zipfile
+    description = str(description or "").strip()[:20000]
+    if not description and not shots:
+        raise ValueError("describe what happened, or add a screenshot")
+    if len(shots) > REPORT_MAX_SHOTS:
+        raise ValueError(f"up to {REPORT_MAX_SHOTS} screenshots")
+    stamp = time.strftime("%Y-%m-%d %H:%M")
+    head = f"StellAI bug report, {stamp}\nDevice: {device or 'web chat'}\nVersion: {version or '?'}\n" \
+           f"Language: {hub_language()}\n"
+    buf = io.BytesIO()
+    total = 0
+    with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as z:
+        z.writestr("description.txt", head + "\n" + description + "\n")
+        for i, s in enumerate(shots):
+            try:
+                raw = base64.b64decode(str(s.get("data") or "").split(",")[-1], validate=False)
+            except (ValueError, TypeError):
+                raise ValueError(f"screenshot {i + 1} couldn't be read")
+            total += len(raw)
+            if total > REPORT_MAX_BYTES:
+                raise ValueError("the screenshots are too big together (12 MB at most)")
+            z.writestr("screenshots/" + _safe_name(s.get("name"), i), raw)
+        if diagnostics:
+            try:
+                z.writestr("diagnostics.txt", problem_bundle(description))
+            except Exception as e:   # noqa: BLE001 - a report without diagnostics still helps
+                z.writestr("diagnostics.txt", f"(couldn't make the diagnostics: {e})")
+            try:
+                z.writestr("problems.json", strip_secrets(json.dumps(problems_list(14), indent=1)))
+            except Exception:   # noqa: BLE001
+                pass
+    first = description.splitlines()[0][:70] if description else "screenshots"
+    subject = f"StellAI bug: {first}"
+    body = (head + "\n" + description[:1500] + ("…" if len(description) > 1500 else "") +
+            "\n\n(The full report is attached: stellai-report.zip)\n")
+    timeline_add("report", "Bug report made", first, why="Report a bug")
+    return buf.getvalue(), subject, body
+
+
+def _language_routes(routes, cfg, chats):
+    LANG_STATE["setup"] = _lang_code(getattr(cfg, "language", "en")) or "en"
+
+    @routes.add("GET", "/i18n", access="open")
+    def get_i18n(self, path, m):
+        return self.send_json(200, {"current": hub_language(), "default": "en",
+                                    "languages": [{"code": k, "name": v} for k, v in LANGUAGES.items()]})
+
+    @routes.add("GET", R(r"/i18n/([a-z]{2})\.json"), access="open")
+    def get_i18n_lang(self, path, m):
+        code = m.group(1)
+        if code == "en":
+            return self.send_json(200, {"_language": "English"})
+        if code not in I18N:
+            return self.send_json(404, {"error": "no such language"})
+        return self.send_json(200, I18N[code])
+
+    @routes.add("POST", "/language")    # {"lang": "es"}
+    def post_language(self, path, m):
+        try:
+            return self.send_json(200, {"lang": set_hub_language(json_body(self).get("lang"))})
+        except ValueError as e:
+            return self.send_json(400, {"error": str(e)})
+
+    @routes.add("GET", "/legal", access="open")
+    def get_legal_list(self, path, m):
+        return self.send_json(200, {"docs": [{"id": k, "title": v} for k, v in LEGAL_TITLES.items()],
+                                    "support_email": SUPPORT_EMAIL})
+
+    @routes.add("GET", R(r"/legal/(privacy|terms|licences)(\.md|\.txt)?"), access="open")
+    def get_legal(self, path, m):
+        if m.group(2):
+            body = LEGAL[m.group(1)].encode()
+            self.send_response(200)
+            self.send_header("Content-Type", "text/plain; charset=utf-8")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            return self.wfile.write(body)
+        return self.send_json(200, {"id": m.group(1), "title": LEGAL_TITLES[m.group(1)], "text": LEGAL[m.group(1)]})
+
+    @routes.add("GET", "/hardware")
+    def get_hardware(self, path, m):
+        fresh = "fresh=1" in (urlparse(self.path).query or "")
+        return self.send_json(200, hardware_rating(fresh))
+
+    @routes.add("GET", "/welcome")
+    def get_welcome(self, path, m):
+        return self.send_json(200, welcome_state())
+
+    @routes.add("POST", "/welcome")     # {language, owner_name, done}
+    def post_welcome(self, path, m):
+        try:
+            return self.send_json(200, welcome_save(json_body(self)))
+        except ValueError as e:
+            return self.send_json(400, {"error": str(e)})
+
+    @routes.add("GET", "/support")
+    def get_support(self, path, m):
+        return self.send_json(200, {"email": SUPPORT_EMAIL})
+
+    @routes.add("POST", "/support/report")   # {description, shots: [{name, data}], diagnostics, device, version}
+    def post_report(self, path, m):
+        try:
+            b = json_body(self, REPORT_MAX_BYTES * 4 // 3 + 200_000)
+            data, subject, body = bug_report_zip(b.get("description"), b.get("shots") or [],
+                                                 b.get("diagnostics", True) is not False,
+                                                 str(b.get("device") or "")[:120], str(b.get("version") or "")[:40])
+        except ValueError as e:
+            return self.send_json(400, {"error": str(e)})
+        if (b.get("format") or "") == "json":     # the phone app and the StellAI window: everything in one answer
+            import base64
+            return self.send_json(200, {"zip": base64.b64encode(data).decode(), "subject": subject, "body": body,
+                                        "email": SUPPORT_EMAIL, "name": "stellai-report.zip"})
+        self.send_response(200)
+        self.send_header("Content-Type", "application/zip")
+        self.send_header("Content-Disposition", 'attachment; filename="stellai-report.zip"')
+        self.send_header("X-Report-Subject", urllib.parse.quote(subject))
+        self.send_header("X-Report-Body", urllib.parse.quote(body))
+        self.send_header("X-Report-Email", SUPPORT_EMAIL)
+        self.send_header("Content-Length", str(len(data)))
+        self.end_headers()
+        self.wfile.write(data)
+
+
+EXTRA_ROUTES.append(_language_routes)
 # ----------------------------------------------------------------------------- HTTP API
 class Prefix(str):
     """A route pattern: any path that starts with this."""
@@ -25482,7 +26061,7 @@ def make_http_handler(cfg, chats):
             log(f"phone: {seconds:.1f}s of silence (Whisper skipped)")
             return self.send_json(200, {"text": ""})
         try:
-            text = clean_transcript(transcribe(cfg.whisper, pcm_to_wav(pcm, rate), cfg.language))
+            text = clean_transcript(transcribe(cfg.whisper, pcm_to_wav(pcm, rate), speech_language(cfg.language)))
         except (urllib.error.URLError, OSError, RuntimeError) as e:
             log(f"whisper error: {e}")
             return self.send_json(503, {"error": "speech recognition unavailable"})

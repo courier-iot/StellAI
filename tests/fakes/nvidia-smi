@@ -1,4 +1,11 @@
 #!/bin/bash
+# Stand-in for nvidia-smi. Default: one Tesla T4. FAKE_GPUS (lines "index, free MB, total MB, name", joined with \n)
+# and FAKE_CAPS (lines "index, compute capability") describe other cards for tests that need them.
 f=${FAKE_FREE:-15000}
 [[ -f /tmp/fake_paused ]] && f=15500
+if [[ "$*" == *compute_cap* ]]; then
+  if [[ -n "$FAKE_CAPS" ]]; then echo -e "$FAKE_CAPS"; else echo "0, 7.5"; fi
+  exit 0
+fi
+if [[ -n "$FAKE_GPUS" ]]; then echo -e "$FAKE_GPUS"; exit 0; fi
 echo "0, $f, 15360, Tesla T4"

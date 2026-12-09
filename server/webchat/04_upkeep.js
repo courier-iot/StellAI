@@ -57,6 +57,8 @@ async function openTraining() {
     ${t.can_train ? "" : `<p class="sub" style="color:var(--gold)">${icon("warn")}${esc(t.why_not)}</p>`}
     ${inp("tBase", "Her model on Hugging Face (the original, not the GGUF)", t.base, t.base_guess || "Qwen/Qwen3-8B")}
     <p class="sub">Running now: ${esc(t.model_file || "unknown")}${t.base_guess && !t.base ? ` — probably <b>${esc(t.base_guess)}</b>` : ""}</p>
+    ${t.plan && t.plan.cards.length ? `<p class="sub">${t.plan.ok ? icon("check", "solo") : icon("warn", "solo")} This server ${esc(t.plan.text)}.</p>
+      <p class="sub">${t.plan.cards.map(c => `GPU ${c.index}: ${esc(c.name)}, ${Math.round(c.total_mb / 1024)} GB — trains models up to about ${c.max_b}B${c.cap && c.cap < 8 ? " (float16)" : ""}`).join("<br>")}</p>` : ""}
     <div class="row" style="gap:8px"><label class="sub">Passes <select id="tEp" style="width:auto">${[1, 2, 3].map(n => `<option ${t.epochs === n ? "selected" : ""}>${n}</option>`).join("")}</select></label>
       <label class="sub">Strength <select id="tRank" style="width:auto">${[[8, "light"], [16, "normal"], [32, "strong"]].map(([n, l]) => `<option value="${n}" ${t.rank === n ? "selected" : ""}>${l}</option>`).join("")}</select></label></div>
     ${chk("tAll", "Also learn from every reply in your chats you didn't mark bad", t.include_all)}

@@ -106,6 +106,16 @@ This list is made by `python3 server/stellai_hub.py --list-routes`; the tests fa
 | POST | `/problems/([0-9a-f]{10})/clear` | API key |
 | GET | `/outdated` | API key |
 | POST | `/outdated/check` | API key |
+| GET | `/i18n` | no key |
+| GET | `/i18n/([a-z]{2})\.json` | no key |
+| POST | `/language` | API key |
+| GET | `/legal` | no key |
+| GET | `/legal/(privacy|terms|licences)(\.md|\.txt)?` | no key |
+| GET | `/hardware` | API key |
+| GET | `/welcome` | API key |
+| POST | `/welcome` | API key |
+| GET | `/support` | API key |
+| POST | `/support/report` | API key |
 | POST | `/move/receive` | always |
 | POST | `/transcribe` | API key |
 | POST | `/tts` | API key |

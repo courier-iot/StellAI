@@ -60,6 +60,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.ui.text.style.TextOverflow
+import java.util.Locale
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.Modifier
@@ -149,13 +150,13 @@ fun SettingsScreen(onDone: () -> Unit, onOpenMemory: () -> Unit, onScan: () -> U
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text("Settings") },
+                title = { Text(tr("Settings")) },
                 navigationIcon = {
                     IconButton(onClick = onDone) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
                     }
                 },
-                actions = { TextButton(onClick = { save() }) { Text("Save") } },
+                actions = { TextButton(onClick = { save() }) { Text(tr("Save")) } },
             )
         },
     ) { padding ->
@@ -400,8 +401,14 @@ fun SettingsScreen(onDone: () -> Unit, onOpenMemory: () -> Unit, onScan: () -> U
             SettingsSection("Advanced", LineIcons.Code, "GitHub", startOpen = false) {
                 GitHubSettings()
             }
+            SettingsSection("Language", LineIcons.Sparkle, I18n.SUPPORTED[I18n.lang] ?: "English", startOpen = false) {
+                LanguageSettings()
+            }
+            SettingsSection("Help and legal", LineIcons.Check, "Report a bug, privacy, licences", startOpen = false) {
+                HelpSettings()
+            }
 
-            Button(onClick = { save() }, modifier = Modifier.fillMaxWidth()) { Text("Save") }
+            Button(onClick = { save() }, modifier = Modifier.fillMaxWidth()) { Text(tr("Save")) }
         }
     }
 }
@@ -544,9 +551,9 @@ private fun SettingsSection(
             Icon(icon, contentDescription = null, tint = Space.Accent, modifier = Modifier.size(20.dp))
             Spacer(Modifier.size(12.dp))
             Column(Modifier.weight(1f)) {
-                Text(title.uppercase(), style = HudLabel.copy(fontSize = 13.sp, letterSpacing = 2.5.sp), color = Space.Accent)
+                Text(tr(title).uppercase(Locale.getDefault()), style = HudLabel.copy(fontSize = 13.sp, letterSpacing = 2.5.sp), color = Space.Accent)
                 if (summary.isNotBlank() && !open) {
-                    Text(summary, style = MaterialTheme.typography.bodySmall, color = Space.Muted, maxLines = 1,
+                    Text(tr(summary), style = MaterialTheme.typography.bodySmall, color = Space.Muted, maxLines = 1,
                         overflow = TextOverflow.Ellipsis)
                 }
             }
@@ -659,7 +666,7 @@ private fun GitHubSettings() {
     )
     OutlinedTextField(
         value = repo, onValueChange = { repo = it.trim() }, singleLine = true,
-        label = { Text("Default repository") }, placeholder = { Text("owner/name, e.g. courier-iot/StellAI") },
+        label = { Text("Default repository") }, placeholder = { Text("owner/name, e.g. octocat/hello-world") },
         modifier = Modifier.fillMaxWidth(),
     )
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {

@@ -150,7 +150,7 @@ internal fun ColumnScope.ChatDrawerContent(
         selectedIconColor = Space.Accent,
     )
     NavigationDrawerItem(
-        label = { Text("New chat") },
+        label = { Text(tr("New chat")) },
         icon = { Icon(Icons.Filled.Add, contentDescription = null) },
         selected = false,
         onClick = { engine.newChat(); onClose() },
@@ -161,7 +161,7 @@ internal fun ColumnScope.ChatDrawerContent(
         value = search,
         onValueChange = onSearch,
         singleLine = true,
-        placeholder = { Text("Search past chats") },
+        placeholder = { Text(tr("Search past chats")) },
         leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null, tint = Space.Muted) },
         trailingIcon = {
             if (search.isNotEmpty()) IconButton(onClick = { onSearch("") }) {
@@ -221,7 +221,7 @@ internal fun ColumnScope.ChatDrawerContent(
                 Modifier.fillMaxWidth().padding(start = 28.dp, end = 16.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Text("PROJECTS", style = HudLabel.copy(fontSize = 11.sp, letterSpacing = 2.sp), color = Space.Muted,
+                Text(tr("Projects").uppercase(), style = HudLabel.copy(fontSize = 11.sp, letterSpacing = 2.sp), color = Space.Muted,
                     modifier = Modifier.weight(1f))
                 IconButton(onClick = { onOpenProject("new"); onClose() }) {
                     Icon(Icons.Filled.Add, contentDescription = "New project", tint = Space.Accent, modifier = Modifier.size(20.dp))
@@ -254,7 +254,7 @@ internal fun ColumnScope.ChatDrawerContent(
             )
         }
         item(key = "chats-header") {
-            Text("CHATS", style = HudLabel.copy(fontSize = 11.sp, letterSpacing = 2.sp), color = Space.Muted,
+            Text(tr("Chats").uppercase(), style = HudLabel.copy(fontSize = 11.sp, letterSpacing = 2.sp), color = Space.Muted,
                 modifier = Modifier.padding(start = 28.dp, top = 14.dp, bottom = 6.dp))
         }
         items(engine.conversations, key = { it.id }) { c ->
@@ -291,7 +291,7 @@ internal fun ColumnScope.ChatDrawerContent(
     HorizontalDivider(color = Space.Line)
     Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp)) {
         TextButton(onClick = { onOpenProject(ProjectManager.LIBRARY); onClose() }) { IconText(Icons.Outlined.LocalLibrary, "Library", color = Space.Accent) }
-        TextButton(onClick = { onOpenTasks(); onClose() }) { IconText(LineIcons.Reminder, "Reminders", color = Space.Accent) }
+        TextButton(onClick = { onOpenTasks(); onClose() }) { IconText(LineIcons.Reminder, tr("Reminders"), color = Space.Accent) }
         val waiting = App.instance.inbox.pending.size
         TextButton(onClick = { onOpenInbox(); onClose() }) {
             IconText(Icons.Outlined.Inbox, if (waiting > 0) "Inbox ($waiting)" else "Inbox",

@@ -130,12 +130,13 @@ if RUN_AS:
 env = {"PATH": FAKES + ":/usr/local/bin:/usr/bin:/bin", "HOME": HOME, "USER": os.environ.get("STELLAI_SETUP_TEST_USER") or
        os.environ.get("USER", "tester"), "STELLAI_HOME": STELLA, "PLAIN_UI": "1", "ROLE": "both", "MODEL_CHOICE": "1",
        "ANSWER_go": "y", "ANSWER_reuse": "y", "PIP_NO_INDEX": "1", "PIP_DISABLE_PIP_VERSION_CHECK": "1", "LANG": "C.UTF-8",
-       "WHISPER_NAME": "ggml-base.en.bin", "npm_config_offline": "true"}
+       "WHISPER_NAME": "ggml-base.en.bin", "npm_config_offline": "true", "EASY": "0"}
 setup = os.path.join(SERVER, "stellai-setup.sh")
 
 
-def run(*args, drop=()):
+def run(*args, drop=(), extra=None):
     e = {k: v for k, v in env.items() if k not in drop}
+    e.update(extra or {})
     try:
         p = subprocess.run(RUN_AS + ["env", "-i"] + [f"{k}={v}" for k, v in e.items()] + ["bash", setup, *args],
                            input="\n" * 200, capture_output=True, text=True, timeout=int(os.environ.get("SETUP_TIMEOUT", "150")),
@@ -216,6 +217,23 @@ code, out = run(drop=("ANSWER_reuse", "MODEL_CHOICE"))
 check(code == 0 and "Use the same choices as last time?" in out and "Ranked for this computer" not in out,
       "a second run offers last time's choices", out[-1500:])
 check("Processor:" in out, "and still shows the detected hardware", out[:1500])
+
+# Easy setup: one question, then the recommended choices (in the computer's language), no model menu
+open(LOG, "w").close()
+code, out = run(drop=("ANSWER_reuse", "MODEL_CHOICE", "EASY", "WHISPER_NAME"))
+check(code == 0 and "Easy (recommended)" in out and "Ranked for this computer" not in out
+      and "Use the same choices as last time?" not in out and "Which speech model" not in out,
+      "Easy setup asks one question and picks the rest", out[-1500:])
+check("What to expect on this computer" in out and ("Great" in out or "Good" in out or "slowly" in out),
+      "and says plainly what to expect from this hardware", out[:2500])
+mc = open(os.path.join(STELLA, "model.conf")).read()
+check('LANGUAGE="en"' in mc, "English stays the language by default", mc)
+open(LOG, "w").close()
+code, out = run(drop=("ANSWER_reuse", "MODEL_CHOICE", "EASY", "WHISPER_NAME"), extra={"LANG": "es_ES.UTF-8"})
+mc = open(os.path.join(STELLA, "model.conf")).read()
+check(code == 0 and "Fácil (recomendado)" in out and 'LANGUAGE="es"' in mc, "a Spanish computer gets the easy screens in Spanish",
+      out[-1200:])
+check("ggml-base.bin" in out or "ggml-small.bin" in out, "and a multilingual speech model", out[-1500:])
 
 # --extras: no engine build, no model download
 open(LOG, "w").close()

@@ -125,6 +125,9 @@ async function openSettings() {
       <button class="ghost" id="trainBtn">${icon("sparkle")}Personality training</button>
       <button class="ghost" id="dataBtn">${icon("clock")}Backups off-site</button>
       <button class="ghost" id="probBtn">${icon("warn")}Problems</button></div>
+    <div class="btns" style="justify-content:flex-start;flex-wrap:wrap;margin-top:0"><button class="ghost" id="langBtn">${icon("chat")}Language</button>
+      <button class="ghost" id="bugBtn">${icon("warn")}Report a bug</button><button class="ghost" id="legalBtn">${icon("book")}Privacy and licences</button>
+      <button class="ghost" id="welBtn">${icon("sparkle")}Welcome</button></div>
     <label class="sub" style="display:block;margin-top:10px">Who uses this screen</label>
     <select id="screenUser"><option value="owner" ${store.get("screenUser", "owner") !== "shared" ? "selected" : ""}>Me: it's mine (voice ID only changes it for people it knows)</option>
       <option value="shared" ${store.get("screenUser", "owner") === "shared" ? "selected" : ""}>Shared: voice ID decides; typing and unknown voices are guests</option></select>
@@ -140,7 +143,7 @@ async function openSettings() {
     <p class="sub">${gh.token_set ? (gh.user ? "Connected as <b>" + esc(gh.user) + "</b>." : "Token saved" + (gh.error ? ": " + esc(gh.error) : ".")) : "Not connected: public repositories only, read-only."}
     For private repos and commits, create a fine-grained token on GitHub (Settings → Developer settings → Fine-grained tokens) with access to your repos and permissions: Contents read/write, Pull requests read/write, Actions read, Issues read.</p>
     <input id="tok" type="password" placeholder="${gh.token_set ? "•••••••• (leave empty to keep)" : "GitHub token"}" autocomplete="off">
-    <input id="repo" style="margin-top:8px" placeholder="Default repository, e.g. courier-iot/StellAI" value="${esc(gh.default_repo || "")}">
+    <input id="repo" style="margin-top:8px" placeholder="Default repository, e.g. owner/repo" value="${esc(gh.default_repo || "")}">
     <div class="btns" style="justify-content:flex-start">${gh.token_set ? `<button class="ghost" id="untok">Remove token</button>` : ""}</div>
     <h3 class="hud" style="margin-top:18px">This browser</h3>
     <button id="logout">Forget the API key here</button>
@@ -153,7 +156,8 @@ async function openSettings() {
   for (const [id, fn] of [["#mcpBtn", openMcp], ["#setupBtn", openSetup], ["#featBtn", openFeatures], ["#tlBtn", openTimeline], ["#gameBtn", openGame], ["#foBtn", openFailover],
                           ["#homeBtn", openHome], ["#briefBtn", openBriefing], ["#monBtn", openMonitors], ["#enBtn", openEnergy], ["#learnBtn", openLearning], ["#keepBtn", openKeep],
                           ["#peopleBtn", openPeople], ["#mailBtn", openMail],
-                          ["#secBtn", openSecurity], ["#trainBtn", openTraining], ["#dataBtn", openData], ["#probBtn", openProblems]])
+                          ["#secBtn", openSecurity], ["#trainBtn", openTraining], ["#dataBtn", openData], ["#probBtn", openProblems],
+                          ["#langBtn", openLanguage], ["#bugBtn", openBugReport], ["#legalBtn", openLegal], ["#welBtn", () => openWelcome(true)]])
     d.querySelector(id).onclick = () => { d.remove(); fn(); };
   d.querySelector("#roomIn").onchange = e => store.set("room", e.target.value.trim());
   d.querySelector("#screenUser").onchange = e => store.set("screenUser", e.target.value);

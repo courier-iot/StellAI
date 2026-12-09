@@ -139,19 +139,33 @@ if [[ -n $CTID ]] && pct status "$CTID" >/dev/null 2>&1; then
   say "Using the StellAI container $CTID from before"
 else
   CTID=$(pvesh get /cluster/nextid 2>/dev/null || echo 200)
-  ask CTID "Container ID for Stella" "$CTID"
-  ask CT_NAME "Container name (its hostname on your network)" "stellai"
-  RES_GB=$(( RAM_GB >= 64 ? 8 : 4 ))
-  ask MEM_GB "RAM for Stella's container, in GB (the host and your VMs keep the rest; ${RAM_GB} GB total)" $(( RAM_GB - RES_GB ))
-  ask CT_CORES "CPU threads for the container (${CORES} on this host)" "$CORES"
+  CT_NAME=stellai
+  RES_GB=$(( RAM_GB >= 64 ? 8 : 4 )); MEM_GB=$(( RAM_GB - RES_GB )); CT_CORES=$CORES; DISK_GB=200
   mapfile -t STORES < <(pvesm status --content rootdir 2>/dev/null | awk 'NR > 1 && $3 == "active" {printf "%s\t%s %d GB free\n", $1, $2, $6 / 1048576}')
   (( ${#STORES[@]} )) || die "No storage here can hold containers (content type 'rootdir'). Add one under Datacenter > Storage."
+  mapfile -t BRIDGES < <(ip -o link show type bridge 2>/dev/null | awk -F': ' '{print $2}' | cut -d@ -f1)
+  STORAGE=${STORES[0]%%$'\t'*}; BRIDGE=${BRIDGES[0]:-vmbr0}; IPCONF=dhcp
+  # Easy: the defaults below in one screen; Custom: each question (EASY=1 or EASY=0 answers ahead)
+  EASY=${EASY:-}
+  if [[ -z $EASY ]]; then
+    menu EASY_SEL "Container for Stella, ready to go:
+  ID $CTID, name $CT_NAME, ${MEM_GB} GB of the ${RAM_GB} GB RAM, ${CT_CORES} threads,
+  ${DISK_GB} GB disk on $STORAGE, network $BRIDGE (address from your router: dhcp).
+Inside it, the StellAI setup then runs its own Easy path." easy \
+      easy "Easy (recommended): use these" custom "Custom: change each one"
+    [[ $EASY_SEL == custom ]] && EASY=0 || EASY=1
+  fi
+  if [[ $EASY != 1 ]]; then
+  ask CTID "Container ID for Stella" "$CTID"
+  ask CT_NAME "Container name (its hostname on your network)" "$CT_NAME"
+  ask MEM_GB "RAM for Stella's container, in GB (the host and your VMs keep the rest; ${RAM_GB} GB total)" "$MEM_GB"
+  ask CT_CORES "CPU threads for the container (${CORES} on this host)" "$CORES"
   items=(); for l in "${STORES[@]}"; do items+=("${l%%$'\t'*}" "${l#*$'\t'}"); done
   menu STORAGE "Where should the container's disk go? Models are big (5-75 GB each): pick a fast SSD/NVMe if you have one." "${items[0]}" "${items[@]}"
   ask DISK_GB "Disk size for the container in GB (room for the models you want: 35B is ~22 GB, 122B ~45-75 GB)" 200
-  mapfile -t BRIDGES < <(ip -o link show type bridge 2>/dev/null | awk -F': ' '{print $2}' | cut -d@ -f1)
-  ask BRIDGE "Network bridge (${BRIDGES[*]:-vmbr0})" "${BRIDGES[0]:-vmbr0}"
+  ask BRIDGE "Network bridge (${BRIDGES[*]:-vmbr0})" "$BRIDGE"
   ask IPCONF "Address: dhcp, or a fixed one like 192.168.1.50/24,gw=192.168.1.1 (fixed is easier for the phone app)" "dhcp"
+  fi
   if [[ $IPCONF == dhcp ]]; then NET="name=eth0,bridge=$BRIDGE,ip=dhcp"
   else NET="name=eth0,bridge=$BRIDGE,ip=${IPCONF%%,gw=*}$([[ $IPCONF == *gw=* ]] && echo ",gw=${IPCONF##*gw=}")"; fi
 
@@ -233,7 +247,7 @@ pct exec "$CTID" -- chown -R stellai:stellai /home/stellai
 
 say "Starting the StellAI setup inside container $CTID"
 echo "    (the same screens as on a normal Linux PC; choose 'Start StellAI Server by itself' under Extras)"
-pct exec "$CTID" -- su - stellai -c "ANSWER_service=y bash ~/stellai-setup.sh" || {
+pct exec "$CTID" -- su - stellai -c "ANSWER_service=y ${EASY:+EASY=$EASY }STELLAI_LANG=${STELLAI_LANG:-$(L=${LANG:-en}; echo "${L%%[_.]*}")} bash ~/stellai-setup.sh" || {
   warn "The setup inside the container stopped. Open it again with:  pct enter $CTID   then:  su - stellai -c 'bash ~/stellai-setup.sh'"
   exit 1
 }

@@ -41,6 +41,10 @@ The AI runs on your computer. Pick one:
 - **Proxmox VE** (a server running VMs): run `server/stellai-proxmox.sh` on the Proxmox host. It installs the NVIDIA driver on the host, creates an LXC container for Stella with the graphics cards shared into it (no PCIe passthrough, so HP Gen8 servers work), and runs the normal setup inside it, as a service that starts with the host. Step by step: [docs/install-proxmox.md](docs/install-proxmox.md).
 - **Windows 10/11 (preview)**: install `StellAI-Setup.exe` from the "Build Windows installer" Actions run. See [windows/README.md](windows/README.md).
 
+### Easy or Custom
+
+The Linux and Proxmox setups start with one question: **Easy (recommended)** or **Custom**. Easy shows what this computer has and **what to expect** from it (Great / Good / Works, but slowly / Not recommended, with the best model and its speed, and what holds it back), then picks everything the Custom screens would recommend and installs. Custom walks through every screen below. `EASY=1` or `EASY=0` answers it ahead. The first screens are in the computer's language when it's Spanish, French, German, Portuguese, Japanese or Chinese (`STELLAI_LANG=es` to choose); English otherwise.
+
 ### Setup screens
 
 The first question is **what the computer should be**: *server and client* (Stella runs here and you chat here too), *server only* (no desktop shortcuts; starts at boot as a service on Linux, with Windows in the tray), or *client only* (the desktop chat and avatar screen pointed at another server, with nothing big installed; it lists the StellAI servers it finds on your Tailscale devices). Then both setups walk through the same steps, with nothing downloaded until you confirm the summary. Linux shows menu screens in the terminal (arrow keys, space bar); `PLAIN_UI=1` gives plain questions. Windows shows them in the setup window.
@@ -108,6 +112,13 @@ Both servers keep themselves up to date from this GitHub repo's releases (GitHub
 
 - **Linux**: the server (`stellai_hub.py`) downloads the newest release's files, checks each one against the release's checksum list (`stellai-server-files.sha256`), tests the new server, then restarts itself; the Linux scripts update with it. If a new version fails to start, it goes back to the previous one automatically and skips that version. The StellAI window also has **Update now**, **Update engine** (builds the newest llama.cpp and whisper.cpp in the background and switches only to a build that works) and **Extras…**; none of them needs the full setup. To check right away, tap **Check for updates** on the phone's Server screen.
 - **Windows**: every build on the main branch is published as a release (`windows-v0.1.N`). The app downloads it, checks its checksum, and reinstalls itself silently, without an admin prompt. See *Options* in the app to check now or turn automatic installs off.
+
+## Languages, help and legal
+
+- **Languages**: English (the default), Spanish, French, German, Portuguese, Japanese and Chinese. The web chat (Settings → Language), the phone app (Settings → Language) and the StellAI window (the picker next to *Show more*) translate their main screens, and Stella answers in the chosen language. Translations live in `server/i18n/` ([how to add one](server/i18n/README.md)).
+- **First run**: the web chat opens a welcome with the language, your name, her name, what to expect from the hardware, pairing a phone and the privacy note. Settings → Welcome shows it again.
+- **Report a bug**: web chat Settings, phone Settings → Help and legal, the StellAI window, or the Windows tray. You describe what happened and add screenshots; the server adds a health check and its recent log with keys removed, all in one zip, and your own email app opens addressed to stellai.blank036@passfwd.com. Nothing is sent until you press Send.
+- **Legal**: [privacy note](docs/PRIVACY.md), [terms](docs/TERMS.md) and [third-party notices](THIRD_PARTY_NOTICES.md), also in the apps and at `/legal` on the server.
 
 ## Set up
 
@@ -459,7 +470,8 @@ All tools live in `app/src/main/java/com/stellai/app/PhoneTools.kt`: add a defin
 ## Personality training
 
 - Replies you gave a thumbs up, and her answers after you corrected her, become examples (Settings → Personality training shows how many, and lets you look at them). Private chats and chats with other people are never used.
-- **Train** pauses her model, trains a small LoRA adapter on the graphics card (Linux servers with an NVIDIA card; the trainer installs from the Setup checklist, about 5 GB, and downloads the original model from Hugging Face once), converts it with the server's own llama.cpp scripts and loads it. With a test set, it's checked with the adapter off and on and **kept only if it does at least as well**. "Turn it off" goes back to her plain model.
+- **Train** trains a small LoRA adapter on an NVIDIA graphics card (Linux servers; the trainer installs from the Setup checklist, about 5 GB, and downloads the original model from Hugging Face once), converts it with the server's own llama.cpp scripts and loads it.
+- **Which card**: the settings list every card with the biggest model it can train (roughly 0.6 GB per billion parameters plus 3 GB). A card her model isn't using, with room, trains while she keeps answering (two cards: keep her on one with `LLAMA_GPUS="0"` in model.conf); otherwise her model pauses on its own card. Newer cards (RTX 30xx, A-series and up) train in bfloat16, older ones (Tesla T4, RTX 20xx, GTX 16xx) in float16 with loss scaling; cards older than compute capability 6.0 can't do 4-bit training, and a model too big for the card is refused with the size that would fit. With a test set, it's checked with the adapter off and on and **kept only if it does at least as well**. "Turn it off" goes back to her plain model.
 
 ## Model switches are checked
 

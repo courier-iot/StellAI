@@ -116,6 +116,8 @@ UPDATE_ARGS=()
 [[ -f "$LLM_DIR/github-token.txt" ]] && UPDATE_ARGS+=(--update-token-file "$LLM_DIR/github-token.txt")
 # Meaning-based file search (embedding model on the CPU) and private web search (SearXNG in Docker)
 EXTRA_ARGS=()
+LANGUAGE=$(sed -n 's/^LANGUAGE="\([a-z]*\)"/\1/p' "$LLM_DIR/model.conf" 2>/dev/null || true)
+[[ -n $LANGUAGE ]] && EXTRA_ARGS+=(--language "$LANGUAGE")
 if [[ -z $MOVED && -s "$EMBED_MODEL" ]]; then
   "$LLM_DIR/llama.cpp/build/bin/llama-server" -m "$EMBED_MODEL" --embedding --pooling mean -ngl 0 \
     -c 8192 -b 2048 -ub 2048 -np 1 -t 2 --host 127.0.0.1 --port 8094 > "$(part_log embed)" 2>&1 &

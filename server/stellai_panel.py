@@ -21,6 +21,7 @@ stays open with the error in view, ready to copy.
 """
 import json
 import os
+import platform
 import re
 import shutil
 import signal
@@ -33,7 +34,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
-VERSION = "0.43.0"
+VERSION = "0.44.0"
 HUB_PORT = 8092
 LAUNCHER = "start-server-network.sh"
 SERVICE_FILE = "/etc/systemd/system/stellai.service"
@@ -475,11 +476,63 @@ def addresses(port):
     return out or [(f"http://127.0.0.1:{port}", "this computer only")]
 
 
-def hub_request(method, route, timeout=90):
-    req = urllib.request.Request(f"http://127.0.0.1:{HUB_PORT}{route}", method=method,
-                                 headers={"Authorization": "Bearer " + api_key()}, data=b"{}" if method == "POST" else None)
+def hub_request(method, route, timeout=90, body=None):
+    data = json.dumps(body).encode() if body is not None else (b"{}" if method == "POST" else None)
+    req = urllib.request.Request(f"http://127.0.0.1:{HUB_PORT}{route}", method=method, data=data,
+                                 headers={"Authorization": "Bearer " + api_key(), "Content-Type": "application/json"})
     with urllib.request.urlopen(req, timeout=timeout) as r:
         return r.read().decode("utf-8", "replace")
+
+
+# ---------------------------------------------------------------------------------------------- languages (0.44)
+# English is the default. The window's own texts can also be in the languages the hub carries (server/i18n/, inside
+# stellai_hub.py): the choice in this window (panel.json "lang"), else the server's (model.conf LANGUAGE).
+LANGS = {"en": "English", "es": "Español", "fr": "Français", "de": "Deutsch", "pt": "Português", "ja": "日本語",
+         "zh": "中文"}
+SUPPORT_EMAIL = "stellai.blank036@passfwd.com"
+
+
+def panel_language(cfg=None):
+    lang = str((cfg or settings()).get("lang") or "").lower()
+    if lang not in LANGS:
+        lang = str(model_conf().get("LANGUAGE") or "en").lower()
+    return lang if lang in LANGS else "en"
+
+
+def load_catalog(lang, hub_file=None):
+    """The language's texts from the installed hub file (it carries every translation); {} for English."""
+    if lang == "en":
+        return {}
+    hub_file = hub_file or path("stellai_hub.py")
+    try:
+        with open(hub_file, encoding="utf-8") as f:
+            src = f.read()
+        m = re.search(r'^I18N_JSON = r"""(.*?)"""', src, re.M | re.S)
+        return json.loads(m.group(1)).get(lang, {}) if m else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def mailto_url(to, subject, body):
+    q = urllib.parse.urlencode({"subject": subject, "body": body}, quote_via=urllib.parse.quote)
+    return f"mailto:{to}?{q}"
+
+
+def send_report_email(zip_path, subject, body, to=SUPPORT_EMAIL, run=subprocess.Popen):
+    """Opens the user's email app with the report: attached where xdg-email can (Thunderbird, Evolution), otherwise
+    a pre-filled email and the zip's folder, to drag it in. Returns how ("attached" or "folder")."""
+    if shutil.which("xdg-email"):
+        try:
+            run(["xdg-email", "--subject", subject, "--body", body, "--attach", zip_path, to],
+                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+            return "attached"
+        except OSError:
+            pass
+    run(["xdg-open", mailto_url(to, subject, body)], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+        start_new_session=True)
+    run(["xdg-open", os.path.dirname(zip_path)], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+        start_new_session=True)
+    return "folder"
 
 
 def set_autostart(on):
@@ -771,6 +824,9 @@ class Panel:
         self.tk, self.ttk = tk, ttk
         self.q = queue.Queue()
         self.cfg = settings()
+        self.lang = panel_language(self.cfg)
+        self.cat = load_catalog(self.lang)
+        self.advanced = bool(self.cfg.get("advanced", False))     # "Show more": every tool and the log
         self.iso = isolated()
         self.key = api_key()
         self.proc = None                 # the launcher, when this window started it (without Stella's own account)
@@ -793,7 +849,9 @@ class Panel:
         self.root.geometry(f"920x{h}")
         self.root.minsize(720, 600)
         fams = set(tkfont.families())
-        self.sans = next((f for f in ("Ubuntu", "Noto Sans", "Cantarell", "DejaVu Sans") if f in fams), "TkDefaultFont")
+        cjk = {"ja": ("Noto Sans CJK JP", "Noto Sans JP"), "zh": ("Noto Sans CJK SC", "Noto Sans SC")}.get(self.lang, ())
+        self.sans = next((f for f in cjk + ("Ubuntu", "Noto Sans", "Cantarell", "DejaVu Sans") if f in fams),
+                         "TkDefaultFont")
         self.mono = next((f for f in ("Ubuntu Mono", "DejaVu Sans Mono", "Noto Sans Mono", "Liberation Mono")
                           if f in fams), "TkFixedFont")
         self._style()
@@ -804,8 +862,10 @@ class Panel:
         self._header(body)
         self._server_panel(body)
         self._connect_panel(body)
-        self._tools_panel(body)
-        self._log_panel(body)
+        self.more = tk.Frame(body, bg=BG)          # the tools and the log: shown with "Show more"
+        self._tools_panel(self.more)
+        self._log_panel(self.more)
+        self._apply_view()
 
         threading.Thread(target=self._listen, daemon=True).start()
         threading.Thread(target=self._status_loop, daemon=True).start()
@@ -866,18 +926,22 @@ class Panel:
         tk = self.tk
         f = tk.Frame(parent, bg=PANEL, highlightbackground=LINE, highlightthickness=1)
         f.pack(fill="both" if expand else "x", expand=expand, pady=5)
-        tk.Label(f, text=title.upper(), bg=PANEL, fg=ACCENT, font=(self.mono, 9, "bold")).pack(
+        tk.Label(f, text=self.t(title).upper(), bg=PANEL, fg=ACCENT, font=(self.mono, 9, "bold")).pack(
             anchor="w", padx=12, pady=(7, 1))
         inner = tk.Frame(f, bg=PANEL)
         inner.pack(fill="both", expand=expand, padx=12, pady=(2, 9))
         return inner
 
+    def t(self, text):
+        """The text in this window's language (English when there's no translation)."""
+        return self.cat.get(text, text) if self.cat else text
+
     def label(self, parent, text="", fg=TEXT, size=10, bold=False, **kw):
-        return self.tk.Label(parent, text=text, bg=parent["bg"], fg=fg, justify="left", anchor="w",
+        return self.tk.Label(parent, text=self.t(text), bg=parent["bg"], fg=fg, justify="left", anchor="w",
                              font=(self.sans, size, "bold" if bold else "normal"), **kw)
 
     def button(self, parent, text, cmd, accent=False, **pack):
-        b = self.ttk.Button(parent, text=text, command=cmd, style="Accent.TButton" if accent else "TButton")
+        b = self.ttk.Button(parent, text=self.t(text), command=cmd, style="Accent.TButton" if accent else "TButton")
         b.pack(side="left", padx=(0, 6), **pack)
         return b
 
@@ -905,6 +969,19 @@ class Panel:
         self.model_label.pack(side="left", padx=6)
         self.state_label = self.label(p, "Checking…", fg=MUTED, size=10, wraplength=840)
         self.state_label.pack(anchor="w", pady=(8, 0))
+        # the everyday buttons; everything else is under "Show more"
+        easy = tk.Frame(p, bg=PANEL)
+        easy.pack(fill="x", pady=(8, 0))
+        if self.cfg.get("role") != "server":
+            self.button(easy, "Web chat", self.open_chat)
+            self.button(easy, "Avatar screen", self.open_avatar)
+        self.button(easy, "Health check", self.health_check)
+        self.button(easy, "Report a bug", self.report_bug)
+        self.lang_var = tk.StringVar(value=LANGS[self.lang])
+        lb = self.ttk.Combobox(easy, textvariable=self.lang_var, values=list(LANGS.values()), state="readonly", width=10)
+        lb.pack(side="left", padx=(0, 6))
+        lb.bind("<<ComboboxSelected>>", lambda e: self.set_language(self.lang_var.get()))
+        self.more_btn = self.button(easy, "Show less" if self.advanced else "Show more", self.toggle_more)
 
     def _connect_panel(self, parent):
         tk, ttk = self.tk, self.ttk
@@ -1381,7 +1458,100 @@ class Panel:
         self._tool_start(title, stellas=True)
         self._bg(f"{title}…", work, self.start if was else None)
 
+    # ---------------------------------------------------------------- simple view, language, bug reports (0.44)
+    def _apply_view(self):
+        if self.advanced:
+            self.more.pack(fill="both", expand=True)
+        else:
+            self.more.pack_forget()
+        if hasattr(self, "more_btn"):
+            self.more_btn.config(text=self.t("Show less" if self.advanced else "Show more"))
+
+    def toggle_more(self):
+        self.advanced = not self.advanced
+        save_settings(advanced=self.advanced)
+        self._apply_view()
+
+    def set_language(self, name):
+        code = next((k for k, v in LANGS.items() if v == name), "en")
+        save_settings(lang=code)
+        if code != self.lang:
+            try:     # Stella answers in it too (the server keeps its own choice; it's the same one here)
+                hub_request("POST", "/language", timeout=10, body={"lang": code})
+            except Exception:
+                pass
+            self.root.destroy()       # the window opens again in the new language (Stella keeps running)
+            os.execv(sys.executable, [sys.executable, os.path.abspath(__file__)])
+
+    def report_bug(self):
+        """Description and screenshots, made into a zip by the server, then your own email app sends it."""
+        tk, ttk = self.tk, self.ttk
+        from tkinter import filedialog
+        w = tk.Toplevel(self.root, bg=BG)
+        w.title(self.t("Report a bug"))
+        w.geometry("620x520")
+        f = tk.Frame(w, bg=BG)
+        f.pack(fill="both", expand=True, padx=14, pady=12)
+        self.label(f, "What happened?", bold=True).pack(anchor="w")
+        self.label(f, "What did you do, what did you expect, and what happened instead?", fg=MUTED, size=9,
+                   wraplength=580).pack(anchor="w")
+        box = tk.Text(f, height=10, bg=PANEL, fg=TEXT, insertbackground=TEXT, relief="flat", wrap="word",
+                      font=(self.sans, 10))
+        box.pack(fill="both", expand=True, pady=6)
+        shots = []
+        shots_label = self.label(f, "", fg=MUTED, size=9, wraplength=580)
+
+        def add():
+            for p in filedialog.askopenfilenames(parent=w, title=self.t("Add screenshots"),
+                                                 initialdir=os.path.expanduser("~/Pictures"),
+                                                 filetypes=[("Pictures", "*.png *.jpg *.jpeg *.webp"), ("All", "*")]):
+                if len(shots) < 6:
+                    shots.append(p)
+            shots_label.config(text="\n".join(os.path.basename(s) for s in shots))
+        row = tk.Frame(f, bg=BG)
+        row.pack(fill="x")
+        self.button(row, "Add screenshots", add)
+        shots_label.pack(anchor="w", pady=(4, 0))
+        diag = tk.BooleanVar(value=True)
+        ttk.Checkbutton(f, text=self.t("Include diagnostics (health check and recent log, keys removed)"),
+                        variable=diag).pack(anchor="w", pady=(6, 0))
+        self.label(f, "Nothing is sent until you press Send in your email app.", fg=MUTED, size=9,
+                   wraplength=580).pack(anchor="w", pady=(6, 0))
+        status = self.label(f, "", fg=AMBER, size=9, wraplength=580)
+        status.pack(anchor="w")
+        go_row = tk.Frame(f, bg=BG)
+        go_row.pack(fill="x", pady=(8, 0))
+
+        def go():
+            text = box.get("1.0", "end").strip()
+            if not text and not shots:
+                return status.config(text=self.t("What happened?"))
+
+            def work():
+                try:
+                    import base64
+                    body = {"description": text, "diagnostics": diag.get(), "format": "json",
+                            "device": f"StellAI window {VERSION} on {platform.platform()}"[:120], "version": VERSION,
+                            "shots": [{"name": os.path.basename(s), "data": base64.b64encode(open(s, "rb").read()).decode()}
+                                      for s in shots]}
+                    r = json.loads(hub_request("POST", "/support/report", timeout=120, body=body))
+                    out = os.path.join(os.path.expanduser("~"), time.strftime("stellai-report-%Y%m%d-%H%M%S.zip"))
+                    with open(out, "wb") as fh:
+                        fh.write(base64.b64decode(r["zip"]))
+                    how = send_report_email(out, r["subject"], r["body"] + f"\n(Attach: {out})\n", r.get("email") or SUPPORT_EMAIL)
+                    msg = (f"Report saved: {out}. " + ("Your email app opened with it attached." if how == "attached" else
+                           "Your email app opened: drag the report file from the folder that opened into the email."))
+                    self.q.put(lambda: (status.config(text=msg, fg=GREEN), self.note(msg)))
+                except Exception as e:      # the report is made by the server, with its health check and log
+                    err = f"StellAI Server has to be running to make the report ({e})."
+                    self.q.put(lambda: status.config(text=err, fg=RED))
+            threading.Thread(target=work, daemon=True).start()
+        self.button(go_row, "Make the report", go, accent=True)
+        self.button(go_row, "Close", w.destroy)
+
     def health_check(self):
+        if not self.advanced:          # its answer goes to the log, under "Show more"
+            self.toggle_more()
         self._tool_start("Health check")
 
         def work():

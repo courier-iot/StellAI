@@ -240,6 +240,54 @@ check(st == 400, "a wrong base model name is refused")
 st, r = call(port, "POST", "/training/start", {})
 check(st == 400 and r["error"], "training explains why it can't start here", r)
 
+# ---- which card trains, on any server ---------------------------------------------------------------------------
+
+
+class Conf:
+    def __init__(self, gpus=""):
+        self.gpus = gpus
+
+    def _read_conf(self):
+        return {"LLAMA_GPUS": self.gpus}
+
+    def status(self):
+        return {"file": "Qwen3-8B-Q4_K_M.gguf"}
+
+
+def plan_for(gpus, caps, llama_gpus=None, base="Qwen/Qwen3-8B"):
+    os.environ["FAKE_GPUS"], os.environ["FAKE_CAPS"] = gpus, caps
+    h.SERVER_CONTROL = Conf(llama_gpus) if llama_gpus is not None else None
+    try:
+        return h.training_plan(base)
+    finally:
+        os.environ.pop("FAKE_GPUS", None)
+        os.environ.pop("FAKE_CAPS", None)
+        h.SERVER_CONTROL = None
+
+
+check(h.model_billions("Qwen3-30B-A3B-Q4_K_M.gguf") == 30 and h.model_billions("Qwen/Qwen3-8B") == 8 and
+      h.model_billions("gemma-3-12b-it") == 12, "model sizes are read from their names")
+p = plan_for("0, 15000, 15360, Tesla T4", "0, 7.5")
+check(p["ok"] and p["pause"] and p["dtype"] == "float16" and 15 <= p["max_b"] <= 19 and "second card" in p["text"],
+      "one Tesla T4: float16, her model pauses, up to about 18B, and a second card is suggested", p["text"])
+p = plan_for("0, 6000, 15360, Tesla T4\n1, 15000, 15360, Tesla T4", "0, 7.5\n1, 7.5", llama_gpus="0")
+check(p["ok"] and not p["pause"] and p["gpu"] == 1 and "keeps answering" in p["text"],
+      "two T4s with her model on the first: training uses the second and she keeps answering", p["text"])
+p = plan_for("0, 6000, 15360, Tesla T4\n1, 6000, 15360, Tesla T4", "0, 7.5\n1, 7.5", llama_gpus="")
+check(p["ok"] and p["pause"] and "LLAMA_GPUS" in p["text"],
+      "two cards both holding her model: it pauses, and says how to keep one free", p["text"])
+p = plan_for("0, 20000, 24576, NVIDIA GeForce RTX 3090", "0, 8.6")
+check(p["ok"] and p["dtype"] == "bfloat16", "newer cards use bfloat16", p)
+p = plan_for("0, 5000, 6144, NVIDIA GeForce GTX 1660", "0, 7.5")
+check(not p["ok"] and "up to about 4.5B" in p["text"], "a 6 GB card says an 8B model is too big, and what fits",
+      p["text"])
+check(plan_for("0, 5000, 6144, NVIDIA GeForce GTX 1660", "0, 7.5", base="Qwen/Qwen3-4B")["ok"],
+      "and trains a 4B model")
+p = plan_for("0, 3000, 4096, Quadro K2200", "0, 5.0")
+check(not p["ok"] and "too old" in p["text"], "cards too old for 4-bit training are named", p["text"])
+st, r = call(port, "GET", "/training")
+check("plan" in r and r["plan"]["cards"], "the settings show the plan and every card", r.get("plan"))
+
 # ---- testing a new model before keeping it ------------------------------------------------------------------------
 
 

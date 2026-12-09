@@ -168,7 +168,81 @@ def detect(target_dir="."):
     gpus = nvidia_gpus() or amd_gpus()
     return {"cpu": cpu, "cores": cores, "threads": os.cpu_count() or cores, "ram_gb": round(ram, 1),
             "avx2": " avx2 " in flags + " ", "avx512": " avx512f " in flags + " ", "gpus": gpus,
-            "disk_free_gb": round(disk, 1)}
+            "disk_free_gb": round(disk, 1), "disk_ssd": disk_is_ssd(target_dir)}
+
+
+def disk_is_ssd(target_dir="."):
+    """True/False for the drive holding target_dir (Linux: the kernel's 'rotational' flag); None if unknown."""
+    try:
+        dev = os.stat(os.path.abspath(target_dir if os.path.exists(target_dir) else ".")).st_dev
+        maj, mnr = os.major(dev), os.minor(dev)
+        base = os.path.realpath(f"/sys/dev/block/{maj}:{mnr}")
+        for d in (base, os.path.dirname(base)):        # a partition's flag lives on its disk
+            f = os.path.join(d, "queue", "rotational")
+            if os.path.exists(f):
+                return open(f).read().strip() == "0"
+    except (OSError, ValueError, AttributeError):
+        pass
+    return None
+
+
+# How a computer will feel with StellAI, in plain words, for the setup screens, the first-run page and the health
+# check. Based on the speed estimate of the best model it can run (the same estimates as the model list).
+TIERS = (
+    (25, "great", "Great", "Replies start at once and stream faster than you read; voice conversations feel natural."),
+    (12, "good", "Good", "Quick replies; long answers take a few seconds; voice works well."),
+    (5, "slow", "Works, but slowly", "Replies take 10–60 seconds; fine for typing and for a server you don't wait on, "
+        "but voice conversations will feel slow."),
+    (0, "poor", "Not recommended", "Replies would take minutes. Use this computer as a client of a stronger StellAI "
+        "server instead (setup: Client only)."),
+)
+
+
+def assess(hw, ram_budget_gb=None):
+    """{tier, label, summary, model, words_per_s, notes:[...]} for this computer."""
+    ram = float(hw.get("ram_gb") or 0)
+    budget = ram_budget_gb or max(2.0, ram - (6 if ram >= 64 else 4 if ram >= 24 else 3))
+    try:
+        picks = rank(hw, budget)["picks"]
+    except Exception:   # noqa: BLE001 - a rating never stops a setup
+        picks = []
+    best = picks[0] if picks else None
+    tps = float(best["tok_s"]) if best else 0.0
+    tier = next(t for t in TIERS if tps >= t[0])
+    notes = []
+    vram = max((float(g.get("vram_gb") or 0) for g in hw.get("gpus") or []), default=0.0)
+    if not hw.get("gpus"):
+        notes.append("No graphics card StellAI can use: everything runs on the processor. A graphics card with 6 GB "
+                     "or more makes replies several times faster.")
+    elif vram < 6:
+        notes.append(f"The graphics card has {vram:g} GB; 6 GB or more fits a smarter model on the card.")
+    if ram < 8:
+        notes.append(f"{ram:g} GB of RAM is very little; 16 GB is recommended.")
+    elif ram < 16:
+        notes.append(f"{ram:g} GB of RAM works; 16 GB or more leaves room for voice, vision and a bigger model.")
+    if hw.get("cores", 4) <= 2:
+        notes.append("A 2-core processor makes the voice and the background jobs slow.")
+    if hw.get("avx2") is False:
+        notes.append("This processor is older (no AVX2), so the parts that run on it are slower.")
+    if hw.get("disk_ssd") is False:
+        notes.append("StellAI is on a hard drive (HDD): loading her model takes a minute or more after each start "
+                     "or wake. An SSD makes that a few seconds.")
+    if float(hw.get("disk_free_gb") or 0) and float(hw["disk_free_gb"]) < 30:
+        notes.append(f"Only {hw['disk_free_gb']:g} GB of disk is free; 30 GB or more is recommended.")
+    words = round(tps * 0.75, 1)
+    return {"tier": tier[1], "label": tier[2], "summary": tier[3], "words_per_s": words, "tok_s": round(tps, 1),
+            "model": (BY_KEY[best["key"]]["label"] if best and best["key"] in BY_KEY and "label" in BY_KEY[best["key"]]
+                      else (best or {}).get("key", "")),
+            "notes": notes}
+
+
+def assess_text(a):
+    """The rating as a few lines for terminals and message boxes."""
+    lines = [f"{a['label']}: {a['summary']}"]
+    if a["model"]:
+        lines.append(f"Best model here: {a['model']}, about {a['words_per_s']:g} words a second.")
+    lines += [f"• {n}" for n in a["notes"]]
+    return "\n".join(lines)
 
 
 def cpu_bandwidth(hw):
@@ -650,6 +724,11 @@ def main(argv=None):
     sub = ap.add_subparsers(dest="cmd", required=True)
     d = sub.add_parser("detect")
     d.add_argument("--dir", default=".")
+    asx = sub.add_parser("assess")
+    asx.add_argument("--hw", default="")
+    asx.add_argument("--dir", default=".")
+    asx.add_argument("--ram", type=float, default=0)
+    asx.add_argument("--json", action="store_true")
     for name in ("rank", "options", "helper"):
         r = sub.add_parser(name)
         r.add_argument("--hw", default="")
@@ -674,6 +753,10 @@ def main(argv=None):
 
     if a.cmd == "detect":
         print(json.dumps(detect(a.dir)))
+        return 0
+    if a.cmd == "assess":
+        r = assess(_hw_from_args(a), a.ram or None)
+        print(json.dumps(r) if a.json else assess_text(r))
         return 0
     if a.cmd in ("rank", "options", "helper"):
         hw = _hw_from_args(a)

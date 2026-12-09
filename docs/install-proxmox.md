@@ -56,7 +56,9 @@ Written for an HP ProLiant DL380p Gen8 with NVIDIA Tesla T4 cards; other servers
    first and asks you to **reboot once**. After the reboot, open the Shell again and run the same command; it
    continues where it stopped. Then it builds the NVIDIA driver for the Proxmox kernel (a few minutes). With DKMS,
    it rebuilds itself after Proxmox kernel updates.
-5. **The container questions:**
+5. **The container questions:** one screen shows the suggested container (ID, name, RAM, threads, disk, storage,
+   network). **Easy (recommended)** takes it as it is, and the StellAI setup inside then runs its own Easy path.
+   **Custom** asks each one:
 
    | Question | Suggestion |
    |---|---|

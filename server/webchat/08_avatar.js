@@ -436,7 +436,7 @@ async function start() {
   try { await sync(); } catch (e) { console.warn("sync", e); }
   if (S.current && !S.convs.has(S.current)) S.current = null;
   try { await loadMeta(); } catch (e) { console.warn("meta", e); }
-  renderSide(); renderMsgs(); updateMeter(); if (!AVATAR_MODE) { refreshDocs(); loadRatings(S.current); }
+  renderSide(); renderMsgs(); updateMeter(); if (!AVATAR_MODE) { refreshDocs(); loadRatings(S.current); maybeWelcome(); }
   if (AVATAR_MODE) $("#avName").textContent = NAME().toUpperCase();
 }
 setInterval(() => { if (KEY && !S.busy) sync(); if (KEY && !S.busy && document.body.classList.contains("docs") && !D.editing) refreshDocs(); }, 20000);

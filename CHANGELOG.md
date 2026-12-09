@@ -2,6 +2,37 @@
 
 Newest first. What's still open is in [TODO.md](TODO.md).
 
+## 0.44.0
+
+**Added**
+- **Easy setup**: one question at the start of the Linux and Proxmox setups; StellAI then picks the cards, memory, model, conversation length, helper, voice and extras the Custom screens would recommend. Custom keeps every screen. `EASY=1` / `EASY=0` answer it ahead.
+- **Simpler StellAI window**: status, Start/Stop, connect a phone, Web chat, Avatar screen, Health check, Report a bug and a language picker; "Show more" brings back every tool and the log (remembered).
+- **Languages**: Spanish, French, German, Portuguese, Japanese and Chinese for the web chat, the phone app's main screens and the StellAI window (`server/i18n/`). Stella answers in the chosen language. Speech recognition follows when a multilingual speech model is installed; setup picks one for languages other than English. English stays the default.
+- **What to expect**: a plain rating of the hardware (Great / Good / Works, but slowly / Not recommended), with the best model, its speed and what holds the computer back (no graphics card, little RAM, 2 cores, no AVX2, a hard drive). Shown in the Linux and Windows setups, the first-run welcome and the health check, for every kind of computer.
+- **First-run welcome** in the web chat: language, your name, her name, what to expect, pairing a phone, privacy.
+- **Report a bug**: description, screenshots and diagnostics (keys removed) in one zip, sent by the device's own email app to stellai.blank036@passfwd.com. Available in the web chat (Settings), the phone app (Settings → Help and legal), the StellAI window and the Windows tray. Nothing is sent by StellAI itself.
+- **Legal basics**: privacy note (`docs/PRIVACY.md`), terms (`docs/TERMS.md`) and third-party notices (`THIRD_PARTY_NOTICES.md`), in the web chat, the phone app and at `/legal`.
+- New addresses: `/i18n`, `/language`, `/legal`, `/hardware`, `/welcome`, `/support/report`.
+
+**Changed**
+- Neutral first-run defaults: no sample server address in the phone app; generic placeholders (place, repositories); Stella is offered "use my app" and Uplink only for apps that are installed on the phone.
+- The phone app sends its language with each message; the Japanese and Chinese fonts are installed with the StellAI window when the computer is set to those languages.
+
+**Removed**
+- Nothing.
+
+## 0.43.1
+
+**Added**
+- Personality training picks its card on any server: a free card trains while she keeps answering; otherwise her model pauses on its own card. The settings list every card with the largest model it can train, and refuse a model that won't fit (saying what would).
+
+**Changed**
+- Training uses float16 (with loss scaling) on cards without bfloat16: Tesla T4, RTX 20xx, GTX 16xx. Newer cards keep bfloat16.
+- The adapter's own weights train in float32.
+
+**Removed**
+- Nothing.
+
 ## 0.43.0
 
 **Added**

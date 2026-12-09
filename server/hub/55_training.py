@@ -6,8 +6,11 @@
 #
 #   1. Settings → Personality: see how many examples there are (50+ recommended), and the base model on Hugging
 #      Face that matches the running GGUF file (e.g. Qwen/Qwen3-8B for Qwen3-8B-Q4_K_M.gguf).
-#   2. Train: her model pauses (the card is needed), the base model downloads once (~2 GB per billion parameters),
-#      a few minutes to an hour of training, then conversion with the server's own llama.cpp scripts.
+#   2. Train: on a graphics card her model isn't using, if there's one with room (she keeps answering), otherwise on
+#      her card with her model paused; the base model downloads once (~2 GB per billion parameters), a few minutes
+#      to an hour of training, then conversion with the server's own llama.cpp scripts. training_plan() picks the
+#      card, the number format the card can do (bfloat16 on newer cards, float16 on older ones like the Tesla T4 or
+#      RTX 20xx) and says how big a model each card can train, so every server gets its own advice.
 #   3. Check: the model loads with the adapter; the test set runs with it switched off, then on. It's kept only if
 #      it does at least as well; otherwise it's set aside and the alert says why.
 #
@@ -33,12 +36,13 @@ args = json.loads(sys.argv[1])
 say = lambda **k: print(json.dumps(k), flush=True)
 rows = [json.loads(l) for l in open(args["data"], encoding="utf-8") if l.strip()]
 random.Random(7).shuffle(rows)
-say(stage="loading", text=f"loading {args['base']} (downloaded once)")
+dtype = torch.bfloat16 if args.get("dtype") == "bfloat16" else torch.float16   # older cards (T4, RTX 20xx): float16
+say(stage="loading", text=f"loading {args['base']} (downloaded once; {args.get('dtype', 'float16')})")
 tok = AutoTokenizer.from_pretrained(args["base"], cache_dir=args["cache"])
-q = BitsAndBytesConfig(load_in_4bit=True, bnb_4bit_quant_type="nf4", bnb_4bit_compute_dtype=torch.bfloat16,
+q = BitsAndBytesConfig(load_in_4bit=True, bnb_4bit_quant_type="nf4", bnb_4bit_compute_dtype=dtype,
                        bnb_4bit_use_double_quant=True)
 model = AutoModelForCausalLM.from_pretrained(args["base"], cache_dir=args["cache"], quantization_config=q,
-                                             device_map={"": 0}, torch_dtype=torch.bfloat16)
+                                             device_map={"": 0}, torch_dtype=dtype)
 model = prepare_model_for_kbit_training(model, use_gradient_checkpointing=True)
 model = get_peft_model(model, LoraConfig(r=args["rank"], lora_alpha=args["rank"] * 2, lora_dropout=0.05,
                                          target_modules=["q_proj", "k_proj", "v_proj", "o_proj", "gate_proj",
@@ -59,18 +63,24 @@ def encode(row):
 
 
 data = [encode(r) for r in rows]
+for prm in model.parameters():          # the adapter's own weights train in float32 (steadier, and needed for float16)
+    if prm.requires_grad:
+        prm.data = prm.data.float()
 opt = torch.optim.AdamW([p for p in model.parameters() if p.requires_grad], lr=args["lr"])
+scaler = torch.cuda.amp.GradScaler(enabled=dtype == torch.float16)   # float16 needs loss scaling to avoid underflow
 steps = math.ceil(len(data) * args["epochs"] / args["accum"])
 sched = torch.optim.lr_scheduler.LambdaLR(opt, lambda s: min(1.0, (s + 1) / 10) * max(0.0, 1 - s / max(1, steps)))
 model.train()
 step, t0 = 0, time.time()
 for epoch in range(args["epochs"]):
     for i, (ids, labels) in enumerate(data):
-        out = model(input_ids=ids.to(0), labels=labels.to(0))
-        (out.loss / args["accum"]).backward()
+        with torch.autocast("cuda", dtype=dtype):
+            out = model(input_ids=ids.to(0), labels=labels.to(0))
+        scaler.scale(out.loss / args["accum"]).backward()
         if (i + 1) % args["accum"] == 0 or i == len(data) - 1:
-            torch.nn.utils.clip_grad_norm_(model.parameters(), 1.0)
-            opt.step(); sched.step(); opt.zero_grad(); step += 1
+            scaler.unscale_(opt)
+            torch.nn.utils.clip_grad_norm_([p for p in model.parameters() if p.requires_grad], 1.0)
+            scaler.step(opt); scaler.update(); sched.step(); opt.zero_grad(); step += 1
             say(stage="training", step=step, steps=steps, loss=round(float(out.loss), 4), seconds=int(time.time() - t0))
 model.save_pretrained(args["out"])
 say(stage="saved", text=args["out"])
@@ -196,12 +206,108 @@ def training_status():
         why_not = "training runs on Linux servers (the Windows app can't load an adapter yet)"
     elif not llama_source_dir():
         why_not = "the llama.cpp source isn't on this server (re-run the setup)"
-    elif not shutil_which("nvidia-smi"):
-        why_not = "training needs an NVIDIA graphics card"
-    return {**s, "examples": len(ex), "recommended": TRAIN_GOOD_EXAMPLES, "minimum": TRAIN_MIN_EXAMPLES,
+    plan = training_plan(s["base"])
+    if not why_not and not plan["ok"]:
+        why_not = plan["text"]
+    return {**s, "plan": plan, "examples": len(ex), "recommended": TRAIN_GOOD_EXAMPLES, "minimum": TRAIN_MIN_EXAMPLES,
             "model_file": model_file, "base_guess": guess_base_model(model_file), "adapter": adapter,
             "installed": bool(trainer_python()), "can_train": not why_not, "why_not": why_not,
             "job": TRAIN["job"], "enabled": feature_on("training")}
+
+
+# ---- which card trains, and what it can do ---------------------------------------------------------------------
+def _gpu_caps():
+    """{index: compute capability} from nvidia-smi (7.5 = Tesla T4 / RTX 20xx, 8.0+ = A100 / RTX 30xx and newer)."""
+    import shutil as _sh
+    smi = _sh.which("nvidia-smi")
+    if not smi:
+        return {}
+    try:
+        out = subprocess.run([smi, "--query-gpu=index,compute_cap", "--format=csv,noheader,nounits"],
+                             capture_output=True, text=True, timeout=15,
+                             creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0)).stdout
+    except (OSError, subprocess.SubprocessError):
+        return {}
+    caps = {}
+    for line in out.strip().splitlines():
+        parts = [x.strip() for x in line.split(",")]
+        try:
+            caps[int(parts[0])] = float(parts[1])
+        except (ValueError, IndexError):
+            pass
+    return caps
+
+
+def model_billions(name):
+    """Parameters in billions from a model's name: Qwen3-8B -> 8, Qwen3-30B-A3B -> 30, gemma-3-12b-it -> 12."""
+    m = re.findall(r"(?<![A-Za-z])(\d+(?:\.\d+)?)\s*[bB](?![A-Za-z])", str(name or ""))
+    return max(float(x) for x in m) if m else 0.0
+
+
+def train_mb_needed(billions):
+    """Graphics memory for 4-bit LoRA training at 2,048 tokens: the 4-bit weights (~0.6 GB per billion) plus the
+    adapter, its optimizer and the activations (~3 GB). A rough guide, on the safe side."""
+    return int((0.6 * billions + 3.0) * 1024) if billions else 0
+
+
+def max_billions_for(total_mb):
+    return max(0.0, round((total_mb / 1024 - 3.0) / 0.6 * 0.9, 1))     # 10% kept free
+
+
+def _llama_gpu_ids(all_ids):
+    """The cards her model uses: LLAMA_GPUS in model.conf ("0", "0,1"; "-1" = none, on the CPU); empty = all."""
+    conf = SERVER_CONTROL._read_conf() if SERVER_CONTROL and hasattr(SERVER_CONTROL, "_read_conf") else {}
+    v = str(conf.get("LLAMA_GPUS", "")).strip()
+    if v == "-1":
+        return []
+    ids = [int(x) for x in v.split(",") if x.strip().isdigit()]
+    return ids or list(all_ids)
+
+
+def training_plan(base=""):
+    """Which card trains and how, for this server: {ok, gpu, name, pause, dtype, need_mb, max_b, text, cards}."""
+    gpus = _gpus()
+    caps = _gpu_caps()
+    cards = [{"index": i, "name": n, "free_mb": f, "total_mb": t, "cap": caps.get(i, 0.0),
+              "max_b": max_billions_for(t)} for i, f, t, n in gpus]
+    plan = {"ok": False, "gpu": None, "name": "", "pause": False, "dtype": "", "cards": cards,
+            "need_mb": 0, "max_b": max((c["max_b"] for c in cards), default=0.0), "text": ""}
+    if not cards:
+        plan["text"] = "training needs an NVIDIA graphics card (none found)"
+        return plan
+    usable = [c for c in cards if not c["cap"] or c["cap"] >= 6.0]
+    if not usable:
+        plan["text"] = (f"{cards[0]['name']} is too old for 4-bit training (it needs compute capability 6.0 or "
+                        "newer: GTX 10xx, Tesla P4/P40, T4, RTX cards and up)")
+        return plan
+    billions = model_billions(base) or model_billions(
+        (SERVER_CONTROL.status().get("file") if SERVER_CONTROL else "") or "")
+    need = train_mb_needed(billions)
+    plan["need_mb"] = need
+    llama_ids = _llama_gpu_ids([c["index"] for c in cards])
+    spare = sorted((c for c in usable if c["index"] not in llama_ids and c["free_mb"] >= max(need, 4096)),
+                   key=lambda c: -c["free_mb"])
+    shared = sorted((c for c in usable if c["total_mb"] >= max(need, 4096)), key=lambda c: -c["total_mb"])
+    pick = spare[0] if spare else (shared[0] if shared else None)
+    if not pick:
+        big = max(usable, key=lambda c: c["total_mb"])
+        plan["text"] = (f"a {billions:g}B model needs about {need // 1024} GB to train; the biggest card here "
+                        f"({big['name']}, {big['total_mb'] // 1024} GB) can train models up to about {big['max_b']:g}B")
+        return plan
+    pause = not spare and pick["index"] in llama_ids
+    dtype = "bfloat16" if pick["cap"] >= 8.0 else "float16"
+    plan.update(ok=True, gpu=pick["index"], name=pick["name"], pause=pause, dtype=dtype, max_b=pick["max_b"])
+    where = f"GPU {pick['index']} ({pick['name']}, {pick['total_mb'] // 1024} GB)"
+    plan["text"] = (f"trains on {where} " + ("with her model paused (it shares that card)" if pause
+                                             else "while she keeps answering on her own card") +
+                    f"; {dtype}; this card can train models up to about {pick['max_b']:g}B" +
+                    (f" (yours is {billions:g}B)" if billions else ""))
+    if pause and len(cards) == 1:
+        plan["text"] += ". A second card would let her keep answering while she trains"
+    elif pause and len(cards) > 1:
+        plan["text"] += (". The other card(s) don't have room; to train without pausing, keep her model on one card "
+                         "(LLAMA_GPUS in model.conf) and leave another free")
+    return plan
 
 
 def shutil_which(name):
@@ -275,20 +381,29 @@ def _train_job(job):
             for e in ex:
                 f.write(json.dumps(e, ensure_ascii=False) + "\n")
         job["examples"] = len(ex)
+        plan = training_plan(s["base"])
+        if not plan["ok"]:
+            raise RuntimeError(plan["text"])
+        job["plan"] = plan["text"]
         cases = len([c for c in eval_cases() if c["enabled"]])
         before = None
         if cases >= 3:
             step("checking", "running her test set on the current model first")
             before, _ = _eval_ratio()
-        step("pausing", "pausing her model: the graphics card is needed for training")
-        _pause_model()
-        paused = True
+        if plan["pause"]:
+            step("pausing", "pausing her model: training needs her graphics card")
+            _pause_model()
+            paused = True
+        else:
+            step("starting", f"training on GPU {plan['gpu']} ({plan['name']}); she keeps answering")
         script = training_dir("train_lora.py")
         with open(script, "w", encoding="utf-8") as f:
             f.write(TRAIN_SCRIPT)
         args = {"base": s["base"], "data": data, "out": os.path.join(out_dir, "adapter"), "epochs": s["epochs"],
-                "rank": s["rank"], "lr": 2e-4, "accum": 4, "max_len": 2048, "cache": training_dir("hf-cache")}
-        env = dict(os.environ, HF_HOME=training_dir("hf-cache"), PYTHONUNBUFFERED="1", TOKENIZERS_PARALLELISM="false")
+                "rank": s["rank"], "lr": 2e-4, "accum": 4, "max_len": 2048, "cache": training_dir("hf-cache"),
+                "dtype": plan["dtype"]}
+        env = dict(os.environ, HF_HOME=training_dir("hf-cache"), PYTHONUNBUFFERED="1", TOKENIZERS_PARALLELISM="false",
+                   CUDA_VISIBLE_DEVICES=str(plan["gpu"]))      # the trainer only sees the card chosen for it
         p = subprocess.Popen([trainer_python(), script, json.dumps(args)], stdout=subprocess.PIPE,
                              stderr=subprocess.STDOUT, text=True, env=env, cwd=out_dir)
         TRAIN["proc"] = p
@@ -296,7 +411,7 @@ def _train_job(job):
         last_touch = 0
         for line in p.stdout:
             tail = (tail + [line.rstrip()])[-30:]
-            if time.time() - last_touch > 60:            # the launcher gives up a pause after 40 quiet minutes
+            if paused and time.time() - last_touch > 60:   # the launcher gives up a pause after 40 quiet minutes
                 last_touch = time.time()
                 try:
                     os.utime(os.path.join(_llm_dir(), ".pause-model"))
@@ -328,8 +443,9 @@ def _train_job(job):
         if conv.returncode != 0 or not os.path.isfile(gguf):
             raise RuntimeError("couldn't convert the adapter: " + (conv.stderr or conv.stdout)[-500:])
         step("loading", "loading her model with the new adapter")
-        _resume_model()
-        paused = False
+        if paused:
+            _resume_model()
+            paused = False
         _set_adapter(gguf, model_path)
         if not _wait_model(600):
             raise RuntimeError("her model didn't come back with the adapter")

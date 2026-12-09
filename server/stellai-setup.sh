@@ -161,6 +161,10 @@ pkg_names() {
       zypper:poppler) echo poppler-tools ;;
       pacman:poppler) echo poppler ;;
       apt:gcc12) echo gcc-12 g++-12 ;;
+      apt:cjk) echo fonts-noto-cjk ;;
+      dnf:cjk) echo google-noto-sans-cjk-fonts ;;
+      pacman:cjk) echo noto-fonts-cjk ;;
+      zypper:cjk) echo noto-sans-cjk-fonts ;;
       apt:tk) echo python3-tk ;;
       dnf:tk) echo python3-tkinter ;;
       pacman:tk) echo tk ;;
@@ -195,6 +199,37 @@ pkg_install() {
     zypper) sudo zypper --non-interactive install "${names[@]}" ;;
   esac
 }
+
+# ---- Language of the first screens ---------------------------------------------------------------------------
+# English is the default. The few screens of the easy path are also shown in Spanish, French, German, Portuguese,
+# Japanese and Chinese when the computer's language ($LANG, or STELLAI_LANG=es) is one of them. The detailed
+# (Custom) screens stay in English. The language is also Stella's language and her speech recognition's.
+SETUP_LANG=${STELLAI_LANG:-${LANG:-en}}; SETUP_LANG=${SETUP_LANG%%[_.@-]*}; SETUP_LANG=${SETUP_LANG,,}
+case $SETUP_LANG in es|fr|de|pt|ja|zh) ;; *) SETUP_LANG=en ;; esac
+declare -A TR=(
+  [es.easy_t]="Configuración" [es.easy_q]="¿Cómo quieres instalar StellAI?"
+  [es.easy]="Fácil (recomendado): StellAI elige todo para este equipo" [es.custom]="Personalizado: elige cada opción (en inglés)"
+  [es.rating]="Qué esperar en este equipo" [es.go]="¿Empezar la instalación? Tarda entre 15 y 45 minutos."
+  [fr.easy_t]="Installation" [fr.easy_q]="Comment installer StellAI ?"
+  [fr.easy]="Simple (recommandé) : StellAI choisit tout pour cet ordinateur" [fr.custom]="Personnalisé : chaque choix (en anglais)"
+  [fr.rating]="À quoi s'attendre sur cet ordinateur" [fr.go]="Commencer l'installation ? Cela prend 15 à 45 minutes."
+  [de.easy_t]="Einrichtung" [de.easy_q]="Wie soll StellAI installiert werden?"
+  [de.easy]="Einfach (empfohlen): StellAI wählt alles für diesen Computer" [de.custom]="Benutzerdefiniert: jede Wahl selbst (auf Englisch)"
+  [de.rating]="Was Sie auf diesem Computer erwarten können" [de.go]="Installation starten? Das dauert 15 bis 45 Minuten."
+  [pt.easy_t]="Instalação" [pt.easy_q]="Como quer instalar o StellAI?"
+  [pt.easy]="Fácil (recomendado): o StellAI escolhe tudo para este computador" [pt.custom]="Personalizado: escolha cada opção (em inglês)"
+  [pt.rating]="O que esperar neste computador" [pt.go]="Começar a instalação? Leva de 15 a 45 minutos."
+  [ja.easy_t]="セットアップ" [ja.easy_q]="StellAI をどのようにインストールしますか?"
+  [ja.easy]="かんたん(おすすめ): このコンピューターに合わせて自動で選びます" [ja.custom]="カスタム: すべて自分で選ぶ(英語)"
+  [ja.rating]="このコンピューターでの動作の目安" [ja.go]="インストールを開始しますか? 15〜45分かかります。"
+  [zh.easy_t]="安装" [zh.easy_q]="要如何安装 StellAI?"
+  [zh.easy]="简单(推荐):StellAI 为这台电脑自动选择一切" [zh.custom]="自定义:逐项选择(英文)"
+  [zh.rating]="这台电脑上的预期表现" [zh.go]="开始安装吗?需要 15 到 45 分钟。"
+  [en.easy_t]="StellAI setup" [en.easy_q]="How should StellAI be installed?"
+  [en.easy]="Easy (recommended): StellAI picks everything for this computer" [en.custom]="Custom: choose each setting yourself"
+  [en.rating]="What to expect on this computer" [en.go]="Start installing? It takes 15-45 minutes."
+)
+ltext() { local k="$SETUP_LANG.$1"; printf '%s' "${TR[$k]:-${TR[en.$1]}}"; }
 
 # ---- Setup screens -----------------------------------------------------------------------------------------
 # Menu screens (whiptail, arrow keys and space bar) when the terminal allows, plain questions otherwise
@@ -604,7 +639,19 @@ llama.cpp will be built for Vulkan on the AMD card." ;;
   *) HW_TEXT+="
 llama.cpp will be built for exactly this processor." ;;
 esac
-ui_msg "StellAI setup: this computer" "$HW_TEXT
+RATING_TEXT=$(python3 "$TUNE_PY" assess --hw "$HW_JSON" 2>/dev/null || true)
+[[ -n $RATING_TEXT ]] && HW_TEXT+="
+$(ltext rating):
+$RATING_TEXT
+"
+# Easy setup: one question, then StellAI picks what the Custom screens would recommend (EASY=1 or EASY=0 ahead)
+EASY=${EASY:-}
+if [[ -z $EASY && $MODE != extras ]]; then
+  ui_menu EASY_SEL "$(ltext easy_t)" "$HW_TEXT
+$(ltext easy_q)" easy easy "$(ltext easy)" custom "$(ltext custom)"
+  [[ $EASY_SEL == custom ]] && EASY=0 || EASY=1
+fi
+[[ $EASY == 1 ]] || ui_msg "StellAI setup: this computer" "$HW_TEXT
 
 Next: which graphics cards and how much memory Stella may use, then the model, the helper and extras. Nothing is downloaded until you confirm the summary."
 
@@ -620,9 +667,9 @@ fi
 REUSE=0
 if [[ -n ${LAST[MODEL_CHOICE]:-}${LAST[CUSTOM_URL]:-} ]]; then
   if [[ ${LAST[HW]:-} != "$HW_PRINT" ]]; then
-    [[ $MODE == extras ]] || ui_msg "New hardware" "This computer changed since the last setup (${LAST[HW]:-unknown} before, $HW_PRINT now), so every choice is offered again with fresh recommendations."
+    [[ $MODE == extras || $EASY == 1 ]] || ui_msg "New hardware" "This computer changed since the last setup (${LAST[HW]:-unknown} before, $HW_PRINT now), so every choice is offered again with fresh recommendations."
   fi
-  if [[ $MODE == extras ]] || { [[ ${LAST[HW]:-} == "$HW_PRINT" ]] && ask_yn reuse "Use the same choices as last time?
+  if [[ $MODE == extras ]] || { [[ $EASY != 1 && ${LAST[HW]:-} == "$HW_PRINT" ]] && ask_yn reuse "Use the same choices as last time?
 
 Model:        ${LAST[MODEL_LABEL]:-${LAST[MODEL_CHOICE]:-}}
 Conversation: $(( ${LAST[NET_CONTEXT]:-0} / 1024 ))K tokens
@@ -645,6 +692,8 @@ LLAMA_GPUS_SEL=""
 GPU_IDS_ALL=$(hwq 'print(",".join(str(g["index"]) for g in h.get("gpus", [])))')
 if [[ $REUSE == 1 ]]; then
   LLAMA_GPUS_SEL=${LAST[LLAMA_GPUS_SEL]:-}
+elif [[ $EASY == 1 ]]; then
+  LLAMA_GPUS_SEL=$GPU_IDS_ALL                  # every card
 elif [[ $GPU_VENDOR == nvidia ]] && (( ${#GPU_ROWS[@]} >= 2 )); then
   items=()
   for row in "${GPU_ROWS[@]}"; do IFS=$'\t' read -r gi gv gn <<< "$row"; items+=("$gi" "card $gi: $gn ($gv GB)" on); done
@@ -663,7 +712,10 @@ fi
 R_MOST=$(( RAM_GB - (RAM_GB >= 64 ? 6 : RAM_GB >= 24 ? 4 : 3) )); (( R_MOST < 2 )) && R_MOST=2
 R_75=$(( RAM_GB * 3 / 4 )); R_50=$(( RAM_GB / 2 ))
 RAM_PICK_DEF=most
-if [[ $REUSE == 1 && ${LAST[RAM_BUDGET_GB]:-} =~ ^[0-9]+$ ]]; then RAM_PICK=last; else
+if [[ $REUSE == 1 && ${LAST[RAM_BUDGET_GB]:-} =~ ^[0-9]+$ ]]; then RAM_PICK=last
+elif [[ $EASY == 1 ]]; then   # a server gets nearly all; a PC you also use keeps a quarter free
+  [[ $ROLE == server || -n ${IN_CT:-} ]] && RAM_PICK=most || RAM_PICK=r75
+else
 ui_menu RAM_PICK "Memory for StellAI" "How much of the ${RAM_GB} GB of RAM may StellAI use? (Graphics memory comes on top.)
 A dedicated server can give almost everything; a PC you also use for other things should keep more free." "$RAM_PICK_DEF" \
   most "$R_MOST GB: nearly all (a dedicated server)" \
@@ -703,6 +755,7 @@ if [[ -z $MODEL_KEY && ${#ALL_LINES[@]} -eq 0 ]]; then
   warn "No model fits ${RAM_BUDGET_GB} GB of memory; installing the smallest"
   MODEL_KEY=qwen3.5-2b; MODEL_QUANT=Q4_K_M; NET_CONTEXT=8192
 fi
+[[ $EASY == 1 && -z $MODEL_KEY && ${#PICK_LINES[@]} -gt 0 ]] && pick_from_line "${PICK_LINES[0]}"   # the "best" pick
 while [[ -z $MODEL_KEY && -z $CUSTOM_URL ]]; do
   items=()
   for l in "${PICK_LINES[@]}"; do items+=("${l%%$'\t'*}" "${l#*$'\t'}"); done
@@ -729,6 +782,8 @@ done
 # Screen 5: conversation length (context window)
 if [[ $REUSE == 1 && ${LAST[NET_CONTEXT]:-} =~ ^[0-9]+$ ]]; then
   NET_CONTEXT=${LAST[NET_CONTEXT]}
+elif [[ $EASY == 1 ]]; then
+  :                                            # the recommended length that came with the model pick
 elif [[ -z $CUSTOM_URL ]]; then
   CTX_DEF=$NET_CONTEXT
   items=("$CTX_DEF" "$((CTX_DEF / 1024))K (recommended)")
@@ -756,7 +811,9 @@ if [[ -n $HELPER_KEY ]]; then
     [[ ",$LLAMA_GPUS_SEL," == *",$gi,"* ]] || items+=("gpu$gi" "$HELPER_LABEL on card $gi ($gn), which Stella's model doesn't use")
   done
   items+=(none "No helper: the main model does everything")
-  if [[ $REUSE == 1 && -n ${LAST[HELPER_SEL]:-} ]]; then SEL=${LAST[HELPER_SEL]}; else
+  if [[ $REUSE == 1 && -n ${LAST[HELPER_SEL]:-} ]]; then SEL=${LAST[HELPER_SEL]}
+  elif [[ $EASY == 1 ]]; then SEL=cpu
+  else
   ui_menu SEL "Helper model" "A small second model takes quick background jobs (learning memories, checking which mode a message needs), so they don't queue behind Stella's main model." cpu "${items[@]}"
   fi
   HELPER_SEL=$SEL
@@ -770,6 +827,7 @@ fi
 # Screen 7: extras (each is asked again later only if it isn't answered here)
 TRY_MTP=0
 [[ $REUSE == 1 && -n ${LAST[TRY_MTP]:-} ]] && ANS[mtp]=$([[ ${LAST[TRY_MTP]} == 1 ]] && echo y || echo n)
+[[ $EASY == 1 ]] && ANS[mtp]=y
 [[ $MODEL_HAS_MTP == 1 && $MODE != extras ]] && ask_yn mtp "Speed-up test: download the version of $MODEL_KEY with Multi-Token Prediction and measure whether it writes faster here?
 It's kept only if it's at least 10% faster: on some computers it's slower." y && TRY_MTP=1
 [[ $REUSE == 1 && -z ${WHISPER_NAME:-} && -n ${LAST[WHISPER_NAME]:-} ]] && WHISPER_NAME=${LAST[WHISPER_NAME]}
@@ -777,10 +835,14 @@ if [[ -n ${WHISPER_NAME:-} ]]; then
   WHISPER_SIZE="your choice"            # e.g. WHISPER_NAME=ggml-small.en.bin ./stellai-setup.sh
 else
   [[ $RAM_GB -ge 14 && $PHYS_CORES -ge 6 ]] && WDEF=small || WDEF=base
+  if [[ $EASY == 1 ]]; then WSEL=$WDEF; else
   ui_menu WSEL "Voice recognition" "Which speech model turns your voice into text?" "$WDEF" \
     small "small: more accurate (~470 MB)" base "base: faster, lighter (~150 MB)"
-  if [[ $WSEL == small ]]; then WHISPER_NAME="ggml-small.en.bin"; WHISPER_SIZE="~470 MB"
-  else WHISPER_NAME="ggml-base.en.bin"; WHISPER_SIZE="~150 MB"; fi
+  fi
+  # English-only models are a little more accurate for English; other languages need the multilingual ones
+  WEN=".en"; [[ $SETUP_LANG == en ]] || WEN=""
+  if [[ $WSEL == small ]]; then WHISPER_NAME="ggml-small$WEN.bin"; WHISPER_SIZE="~470 MB"
+  else WHISPER_NAME="ggml-base$WEN.bin"; WHISPER_SIZE="~150 MB"; fi
 fi
 WHISPER_URL="https://huggingface.co/ggerganov/whisper.cpp/resolve/main/$WHISPER_NAME"
 WHISPER_MODEL="$LLM_DIR/models/$WHISPER_NAME"
@@ -798,6 +860,8 @@ x_items+=(service "Start StellAI Server by itself when the computer starts (a ba
 grep -qi thinkpad /sys/class/dmi/id/product_version 2>/dev/null && x_items+=(throttled "ThinkPad throttling fix (throttled)" off)
 if [[ $REUSE == 1 && $MODE != extras ]]; then
   X_SEL=${LAST[X_SEL]:-}
+elif [[ $EASY == 1 ]]; then                    # the extras that are on by default
+  X_SEL=""; for ((i = 0; i < ${#x_items[@]}; i += 3)); do [[ ${x_items[$((i + 2))]} == on ]] && X_SEL+="${x_items[$i]} "; done
 else
   if [[ -n ${LAST[X_SEL]+x} ]]; then      # last time's picks are the starting point
     for ((i = 0; i < ${#x_items[@]}; i += 3)); do
@@ -887,7 +951,7 @@ Building llama.cpp takes 10-30 minutes."
 if (( DISK_FREE_GB > 0 && DISK_FREE_GB < NEED_GB )); then
   ask_yn lowdisk "Only ${DISK_FREE_GB} GB is free, and this needs about ${NEED_GB} GB. Continue anyway?" n || exit 1
 fi
-ask_yn go "Start installing?" y || { echo "Nothing was installed. Run the setup again any time."; exit 0; }
+ask_yn go "$([[ $EASY == 1 ]] && ltext go || echo "Start installing?")" y || { echo "Nothing was installed. Run the setup again any time."; exit 0; }
 echo "    Installing: $MODEL_LABEL ($MODEL_NAME); speech recognition: $WHISPER_NAME"
 fi   # (not in --extras mode)
 
@@ -905,6 +969,8 @@ say "Installing build tools for $DISTRO"
 pkg_install build cmake git curl curl-dev
 pkg_install qrencode || warn "qrencode not installed: no pairing QR code (type the address and key instead)"
 pkg_install tk || warn "Tk for Python not installed: the StellAI window won't open (run ~/llm/start-server-network.sh instead)"
+# Japanese and Chinese need their fonts for the StellAI window (the web chat uses the browser's)
+if [[ $SETUP_LANG == ja || $SETUP_LANG == zh ]]; then pkg_install cjk || warn "Japanese/Chinese fonts not installed"; fi
 
 # 2. zram (compressed RAM swap) ------------------------------------------------
 if [[ -n $IN_CT ]]; then
@@ -1246,6 +1312,7 @@ write_model_conf() {
     printf 'MMPROJ_FILE="%s"\nWHISPER_GPU="%s"\nSPEC_ARGS="%s"\nCACHE_RAM_MB="%s"\nRAM_BUDGET_GB="%s"\n' \
       "$([[ -s "$MMPROJ_FILE" ]] && echo "$MMPROJ_FILE")" "${WHISPER_GPU:-0}" "$SPEC_ARGS" "$CACHE_RAM_MB" "$RAM_BUDGET_GB"
     printf 'HELPER_FILE="%s"\nHELPER_GPU="%s"\n' "$HELPER_FILE" "$HELPER_GPU"
+    printf 'LANGUAGE="%s"\n' "$SETUP_LANG"           # Stella's language at first (the web chat can change it)
     if [[ -n $LLAMA_GPUS_CONF ]]; then
       printf 'LLAMA_GPUS="%s"\n' "$([[ $LLAMA_GPUS_CONF == none ]] && echo "-1" || echo "$LLAMA_GPUS_CONF")"
     fi

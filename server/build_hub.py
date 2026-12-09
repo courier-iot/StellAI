@@ -1,7 +1,8 @@
 """Builds server/stellai_hub.py from its parts.
 
 The hub is edited as sections in server/hub/*.py (00_core.py, 01_chat_store.py, … 70_main.py) plus the web chat
-(server/webchat/: page.html, style.css and the scripts NN_*.js, joined into one page) and server/avatar.js. Installed servers update by downloading the one built file, so it
+(server/webchat/: page.html, style.css and the scripts NN_*.js, joined into one page), server/avatar.js, the
+translations (server/i18n/*.json) and the legal pages (docs/PRIVACY.md, docs/TERMS.md, THIRD_PARTY_NOTICES.md). Installed servers update by downloading the one built file, so it
 stays a single file: this script joins the parts in name order (they share one namespace, as if they were one
 file) and puts the web chat page and avatar script where a part says EMBED("file").
 
@@ -9,6 +10,7 @@ file) and puts the web chat page and avatar script where a part says EMBED("file
     python3 server/build_hub.py --check   # fail if stellai_hub.py isn't up to date (GitHub runs this)
 """
 import glob
+import json
 import os
 import re
 import sys
@@ -31,6 +33,27 @@ def assemble_webchat():
     return page.replace("/* @include style.css */\n", css, 1).replace("// @include scripts\n", js, 1)
 
 
+def assemble_i18n():
+    """Every translation file in server/i18n/ as one JSON object: {"es": {...}, "fr": {...}, …}."""
+    out = {}
+    for f in sorted(glob.glob(os.path.join(HERE, "i18n", "*.json"))):
+        out[os.path.basename(f)[:-5]] = json.load(open(f, encoding="utf-8"))
+    return json.dumps(out, ensure_ascii=False, sort_keys=True)
+
+
+LEGAL_FILES = {"privacy": "docs/PRIVACY.md", "terms": "docs/TERMS.md", "licences": "THIRD_PARTY_NOTICES.md"}
+
+
+def assemble_legal():
+    """The privacy note, terms and third-party notices, served at /legal/<name> (and shown at first run)."""
+    root = os.path.dirname(HERE)
+    return json.dumps({k: open(os.path.join(root, v), encoding="utf-8").read() for k, v in LEGAL_FILES.items()},
+                      ensure_ascii=False, sort_keys=True)
+
+
+GENERATED = {"webchat.html": assemble_webchat, "i18n.json": assemble_i18n, "legal.json": assemble_legal}
+
+
 def build():
     parts = sorted(glob.glob(os.path.join(HERE, "hub", "[0-9][0-9]_*.py")))
     if not parts:
@@ -45,13 +68,13 @@ def build():
 
     def embed(m):
         name, file, marker = m.groups()
-        content = assemble_webchat() if file == "webchat.html" else open(os.path.join(HERE, file), encoding="utf-8").read()
+        content = GENERATED[file]() if file in GENERATED else open(os.path.join(HERE, file), encoding="utf-8").read()
         if '"""' in content or "\\N" in content:
             raise SystemExit(f'{file} can\'t contain """ or \\N (it goes inside a Python r-string)')
         return f'{name} = r"""' + content + '"""  ' + marker
     src, n = EMBED.subn(embed, src)
-    if n != 2:
-        raise SystemExit(f"expected 2 EMBED lines (web chat, avatar), found {n}")
+    if n != 4:
+        raise SystemExit(f"expected 4 EMBED lines (web chat, avatar, translations, legal), found {n}")
     first, rest = src.split("\n", 1)
     if not first.startswith("#!"):
         raise SystemExit("00_core.py must start with the #! line")

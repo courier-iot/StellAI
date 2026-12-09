@@ -602,6 +602,16 @@ object HubApi {
         postJson(serverUrl, apiKey, "/features", JSONObject().put(id, on))
     }
 
+    // ---- 0.44: bug reports, the server's language -------------------------------------------------------------
+    /** The report as {zip (base64), subject, body, email}: description, screenshots and the server's diagnostics. */
+    fun bugReport(serverUrl: String, apiKey: String, body: JSONObject): JSONObject =
+        JSONObject(execute(authed(serverUrl, apiKey, "/support/report")
+            .post(body.put("format", "json").toString().toRequestBody(JSON)).build(), slow))
+
+    fun setServerLanguage(serverUrl: String, apiKey: String, lang: String) {
+        postJson(serverUrl, apiKey, "/language", JSONObject().put("lang", lang))
+    }
+
     // ---- 0.43: crash reports, devices -----------------------------------------------------------------------
     fun reportCrash(serverUrl: String, apiKey: String, crash: JSONObject) {
         postJson(serverUrl, apiKey, "/problems/crash", crash)
