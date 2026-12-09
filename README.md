@@ -126,6 +126,12 @@ Set up in the web chat, Settings → Integrations ([guide](docs/integrations.md)
 - **Proxmox**: the host and its VMs and containers. Changes ask first.
 - **ntfy**: phone notifications without Google's push service.
 - **Immich**: your photo library, searchable and shown on the TVs as slideshows.
+- **3D printer** (OctoPrint, Moonraker): status, camera, print (CAD parts sliced with PrusaSlicer). Printing asks first.
+- **MQTT** (Zigbee2MQTT, ESPHome, Tasmota…): sensors and switches by name, no Home Assistant needed. Locks ask first.
+- **Navidrome, Jellyfin**: your music and films, played on the avatar screens.
+- **Matrix, Signal**: chat with Stella from Element or Signal; only the people you list.
+- **Uptime Kuma, Kiwix, Paperless-ngx, Forgejo/Gitea, ComfyUI**: what's down, offline Wikipedia, your documents, your Git server (pull requests only), pictures on your GPU.
+- **Mocap Trainer S** sends movements to the avatar ([link spec](docs/mocap-link.md)); **ROS 2 and LeRobot** arms join through bridges in `tools/`.
 
 ## Languages, help and legal
 

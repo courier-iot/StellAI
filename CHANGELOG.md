@@ -2,6 +2,33 @@
 
 Newest first. What's still open is in [TODO.md](TODO.md).
 
+## 0.47.0
+
+**Added**
+- **3D printer** (OctoPrint or Moonraker/Klipper): status, temperatures, progress and time left; the camera on the screens; pause, resume, cancel; print.
+  - Parts designed in CAD mode are sliced on the server with PrusaSlicer, using the printer profile you upload.
+  - Starting a print always asks first.
+- **MQTT** (Zigbee2MQTT, ESPHome, Tasmota, Shelly…): devices that announce themselves show up by name with their state; Stella switches, sets and presses them. A small MQTT client is built in.
+  - Locks, garage doors, alarms and sirens ask first.
+- **Navidrome and Jellyfin**: Stella finds and plays your music, films and episodes on the avatar screens (new screen kind: `media`). Streams go through the server, seeking works, and the passwords stay there.
+- **Matrix and Signal**: chat with Stella from Element or Signal. Only listed people; each gets their own chat; `=Name` ties one to a person's profile.
+- **Uptime Kuma**: Stella knows what's up or down, with an alert when something goes down or comes back.
+- **Kiwix**: offline Wikipedia, manuals and other ZIM files.
+- **Paperless-ngx**: search, read and show your scanned documents; file a chat photo into Paperless. Owner only.
+- **Forgejo / Gitea**: repos, files, issues; changes go on a `stella/…` branch with a pull request, never straight to main.
+- **ComfyUI**: Stella makes pictures on your own graphics card; they land in the chat and can go on the screens. Not for kids or guests.
+- **Mocap Trainer S link**: the app sends recorded `.vrma` clips with when to play them and which moods they fit; Stella picks mood-matching movements (`docs/mocap-link.md`).
+- **Robot arm bridges**: `tools/stellai_lerobot_bridge.py` (SO-100/SO-101, with a teach mode) and `tools/stellai_ros2_bridge.py` (any ros2_control arm).
+- Settings → Integrations shows every new service as a card made from the server's list, with Test and save and Forget.
+
+**Changed**
+- Screen images can refresh themselves (the printer camera).
+- The device simulator's protocol side is shared, so bridges reuse it.
+- `docs/integrations.md` covers every service.
+
+**Removed**
+- Nothing.
+
 ## 0.46.0
 
 **Added**

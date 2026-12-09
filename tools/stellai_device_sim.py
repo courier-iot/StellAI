@@ -69,12 +69,17 @@ class Arm:
             self.grip += max(-200 * dt, min(200 * dt, d))
 
 
-def hello(name):
-    return {"protocol": 1, "id": "sim-" + name.lower().replace(" ", "-"), "name": name, "kind": "arm",
-            "firmware": "stellai-device-sim 1.0", "joints": JOINTS, "gripper": GRIPPER,
-            "poses": {"rest": {"base": 0, "shoulder": 20, "elbow": 140, "wrist": 0}},
-            "actions": [{"name": "led", "description": "the status light", "params": {"on": "boolean"}}],
-            "sensors": [{"name": "load", "unit": "%"}]}
+def hello(name, arm=None):
+    """What the arm says about itself. A bridge's arm can bring its own joints, gripper, poses and actions."""
+    joints = getattr(arm, "joints", None) or JOINTS
+    return {"protocol": 1, "id": getattr(arm, "device_id", "") or "sim-" + name.lower().replace(" ", "-"), "name": name,
+            "kind": "arm", "firmware": getattr(arm, "firmware", "stellai-device-sim 1.0"), "joints": joints,
+            "gripper": getattr(arm, "gripper", GRIPPER),
+            "poses": getattr(arm, "poses", None) if arm is not None and hasattr(arm, "poses") else
+            {"rest": {"base": 0, "shoulder": 20, "elbow": 140, "wrist": 0}},
+            "actions": getattr(arm, "actions", None) or
+            [{"name": "led", "description": "the status light", "params": {"on": "boolean"}}],
+            "sensors": getattr(arm, "sensors", None) or [{"name": "load", "unit": "%"}]}
 
 
 def serve(conn, arm, name, watchdog=3.0):
@@ -103,7 +108,7 @@ def serve(conn, arm, name, watchdog=3.0):
                 send({"event": "stopped", "why": "watchdog"})
             time.sleep(0.02)
     threading.Thread(target=ticker, daemon=True).start()
-    send({"hello": hello(name)})
+    send({"hello": hello(name, arm)})
     try:
         for raw in f:
             last["t"] = time.time()
@@ -115,11 +120,12 @@ def serve(conn, arm, name, watchdog=3.0):
             if cmd == "ping":
                 continue
             if cmd == "hello":
-                send({"id": mid, "ok": True, "hello": hello(name)})
+                send({"id": mid, "ok": True, "hello": hello(name, arm)})
             elif cmd == "state":
                 send({"id": mid, "ok": True, "state": {"joints": {k: round(v, 2) for k, v in arm.pos.items()},
                                                        "gripper": round(arm.grip, 1), "moving": arm.moving(),
-                                                       "stopped": arm.stopped, "sensors": {"load": 12}}})
+                                                       "stopped": arm.stopped,
+                                                       "sensors": arm.sensors_now() if hasattr(arm, "sensors_now") else {"load": 12}}})
             elif cmd == "move":
                 if arm.stopped:
                     send({"id": mid, "ok": False, "error": "stopped"})
@@ -135,7 +141,7 @@ def serve(conn, arm, name, watchdog=3.0):
                 send({"id": mid, "ok": True, "holding": float(msg.get("value", 0)) < 30})
                 waiting.append(mid)
             elif cmd == "home":
-                arm.move({j["name"]: j["home"] for j in JOINTS}, float(msg.get("speed") or 50))
+                arm.move({j["name"]: j["home"] for j in (getattr(arm, "joints", None) or JOINTS)}, float(msg.get("speed") or 50))
                 send({"id": mid, "ok": True})
                 waiting.append(mid)
             elif cmd == "stop":
@@ -147,7 +153,13 @@ def serve(conn, arm, name, watchdog=3.0):
                 if mid:
                     send({"id": mid, "ok": True})
             elif cmd == "action":
-                send({"id": mid, "ok": True, "result": f"{msg.get('name')} done", "params": msg.get("params")})
+                if hasattr(arm, "action"):          # a bridge's own actions (teach mode…)
+                    try:
+                        send({"id": mid, "ok": True, "result": arm.action(msg.get("name"), msg.get("params") or {})})
+                    except Exception as e:   # noqa: BLE001
+                        send({"id": mid, "ok": False, "error": str(e)[:200]})
+                else:
+                    send({"id": mid, "ok": True, "result": f"{msg.get('name')} done", "params": msg.get("params")})
             else:
                 send({"id": mid, "ok": False, "error": f"unknown command {cmd}"})
     except OSError:
@@ -163,15 +175,19 @@ def main(argv=None):
     ap.add_argument("--host", default="0.0.0.0")
     ap.add_argument("--name", default="Simulated arm")
     a = ap.parse_args(argv)
-    arm = Arm()
+    run_server(Arm(), a.name, a.host, a.port)
+
+
+def run_server(arm, name, host="0.0.0.0", port=7777):
+    """Serves the StellAI device protocol for this arm until stopped (bridges call this too)."""
     srv = socket.socket()
     srv.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
-    srv.bind((a.host, a.port))
+    srv.bind((host, port))
     srv.listen(4)
-    print(f"{a.name}: listening on {a.host}:{a.port}", flush=True)
+    print(f"{name}: listening on {host}:{port}", flush=True)
     while True:
         conn, _ = srv.accept()
-        threading.Thread(target=serve, args=(conn, arm, a.name), daemon=True).start()
+        threading.Thread(target=serve, args=(conn, arm, name), daemon=True).start()
 
 
 if __name__ == "__main__":

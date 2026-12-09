@@ -52,6 +52,21 @@ function showOpen(s) {
         n.onload = () => { img.src = n.src; busy = false; }; n.onerror = () => { busy = false; };
         n.src = withKey(s.src) + "&t=" + Date.now(); }, Math.max(500, s.refresh * 1000)));
     }
+  } else if (s.kind === "media") {          // music or video from Navidrome/Jellyfin, one after the other
+    let i = 0;
+    const play = () => {
+      const it = s.items[i % s.items.length];
+      body.innerHTML = it.kind === "video"
+        ? `<video autoplay controls style="max-width:100%;max-height:100%"></video>`
+        : `<div style="text-align:center">${it.art ? `<img src="${esc(withKey(it.art))}" style="max-width:min(60vw,60vh);max-height:60vh;border-radius:18px;box-shadow:0 10px 40px rgba(0,0,0,.6)">` : ""}
+           <div style="font-size:clamp(18px,2.6vw,40px);margin-top:3vh">${esc(it.title)}</div>
+           <div class="sub" style="margin-top:6px">${i % s.items.length + 1} / ${s.items.length}</div><audio autoplay controls style="margin-top:2vh;width:min(600px,80vw)"></audio></div>`;
+      const m = body.querySelector("video, audio");
+      m.src = withKey(it.src);
+      m.onended = () => { i++; if (i < s.items.length) play(); else showClose(); };
+      m.play().catch(() => {});
+    };
+    play();
   } else if (s.kind === "slideshow") {
     const a = document.createElement("img"), b = document.createElement("img");
     for (const im of [a, b]) { im.style.cssText = "position:absolute;max-width:100%;max-height:100%;object-fit:contain;transition:opacity 1.2s;opacity:0"; body.appendChild(im); }

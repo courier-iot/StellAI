@@ -8,6 +8,17 @@ are left out of backups, and are never shown again after you save them.
 - [Proxmox](#proxmox)
 - [Phone notifications: ntfy](#phone-notifications-ntfy)
 - [Photos: Immich](#photos-immich)
+- [Uptime Kuma](#uptime-kuma)
+- [Kiwix](#kiwix)
+- [Paperless-ngx](#paperless-ngx)
+- [Forgejo / Gitea](#forgejo--gitea)
+- [3D printer](#3d-printer)
+- [ComfyUI](#comfyui)
+- [MQTT](#mqtt)
+- [Navidrome and Jellyfin](#navidrome-and-jellyfin)
+- [Matrix and Signal](#matrix-and-signal)
+- [Robot arms: ROS 2 and LeRobot](#robot-arms-ros-2-and-lerobot)
+- [Mocap Trainer S](#mocap-trainer-s)
 
 ## Firmware: arduino-cli
 
@@ -112,3 +123,132 @@ as a slideshow.
 
 The pictures go from Immich through your StellAI server to the screens, and nowhere else. Only the owner can use
 the photo library.
+
+## Uptime Kuma
+
+Stella knows which of your services are up or down. When one goes down, or comes back, you get an alert (on the
+phone too, with ntfy).
+
+**Set up:** in Uptime Kuma, Settings → API Keys → Generate. In Settings → Integrations → Uptime Kuma, enter the
+address (for example `http://192.168.1.10:3001`) and the key, then **Test and save**.
+
+**Ask Stella:** "Is everything up?", "Is the NAS down?", "How fast is the website answering?"
+
+## Kiwix
+
+Wikipedia, Wiktionary, Stack Exchange, manuals: anything you have as Kiwix ZIM files, read without the internet.
+Run `kiwix-serve` with your ZIM files (for example the `ghcr.io/kiwix/kiwix-serve` container), then enter its
+address in Settings → Integrations → Kiwix.
+
+**Ask Stella:** "Look it up in the offline Wikipedia: how do heat pumps work?", "What books do you have offline?"
+She also reaches for it on her own when the web can't be reached.
+
+## Paperless-ngx
+
+Stella searches and reads your scanned letters, bills, manuals and receipts, shows a document on the screens, and
+files a photo from the chat into Paperless.
+
+**Set up:** in Paperless, your profile → API Auth Token. Enter the address and the token in Settings →
+Integrations → Paperless-ngx.
+
+**Ask Stella:** "When does the furnace warranty run out?", "Show the car insurance letter on the TV", (with a photo)
+"File this receipt in Paperless". Only the owner can use the documents.
+
+## Forgejo / Gitea
+
+Stella works with repositories on your own Git server: she lists them, reads code, lists and opens issues, and
+proposes changes. **Changes always go on a branch of her own (`stella/…`) with a pull request for you to review**,
+never straight to your main branch.
+
+**Set up:** Settings → Applications → Generate New Token, with repository and issue read and write. Enter the
+address and the token in Settings → Integrations → Forgejo / Gitea.
+
+**Ask Stella:** "What's open on the robot repo?", "Read the README of me/robot", "Fix the typo in the README and
+open a pull request".
+
+## 3D printer
+
+OctoPrint or Moonraker (Klipper: Mainsail, Fluidd). Stella checks the state, temperatures, progress and time left,
+shows the printer's camera on the screens, pauses, resumes or cancels, and prints.
+
+**Set up:** in Settings → Integrations → 3D printer, choose the software, enter the address and (for OctoPrint)
+an Application Key. Add a camera snapshot address if it isn't OctoPrint's default.
+
+**Printing parts from CAD mode:** install PrusaSlicer (or SuperSlicer) on the server (`sudo apt install
+prusa-slicer`), export your printer's settings from PrusaSlicer (File → Export → Export Config) and upload the
+`.ini` with **Upload slicer profile** on the printer card. Then: "Print the bracket we designed". She slices its
+latest STL export and sends the G-code.
+
+**Starting a print always asks you first** (the printer heats up and moves). Pausing and cancelling never do.
+
+## ComfyUI
+
+Stella makes pictures on your own graphics card with the checkpoints in your [ComfyUI](https://github.com/comfyanonymous/ComfyUI):
+concept art, textures for the 3D Modeler, ideas. They land in the chat like photos and can go on the screens.
+
+**Set up:** start ComfyUI with `--listen` so the server can reach it, then enter its address (for example
+`http://192.168.1.10:8188`) in Settings → Integrations → ComfyUI. Optionally name a preferred checkpoint.
+
+**Ask Stella:** "Draw a cozy cyberpunk workshop at night", "Make a seamless rusty metal texture and put it on the
+projector". Kids and guests can't make pictures.
+
+## MQTT
+
+Sensors, switches, plugs and gadgets on your MQTT broker (Mosquitto), without Home Assistant in between. Devices
+that announce themselves the Home Assistant way show up by name with their state: **Zigbee2MQTT** (turn on
+"Home Assistant integration" in its settings), **ESPHome** (add `mqtt:` with discovery to the device), Tasmota
+(`SetOption19 0`), Shelly and most others.
+
+**Set up:** enter the broker's address, port (usually 1883), user name and password in Settings → Integrations →
+MQTT.
+
+**Ask Stella:** "What's the office temperature?", "Turn on the desk plug", "Set the fan to 3". **Locks, garage
+doors, alarms and sirens always ask you first.** If you use Home Assistant too, either way works; Home Assistant
+is still the better choice for automations.
+
+## Navidrome and Jellyfin
+
+Your own music and films, on the avatar screens. [Navidrome](https://www.navidrome.org) (or any Subsonic server)
+for music; [Jellyfin](https://jellyfin.org) for films, shows and music.
+
+**Set up:** Navidrome: the address, your user name and password (only a salted token goes over the network).
+Jellyfin: the address and an API key (Dashboard → API Keys), and optionally whose library to use.
+
+**Ask Stella:** "Play Orbit by Nova", "Shuffle my chill playlist", "Put Interstellar on the projector", "Play the
+next episode of The Expanse in the living room", "Stop the music". Sound and pictures come through your StellAI
+server (seeking works), so the passwords stay on the server.
+
+## Matrix and Signal
+
+Chat with Stella from Element or Signal, away from home too (as far as your homeserver or Signal reaches). Each
+person gets a chat of their own in StellAI. **Only the people you list can talk to her**; add `=Name` to tie one
+to a person's profile (`@kid:example.org=Sam`), so a kid stays a kid there too.
+
+**Matrix:** make an account for Stella on your homeserver, sign in once with Element to copy its access token
+(Settings → Help & About → Access token; don't sign out of that session, because that ends the token), and enter the
+homeserver, token and allowed accounts. Then invite her to a room from one of those accounts; she joins by
+herself. Encrypted rooms aren't supported yet: make the room unencrypted.
+
+**Signal:** run [signal-cli-rest-api](https://github.com/bbernhard/signal-cli-rest-api) with a phone number of
+its own (a second SIM or a landline that can get a code), register or link it, and enter its address, the number
+and the allowed numbers.
+
+## Robot arms: ROS 2 and LeRobot
+
+Two bridges in `tools/` make bigger arms StellAI devices, so Stella drives them like the ESP32 arm (limits, speed
+cap, poses, the emergency stop):
+
+- **LeRobot SO-100 / SO-101**: on the computer the arm is plugged into, with LeRobot installed and the arm
+  calibrated: `python3 tools/stellai_lerobot_bridge.py --port /dev/ttyACM0 --id my_arm`. It has a **teach**
+  action: the motors go limp, you move the arm by hand, then "save this pose".
+- **Any ROS 2 arm (ros2_control / MoveIt)**: with ROS 2 sourced: `python3 tools/stellai_ros2_bridge.py --joints
+  base,shoulder,elbow,wrist --controller /arm_controller/joint_trajectory --gripper-topic
+  /gripper_controller/commands --limits base=-170:170`.
+
+Then add it in Settings → Hardware → Add by address (that computer, port 7777). More in [devices.md](devices.md).
+
+## Mocap Trainer S
+
+Your Mocap Trainer S app sends the movements it records straight to Stella's avatar, with when to play them and
+which moods they fit. Stella then plays them on every avatar screen and picks ones that match how she feels. The
+connection is described for the app's side in [mocap-link.md](mocap-link.md).

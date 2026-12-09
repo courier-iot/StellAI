@@ -137,6 +137,16 @@ This list is made by `python3 server/stellai_hub.py --list-routes`; the tests fa
 | GET | `/integrations/immich` | API key |
 | POST | `/integrations/immich` | API key |
 | GET | `/immich/asset/([0-9a-f-]{36})\.jpg` | API key |
+| GET | `/integrations` | API key |
+| POST | `/integrations/([a-z_]{2,20})` | API key |
+| GET | `/paperless/(\d{1,9})\.png` | API key |
+| GET | `/printer/camera.jpg` | API key |
+| POST | `/printer/profile` | API key |
+| GET | `/mocap` | API key |
+| POST | `/mocap/clips` | API key |
+| POST | `/mocap/play` | API key |
+| GET | `/media/(navidrome|jellyfin)/([\w-]{1,80})` | API key |
+| GET | `/media/art/(navidrome|jellyfin)/([\w-]{1,80})` | API key |
 | POST | `/move/receive` | always |
 | POST | `/transcribe` | API key |
 | POST | `/tts` | API key |

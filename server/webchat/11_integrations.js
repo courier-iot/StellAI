@@ -28,8 +28,32 @@ async function openIntegrations() {
     ${card("Firmware (arduino-cli)", `<p class="sub">Stella writes, compiles and flashes firmware for ESP32 and Arduino boards plugged into the server. Flashing always asks you first.</p>
       <div class="sub" data-notr>${fw.installed ? `arduino-cli ${esc(fw.version || "")} · ${(fw.sketches || []).length} sketch(es) · ${(fw.boards || []).map(b => esc(b.port + " " + b.name)).join(", ") || "no boards plugged in"}` : "Not installed yet."}</div>
       <div class="btns" style="justify-content:flex-start">${fw.installed ? "" : `<button class="ghost" id="fwInstall">Install arduino-cli</button>`}</div>`)}
+    <div id="svcCards"></div>
     <div class="btns"><button id="close">Close</button></div>`);
   const q = s => d.querySelector(s);
+  // the rest come from the server's list (0.47): one card each, the same way
+  const svc = await get("/integrations");
+  for (const x of svc.services || []) {
+    const el = document.createElement("div");
+    el.innerHTML = card(esc(x.label) + (x.configured ? ` <span class="sub">· connected</span>` : ""), `<p class="sub">${esc(x.about)}</p>
+      ${x.fields.map(f => `<label class="sub">${esc(f.label)}</label>` + (f.options
+        ? `<select data-f="${esc(f.name)}">${f.options.map(o => `<option ${o === f.value ? "selected" : ""}>${esc(o)}</option>`).join("")}</select>`
+        : `<input data-f="${esc(f.name)}" ${f.secret ? 'type="password"' : ""} placeholder="${esc(f.secret && f.saved ? "saved" : f.placeholder || "")}" value="${esc(f.value || "")}">`)).join("")}
+      <div class="btns" style="justify-content:flex-start;flex-wrap:wrap"><button class="ghost" data-save>Test and save</button>${x.configured ? `<button class="ghost" data-forget>Forget</button>` : ""}
+      ${x.id === "printer" ? `<button class="ghost" data-profile>Upload slicer profile (.ini)</button><input type="file" accept=".ini" hidden data-pfile>` : ""}</div>`);
+    const c = el.firstElementChild;
+    c.querySelector("[data-save]").onclick = async () => {
+      const body = {}; c.querySelectorAll("[data-f]").forEach(i => { body[i.dataset.f] = i.value; });
+      try { await api(`/integrations/${x.id}`, { method: "POST", json: body }); again(); } catch (e) { alertBox(e.message); }
+    };
+    if (c.querySelector("[data-forget]")) c.querySelector("[data-forget]").onclick = async () => { await api(`/integrations/${x.id}`, { method: "POST", json: { forget: true } }).catch(() => {}); again(); };
+    if (c.querySelector("[data-profile]")) {
+      c.querySelector("[data-profile]").onclick = () => c.querySelector("[data-pfile]").click();
+      c.querySelector("[data-pfile]").onchange = async e => { const f = e.target.files[0]; if (!f) return;
+        try { await api("/printer/profile", { method: "POST", body: await f.arrayBuffer(), headers: { "Content-Type": "text/plain" } }); notice(T("Saved.")); } catch (er) { alertBox(er.message); } };
+    }
+    q("#svcCards").appendChild(c);
+  }
   const again = () => { d.remove(); openIntegrations(); };
   q("#close").onclick = () => d.remove();
   const ntBody = extra => ({ on: q("#ntOn").checked, server: q("#ntSrv").value.trim(), topic: q("#ntTopic").value.trim(),

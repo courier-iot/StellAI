@@ -7,7 +7,7 @@
 # you"), then the screen shows her avatar again. Screens hear about it the way they hear announcements
 # (AvatarBus events, state "show" / "show_end"), so nothing new has to be set up on a screen.
 
-SHOW_KINDS = ("image", "slideshow", "chart", "text", "document", "web", "video", "camera", "dashboard")
+SHOW_KINDS = ("image", "slideshow", "media", "chart", "text", "document", "web", "video", "camera", "dashboard")
 SCREEN_SHOWS = {"current": {}, "lock": threading.Lock()}       # room ("" = every screen) -> what's showing
 MAX_SHOW_SECONDS = 6 * 3600
 
@@ -15,6 +15,8 @@ MAX_SHOW_SECONDS = 6 * 3600
 def _media_src(ref):
     """A chat picture or diagram ("image:<id>", "diagram:<id>", a bare id) as a path the screen can load."""
     ref = str(ref or "").strip().strip("[]")
+    if re.fullmatch(r"/(printer/camera\.jpg|paperless/\d{1,9}\.png|immich/asset/[0-9a-f-]{36}\.jpg|media/art/[\w-]{1,40}/[\w.-]{1,80})", ref):
+        return ref                                       # pictures this server passes on from a service (0.47)
     im = re.fullmatch(r"immich:([0-9a-f-]{36})", ref)
     if im:
         return f"/immich/asset/{im.group(1)}.jpg"        # a photo from Immich (66_immich), through this server
@@ -67,6 +69,8 @@ def build_show(args):
             raise ValueError("which picture? Give its reference from the chat, like image:0123456789abcdef or "
                              "diagram:…, or a web address")
         show["src"] = src
+        if args.get("refresh"):          # a live picture (a printer's camera): fetched again every few seconds
+            show["refresh"] = max(1.0, min(60.0, float(args["refresh"])))
     elif kind == "slideshow":
         srcs = [x for x in (_media_src(r) or (r if re.match(r"https?://", str(r)) else "")
                             for r in (args.get("images") or [])[:100]) if x]
@@ -77,6 +81,18 @@ def build_show(args):
         except (TypeError, ValueError):
             interval = 8
         show.update(srcs=srcs, interval=max(2, min(600, interval)))
+    elif kind == "media":           # music or video from Navidrome/Jellyfin (69_home_media_chat), played in turn
+        items = []
+        for it in (args.get("items") or [])[:300]:
+            src = str((it or {}).get("src") or "")
+            if not re.fullmatch(r"/media/(navidrome|jellyfin)/[\w-]{1,80}(\?audio=1)?", src):
+                continue
+            art = str(it.get("art") or "")
+            items.append({"src": src, "title": str(it.get("title") or "")[:160], "kind": "video" if it.get("kind") == "video" else "audio",
+                          "art": art if re.fullmatch(r"/media/art/(navidrome|jellyfin)/[\w-]{1,80}", art) else ""})
+        if not items:
+            raise ValueError("nothing to play")
+        show["items"] = items
     elif kind == "chart":
         show.update(_chart(args))
     elif kind == "text":
@@ -125,7 +141,7 @@ def show_on_screen(args):
     except (TypeError, ValueError):
         seconds = 0
     seconds = max(0, min(MAX_SHOW_SECONDS, seconds)) or (0 if show["kind"] in ("dashboard", "camera", "web", "video",
-                                                                               "document", "slideshow") else 120)
+                                                                               "document", "slideshow", "media") else 120)
     show["seconds"] = seconds
     show["id"] = uuid.uuid4().hex[:10]
     show["at"] = time.time()

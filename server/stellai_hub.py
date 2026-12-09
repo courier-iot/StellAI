@@ -18934,6 +18934,21 @@ function showOpen(s) {
         n.onload = () => { img.src = n.src; busy = false; }; n.onerror = () => { busy = false; };
         n.src = withKey(s.src) + "&t=" + Date.now(); }, Math.max(500, s.refresh * 1000)));
     }
+  } else if (s.kind === "media") {          // music or video from Navidrome/Jellyfin, one after the other
+    let i = 0;
+    const play = () => {
+      const it = s.items[i % s.items.length];
+      body.innerHTML = it.kind === "video"
+        ? `<video autoplay controls style="max-width:100%;max-height:100%"></video>`
+        : `<div style="text-align:center">${it.art ? `<img src="${esc(withKey(it.art))}" style="max-width:min(60vw,60vh);max-height:60vh;border-radius:18px;box-shadow:0 10px 40px rgba(0,0,0,.6)">` : ""}
+           <div style="font-size:clamp(18px,2.6vw,40px);margin-top:3vh">${esc(it.title)}</div>
+           <div class="sub" style="margin-top:6px">${i % s.items.length + 1} / ${s.items.length}</div><audio autoplay controls style="margin-top:2vh;width:min(600px,80vw)"></audio></div>`;
+      const m = body.querySelector("video, audio");
+      m.src = withKey(it.src);
+      m.onended = () => { i++; if (i < s.items.length) play(); else showClose(); };
+      m.play().catch(() => {});
+    };
+    play();
   } else if (s.kind === "slideshow") {
     const a = document.createElement("img"), b = document.createElement("img");
     for (const im of [a, b]) { im.style.cssText = "position:absolute;max-width:100%;max-height:100%;object-fit:contain;transition:opacity 1.2s;opacity:0"; body.appendChild(im); }
@@ -19150,8 +19165,32 @@ async function openIntegrations() {
     ${card("Firmware (arduino-cli)", `<p class="sub">Stella writes, compiles and flashes firmware for ESP32 and Arduino boards plugged into the server. Flashing always asks you first.</p>
       <div class="sub" data-notr>${fw.installed ? `arduino-cli ${esc(fw.version || "")} · ${(fw.sketches || []).length} sketch(es) · ${(fw.boards || []).map(b => esc(b.port + " " + b.name)).join(", ") || "no boards plugged in"}` : "Not installed yet."}</div>
       <div class="btns" style="justify-content:flex-start">${fw.installed ? "" : `<button class="ghost" id="fwInstall">Install arduino-cli</button>`}</div>`)}
+    <div id="svcCards"></div>
     <div class="btns"><button id="close">Close</button></div>`);
   const q = s => d.querySelector(s);
+  // the rest come from the server's list (0.47): one card each, the same way
+  const svc = await get("/integrations");
+  for (const x of svc.services || []) {
+    const el = document.createElement("div");
+    el.innerHTML = card(esc(x.label) + (x.configured ? ` <span class="sub">· connected</span>` : ""), `<p class="sub">${esc(x.about)}</p>
+      ${x.fields.map(f => `<label class="sub">${esc(f.label)}</label>` + (f.options
+        ? `<select data-f="${esc(f.name)}">${f.options.map(o => `<option ${o === f.value ? "selected" : ""}>${esc(o)}</option>`).join("")}</select>`
+        : `<input data-f="${esc(f.name)}" ${f.secret ? 'type="password"' : ""} placeholder="${esc(f.secret && f.saved ? "saved" : f.placeholder || "")}" value="${esc(f.value || "")}">`)).join("")}
+      <div class="btns" style="justify-content:flex-start;flex-wrap:wrap"><button class="ghost" data-save>Test and save</button>${x.configured ? `<button class="ghost" data-forget>Forget</button>` : ""}
+      ${x.id === "printer" ? `<button class="ghost" data-profile>Upload slicer profile (.ini)</button><input type="file" accept=".ini" hidden data-pfile>` : ""}</div>`);
+    const c = el.firstElementChild;
+    c.querySelector("[data-save]").onclick = async () => {
+      const body = {}; c.querySelectorAll("[data-f]").forEach(i => { body[i.dataset.f] = i.value; });
+      try { await api(`/integrations/${x.id}`, { method: "POST", json: body }); again(); } catch (e) { alertBox(e.message); }
+    };
+    if (c.querySelector("[data-forget]")) c.querySelector("[data-forget]").onclick = async () => { await api(`/integrations/${x.id}`, { method: "POST", json: { forget: true } }).catch(() => {}); again(); };
+    if (c.querySelector("[data-profile]")) {
+      c.querySelector("[data-profile]").onclick = () => c.querySelector("[data-pfile]").click();
+      c.querySelector("[data-pfile]").onchange = async e => { const f = e.target.files[0]; if (!f) return;
+        try { await api("/printer/profile", { method: "POST", body: await f.arrayBuffer(), headers: { "Content-Type": "text/plain" } }); notice(T("Saved.")); } catch (er) { alertBox(er.message); } };
+    }
+    q("#svcCards").appendChild(c);
+  }
   const again = () => { d.remove(); openIntegrations(); };
   q("#close").onclick = () => d.remove();
   const ntBody = extra => ({ on: q("#ntOn").checked, server: q("#ntSrv").value.trim(), topic: q("#ntTopic").value.trim(),
@@ -21844,7 +21883,7 @@ EXTRA_ROUTES.append(_care_routes)
 # you"), then the screen shows her avatar again. Screens hear about it the way they hear announcements
 # (AvatarBus events, state "show" / "show_end"), so nothing new has to be set up on a screen.
 
-SHOW_KINDS = ("image", "slideshow", "chart", "text", "document", "web", "video", "camera", "dashboard")
+SHOW_KINDS = ("image", "slideshow", "media", "chart", "text", "document", "web", "video", "camera", "dashboard")
 SCREEN_SHOWS = {"current": {}, "lock": threading.Lock()}       # room ("" = every screen) -> what's showing
 MAX_SHOW_SECONDS = 6 * 3600
 
@@ -21852,6 +21891,8 @@ MAX_SHOW_SECONDS = 6 * 3600
 def _media_src(ref):
     """A chat picture or diagram ("image:<id>", "diagram:<id>", a bare id) as a path the screen can load."""
     ref = str(ref or "").strip().strip("[]")
+    if re.fullmatch(r"/(printer/camera\.jpg|paperless/\d{1,9}\.png|immich/asset/[0-9a-f-]{36}\.jpg|media/art/[\w-]{1,40}/[\w.-]{1,80})", ref):
+        return ref                                       # pictures this server passes on from a service (0.47)
     im = re.fullmatch(r"immich:([0-9a-f-]{36})", ref)
     if im:
         return f"/immich/asset/{im.group(1)}.jpg"        # a photo from Immich (66_immich), through this server
@@ -21904,6 +21945,8 @@ def build_show(args):
             raise ValueError("which picture? Give its reference from the chat, like image:0123456789abcdef or "
                              "diagram:…, or a web address")
         show["src"] = src
+        if args.get("refresh"):          # a live picture (a printer's camera): fetched again every few seconds
+            show["refresh"] = max(1.0, min(60.0, float(args["refresh"])))
     elif kind == "slideshow":
         srcs = [x for x in (_media_src(r) or (r if re.match(r"https?://", str(r)) else "")
                             for r in (args.get("images") or [])[:100]) if x]
@@ -21914,6 +21957,18 @@ def build_show(args):
         except (TypeError, ValueError):
             interval = 8
         show.update(srcs=srcs, interval=max(2, min(600, interval)))
+    elif kind == "media":           # music or video from Navidrome/Jellyfin (69_home_media_chat), played in turn
+        items = []
+        for it in (args.get("items") or [])[:300]:
+            src = str((it or {}).get("src") or "")
+            if not re.fullmatch(r"/media/(navidrome|jellyfin)/[\w-]{1,80}(\?audio=1)?", src):
+                continue
+            art = str(it.get("art") or "")
+            items.append({"src": src, "title": str(it.get("title") or "")[:160], "kind": "video" if it.get("kind") == "video" else "audio",
+                          "art": art if re.fullmatch(r"/media/art/(navidrome|jellyfin)/[\w-]{1,80}", art) else ""})
+        if not items:
+            raise ValueError("nothing to play")
+        show["items"] = items
     elif kind == "chart":
         show.update(_chart(args))
     elif kind == "text":
@@ -21962,7 +22017,7 @@ def show_on_screen(args):
     except (TypeError, ValueError):
         seconds = 0
     seconds = max(0, min(MAX_SHOW_SECONDS, seconds)) or (0 if show["kind"] in ("dashboard", "camera", "web", "video",
-                                                                               "document", "slideshow") else 120)
+                                                                               "document", "slideshow", "media") else 120)
     show["seconds"] = seconds
     show["id"] = uuid.uuid4().hex[:10]
     show["at"] = time.time()
@@ -29730,6 +29785,1557 @@ def _immich_routes(routes, cfg, chats):
 
 
 EXTRA_ROUTES.append(_immich_routes)
+# ---- Self-hosted services, second burst (0.47): the shared parts, Uptime Kuma, Kiwix, Paperless-ngx, Forgejo/Gitea ---
+# Every service here is set up the same way: Settings → Integrations shows a card for each (from SERVICES), the
+# address and keys are tested before they're saved, secrets are stored encrypted (services-secrets.json) and never
+# shown again, and each has a feature switch. Stella only gets a service's tool once it's set up.
+
+SERVICES = {}           # id -> {label, about, fields: [{name, label, secret, placeholder}], test: fn(conf), feature}
+SECRET_FILES.add("services-secrets.json")
+
+
+def service(sid, label, about, fields, test, doc=""):
+    SERVICES[sid] = {"label": label, "about": about, "fields": fields, "test": test, "doc": doc}
+    FEATURES_DEFAULT.setdefault(sid, True)
+    FEATURE_LABELS.setdefault(sid, label)
+
+
+def svc_conf(sid):
+    """The service's settings with its secrets ({} when it isn't set up)."""
+    plain = _read_json("services.json", {}).get(sid) or {}
+    secret = _read_json("services-secrets.json", {}).get(sid) or {}
+    return {**plain, **secret} if plain else {}
+
+
+def svc_ready(sid):
+    return feature_on(sid) and bool(svc_conf(sid))
+
+
+def svc_need(sid):
+    c = svc_conf(sid)
+    if not c:
+        raise RuntimeError(f"{SERVICES[sid]['label']} isn't set up (web chat → Settings → Integrations)")
+    if not feature_on(sid):
+        raise RuntimeError(f"{SERVICES[sid]['label']} is switched off (Settings → Features)")
+    return c
+
+
+def svc_save(sid, values):
+    """Tests the values, then saves them (secrets apart, encrypted). Returns the test's answer."""
+    s = SERVICES[sid]
+    old = svc_conf(sid)
+    conf = {}
+    for f in s["fields"]:
+        v = str(values.get(f["name"]) if values.get(f["name"]) is not None else "").strip()
+        if not v and f.get("secret"):
+            v = old.get(f["name"], "")             # a secret left empty keeps the saved one
+        if f["name"] == "url" and v:
+            v = v.rstrip("/")
+            if not re.match(r"https?://", v):
+                raise ValueError(f"{s['label']}'s address starts with http:// or https://")
+        if not v and not f.get("optional"):
+            raise ValueError(f"{f['label']} is needed")
+        conf[f["name"]] = v
+    answer = s["test"](conf) or {}
+    plain = _read_json("services.json", {})
+    secret = _read_json("services-secrets.json", {})
+    plain[sid] = {f["name"]: conf[f["name"]] for f in s["fields"] if not f.get("secret")}
+    plain[sid]["_saved"] = _now_ms()
+    secret[sid] = {f["name"]: conf[f["name"]] for f in s["fields"] if f.get("secret")}
+    _write_json("services.json", plain)
+    _write_json("services-secrets.json", secret, private=True)
+    timeline_add("settings", f"Connected {s['label']}", "")
+    return answer
+
+
+def svc_forget(sid):
+    for name in ("services.json", "services-secrets.json"):
+        d = _read_json(name, {})
+        d.pop(sid, None)
+        _write_json(name, d, private=name.endswith("secrets.json"))
+
+
+def svc_http(method, url, headers=None, body=None, raw=False, timeout=30, form=None, auth=None):
+    """One HTTP call to a service; JSON in and out unless raw. Errors come back as plain sentences."""
+    data = None
+    h = {"User-Agent": "StellAI", "Accept": "application/json", **(headers or {})}
+    if form is not None:
+        data, ctype = form
+        h["Content-Type"] = ctype
+    elif body is not None:
+        data = json.dumps(body).encode()
+        h["Content-Type"] = "application/json"
+    if auth:
+        h["Authorization"] = "Basic " + base64.b64encode(f"{auth[0]}:{auth[1]}".encode()).decode()
+    req = urllib.request.Request(url, data=data, headers=h, method=method)
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as r:
+            out = r.read(50_000_000)
+            if raw:
+                return out, r.headers.get("Content-Type", "")
+            return json.loads(out or b"null") if out.strip()[:1] in (b"{", b"[") else out.decode("utf-8", "replace")
+    except urllib.error.HTTPError as e:
+        if e.code in (401, 403):
+            raise RuntimeError(f"{urlparse(url).netloc} refused the key or password ({e.code})")
+        detail = e.read(300).decode("utf-8", "replace")
+        raise RuntimeError(f"{urlparse(url).netloc} said {e.code} {detail[:160]}")
+    except (urllib.error.URLError, OSError) as e:
+        raise RuntimeError(f"can't reach {urlparse(url).netloc} ({getattr(e, 'reason', e)})")
+
+
+def multipart(fields, files):
+    """(body, content type) for a form with files: files = [(field, filename, bytes, mime)]."""
+    b = "stellai" + uuid.uuid4().hex
+    out = io.BytesIO()
+    for k, v in fields.items():
+        out.write(f'--{b}\r\nContent-Disposition: form-data; name="{k}"\r\n\r\n{v}\r\n'.encode())
+    for field, fname, data, mime in files:
+        out.write(f'--{b}\r\nContent-Disposition: form-data; name="{field}"; filename="{fname}"\r\n'
+                  f"Content-Type: {mime}\r\n\r\n".encode())
+        out.write(data)
+        out.write(b"\r\n")
+    out.write(f"--{b}--\r\n".encode())
+    return out.getvalue(), f"multipart/form-data; boundary={b}"
+
+
+def _svc_html_text(html, limit=12000):
+    html = re.sub(r"(?is)<(script|style|nav|header|footer)\b.*?</\1>", " ", html)
+    html = re.sub(r"(?i)<(br|/p|/h[1-6]|/li|/tr|/div)\b[^>]*>", "\n", html)
+    text = re.sub(r"<[^>]+>", " ", html)
+    import html as _h
+    text = _h.unescape(text)
+    text = re.sub(r"[ \t\r\f\v]+", " ", text)
+    return re.sub(r"\n\s*\n+", "\n\n", text).strip()[:limit]
+
+
+def _svc_filter(sid, *tools):
+    TOOL_FILTERS.append(lambda data, name: svc_ready(sid) if name in tools else True)
+
+
+def _svc_doctor(add):
+    for sid, s in SERVICES.items():
+        if not svc_ready(sid):
+            continue
+        try:
+            s["test"](svc_conf(sid))
+            add(s["label"], "ok", "Reachable")
+        except Exception as e:   # noqa: BLE001
+            add(s["label"], "warn", f"Can't reach it: {str(e)[:160]}", "Check Settings → Integrations.")
+
+
+DOCTOR_EXTRAS.append(_svc_doctor)
+
+
+def _services_routes(routes, cfg, chats):
+    @routes.add("GET", "/integrations")
+    def get_integrations(self, path, m):
+        plain = _read_json("services.json", {})
+        secret = _read_json("services-secrets.json", {})
+        out = []
+        for sid, s in SERVICES.items():
+            vals = plain.get(sid) or {}
+            out.append({"id": sid, "label": s["label"], "about": s["about"], "doc": s["doc"],
+                        "configured": bool(vals), "on": feature_on(sid),
+                        "fields": [{**{k: v for k, v in f.items()}, "value": "" if f.get("secret") else vals.get(f["name"], ""),
+                                    "saved": bool((secret.get(sid) or {}).get(f["name"])) if f.get("secret") else None}
+                                   for f in s["fields"]]})
+        return self.send_json(200, {"services": out})
+
+    @routes.add("POST", R(r"/integrations/([a-z_]{2,20})"))   # {field: value, …} or {"forget": true}
+    def post_integration(self, path, m):
+        sid = m.group(1)
+        if sid not in SERVICES:
+            return self.send_json(404, {"error": "no such integration"})
+        d = json_body(self)
+        if d.get("forget"):
+            svc_forget(sid)
+            return self.send_json(200, {"ok": True})
+        try:
+            answer = svc_save(sid, d)
+        except (ValueError, RuntimeError) as e:
+            return self.send_json(400, {"error": str(e)[:300]})
+        return self.send_json(200, {"ok": True, **(answer if isinstance(answer, dict) else {})})
+
+
+EXTRA_ROUTES.append(_services_routes)
+
+
+# ---- Uptime Kuma: your services' up/down ---------------------------------------------------------------------------
+KUMA = {"last": {}, "lock": threading.Lock()}
+KUMA_STATES = {"1": "up", "0": "down", "2": "pending", "3": "maintenance"}
+
+
+def kuma_monitors(conf=None):
+    c = conf or svc_need("uptime_kuma")
+    text = svc_http("GET", c["url"] + "/metrics", auth=("", c["key"]), headers={"Accept": "text/plain"})
+    mons = {}
+    for line in str(text).splitlines():
+        m = re.match(r'(monitor_status|monitor_response_time)\{(.*)\}\s+([-\d.e+]+)', line)
+        if not m:
+            continue
+        labels = dict(re.findall(r'(\w+)="((?:[^"\\]|\\.)*)"', m.group(2)))
+        name = labels.get("monitor_name", "?")
+        mon = mons.setdefault(name, {"name": name, "type": labels.get("monitor_type", ""),
+                                     "url": labels.get("monitor_url") if labels.get("monitor_url") not in ("null", "https://") else ""})
+        if m.group(1) == "monitor_status":
+            mon["state"] = KUMA_STATES.get(m.group(3).split(".")[0], m.group(3))
+        else:
+            mon["ms"] = round(float(m.group(3)))
+    return sorted(mons.values(), key=lambda x: (x.get("state") != "down", x["name"].lower()))
+
+
+service("uptime_kuma", "Uptime Kuma", "Stella knows which of your services are up or down, and tells you (and your "
+        "phone, with ntfy) when one goes down or comes back.",
+        [{"name": "url", "label": "Address", "placeholder": "http://192.168.1.10:3001"},
+         {"name": "key", "label": "API key (Settings → API Keys)", "secret": True}],
+        lambda c: {"monitors": len(kuma_monitors(c))}, "docs/integrations.md#uptime-kuma")
+
+
+@upkeep_every(60, "uptime kuma")
+def _kuma_watch(now):
+    if not svc_ready("uptime_kuma"):
+        return
+    try:
+        mons = kuma_monitors()
+    except Exception as e:   # noqa: BLE001
+        log(f"uptime kuma: {e}")
+        return
+    with KUMA["lock"]:
+        first = not KUMA["last"]
+        for mon in mons:
+            was = KUMA["last"].get(mon["name"])
+            KUMA["last"][mon["name"]] = mon.get("state")
+            if first or was == mon.get("state"):
+                continue
+            if mon.get("state") == "down":
+                alert_add(f"{mon['name']} is down", mon.get("url") or "Uptime Kuma says it's not answering.",
+                          kind="monitor", urgent=True)
+            elif mon.get("state") == "up" and was == "down":
+                alert_add(f"{mon['name']} is back up", "", kind="monitor")
+
+
+def tool_uptime(args):
+    mons = kuma_monitors()
+    down = [m["name"] for m in mons if m.get("state") == "down"]
+    return {"monitors": mons, "down": down}, (f"{len(down)} down: " + ", ".join(down)) if down else "Everything is up"
+
+
+_svc_filter("uptime_kuma", "uptime")
+SERVER_TOOLS["uptime"] = (tool_uptime, _fn(
+    "uptime", "Which of the user's services and websites are up or down right now, with response times (Uptime Kuma).",
+    {}, []))
+TOOL_GROUPS["uptime"] = ["uptime"]
+TOOL_TRIGGERS["uptime"] = re.compile(r"\b(up|down|offline|online|outage|uptime|kuma|monitor(s|ing)?|status of|"
+                                     r"is \w+ (working|running))\b", re.I)
+
+
+# ---- Kiwix: Wikipedia and manuals offline ------------------------------------------------------------------------------
+def kiwix_books(conf=None):
+    c = conf or svc_need("kiwix")
+    feed = str(svc_http("GET", c["url"] + "/catalog/v2/entries?count=200", headers={"Accept": "application/atom+xml"}))
+    books = []
+    for e in re.findall(r"(?s)<entry>(.*?)</entry>", feed):
+        name = (re.search(r"<name>([^<]+)</name>", e) or re.search(r'href="/content/([^/"]+)', e))
+        title = re.search(r"<title>([^<]+)</title>", e)
+        if name:
+            books.append({"name": name.group(1), "title": title.group(1) if title else name.group(1)})
+    return books
+
+
+def kiwix_search(query, book="", conf=None):
+    c = conf or svc_need("kiwix")
+    books = [book] if book else [b["name"] for b in kiwix_books(c)[:6]]
+    out = []
+    for b in books:
+        q = urllib.parse.urlencode({"pattern": query, "books.name": b, "format": "xml", "pageLength": 8})
+        try:
+            rss = str(svc_http("GET", f"{c['url']}/search?{q}", headers={"Accept": "application/rss+xml"}))
+        except RuntimeError:
+            q = urllib.parse.urlencode({"pattern": query, "content": b, "format": "xml", "pageLength": 8})
+            rss = str(svc_http("GET", f"{c['url']}/search?{q}", headers={"Accept": "application/rss+xml"}))
+        for it in re.findall(r"(?s)<item>(.*?)</item>", rss)[:8]:
+            title = re.search(r"<title>([^<]*)</title>", it)
+            link = re.search(r"<link>([^<]*)</link>", it)
+            desc = re.search(r"(?s)<description>(.*?)</description>", it)
+            if title and link:
+                import html as _h
+                out.append({"title": _h.unescape(title.group(1)), "book": b, "path": link.group(1),
+                            "snippet": _svc_html_text(_h.unescape(desc.group(1)), 300) if desc else ""})
+    return out
+
+
+def tool_offline_library(args):
+    action = str(args.get("action") or "search").lower()
+    c = svc_need("kiwix")
+    if action == "books":
+        return {"books": kiwix_books(c)}, "Listed the offline books"
+    if action == "search":
+        q = str(args.get("query") or "").strip()
+        if not q:
+            raise ValueError("search for what?")
+        r = kiwix_search(q, args.get("book") or "", c)
+        return {"results": r}, f"Found {len(r)} offline article(s)"
+    if action == "read":
+        path = str(args.get("path") or "")
+        if not path.startswith("/content/") or ".." in path:
+            raise ValueError("path: one from the search results (/content/…)")
+        html = str(svc_http("GET", c["url"] + urllib.parse.quote(path, safe="/:?=&%"), headers={"Accept": "text/html"}))
+        return {"text": _svc_html_text(html, int(args.get("max_chars") or 12000))}, "Read the offline article"
+    raise ValueError("action: search, read, books")
+
+
+service("kiwix", "Kiwix (offline Wikipedia)", "Stella reads Wikipedia, Wiktionary, manuals and anything else you "
+        "have as Kiwix ZIM files, without the internet (from your kiwix-serve).",
+        [{"name": "url", "label": "kiwix-serve address", "placeholder": "http://192.168.1.10:8888"}],
+        lambda c: {"books": len(kiwix_books(c))}, "docs/integrations.md#kiwix")
+_svc_filter("kiwix", "offline_library")
+SERVER_TOOLS["offline_library"] = (tool_offline_library, _fn(
+    "offline_library", "The user's offline library (Kiwix: Wikipedia, manuals, Stack Exchange… without the internet). "
+                       "action=search (query, optional book), read (path from a result), books. Use it when the web "
+                       "isn't reachable, or when the user asks for it.",
+    {"action": _p("search | read | books"), "query": _p("For search"), "book": _p("Only this book (optional)"),
+     "path": _p("For read: the result's path"), "max_chars": _p("For read: how much text", "integer")},
+    ["action"]))
+OUTSIDE_TOOLS.add("offline_library")
+TOOL_GROUPS["offline_library"] = ["offline_library"]
+TOOL_TRIGGERS["offline_library"] = re.compile(r"\b(wikipedia|wiki|kiwix|offline|encyclopedia|look (it )?up|what is|"
+                                              r"who (was|is)|history of)\b", re.I)
+
+
+# ---- Paperless-ngx: your scanned documents ------------------------------------------------------------------------------
+def paperless(c, method, path, **kw):
+    return svc_http(method, c["url"] + "/api" + path, headers={"Authorization": "Token " + c["token"],
+                                                               "Accept": "application/json; version=5", **kw.pop("headers", {})}, **kw)
+
+
+def tool_paperless(args):
+    c = svc_need("paperless")
+    action = str(args.get("action") or "search").lower()
+    if action == "search":
+        q = urllib.parse.urlencode({"query": str(args.get("query") or ""), "page_size": 10})
+        r = paperless(c, "GET", f"/documents/?{q}") or {}
+        docs = [{"id": d.get("id"), "title": d.get("title"), "created": str(d.get("created") or "")[:10],
+                 "match": _svc_html_text(str((d.get("__search_hit__") or {}).get("highlights") or ""), 200)}
+                for d in r.get("results", [])]
+        return {"count": r.get("count", len(docs)), "documents": docs}, f"Found {len(docs)} document(s)"
+    if action == "read":
+        d = paperless(c, "GET", f"/documents/{int(args.get('id'))}/") or {}
+        return {"id": d.get("id"), "title": d.get("title"), "created": str(d.get("created") or "")[:10],
+                "text": str(d.get("content") or "")[:int(args.get("max_chars") or 12000)]}, f"Read “{d.get('title')}”"
+    if action == "show":
+        did = int(args.get("id"))
+        show, room = show_on_screen({"what": "image", "image": f"/paperless/{did}.png", "title": args.get("title") or "",
+                                     "room": args.get("room") or ""})
+        return {"showing": did}, "Showing the document"
+    if action == "upload":
+        ref = str(args.get("image") or "")
+        m = re.fullmatch(r"(?:image:)?([0-9a-f]{16})", ref)
+        if not m or not IMAGE_DIR or not os.path.exists(os.path.join(IMAGE_DIR, m.group(1) + ".jpg")):
+            raise ValueError("which photo? image:<id> from this chat")
+        data = open(os.path.join(IMAGE_DIR, m.group(1) + ".jpg"), "rb").read()
+        title = " ".join(str(args.get("title") or "Photo from Stella").split())[:120]
+        task = paperless(c, "POST", "/documents/post_document/",
+                         form=multipart({"title": title}, [("document", m.group(1) + ".jpg", data, "image/jpeg")]))
+        return {"queued": True, "task": task}, f"Sent “{title}” to Paperless"
+    raise ValueError("action: search, read, show, upload")
+
+
+service("paperless", "Paperless-ngx", "Stella searches and reads your scanned letters, bills, manuals and receipts, "
+        "and can file a photo from the chat into Paperless.",
+        [{"name": "url", "label": "Address", "placeholder": "http://192.168.1.10:8000"},
+         {"name": "token", "label": "API token (Paperless → your profile → API Auth Token)", "secret": True}],
+        lambda c: {"documents": (paperless(c, "GET", "/documents/?page_size=1") or {}).get("count", 0)},
+        "docs/integrations.md#paperless-ngx")
+_svc_filter("paperless", "paperless")
+TOOL_GATES.append(lambda data, conv_id, name, args: (
+    {"ok": False, "error": "Your documents are the owner's."}, "✗ Documents are the owner's")
+    if name == "paperless" and "profile_of" in globals() and profile_of(data)["role"] != "owner" else None)
+SERVER_TOOLS["paperless"] = (tool_paperless, _fn(
+    "paperless", "The user's scanned documents (Paperless-ngx): action=search (query: words in the text, e.g. 'furnace "
+                 "warranty'), read (id: the document's text), show (id: on the TV/projector, room), upload (image=image:<id> "
+                 "from this chat, title: files it into Paperless).",
+    {"action": _p("search | read | show | upload"), "query": _p("For search"), "id": _p("For read/show", "integer"),
+     "image": _p("For upload: image:<id>"), "title": _p("For upload/show"), "room": _p("For show"),
+     "max_chars": _p("For read", "integer")},
+    ["action"]))
+CHANGING_TOOLS.add("paperless")
+TOOL_GROUPS["paperless"] = ["paperless"]
+TOOL_TRIGGERS["paperless"] = re.compile(r"\b(paperless|document|documents|bill|bills|invoice|receipt|letter|warranty|"
+                                        r"manual|scan(ned)?|tax|contract|insurance)\b", re.I)
+
+
+def _paperless_routes(routes, cfg, chats):
+    @routes.add("GET", R(r"/paperless/(\d{1,9})\.png"))     # a document's preview, for the screens
+    def get_doc_thumb(self, path, m):
+        try:
+            c = svc_need("paperless")
+            data, ctype = paperless(c, "GET", f"/documents/{m.group(1)}/thumb/", raw=True)
+        except Exception as e:   # noqa: BLE001
+            return self.send_json(502, {"error": str(e)[:200]})
+        self.send_response(200)
+        self.send_header("Content-Type", ctype or "image/webp")
+        self.send_header("Content-Length", str(len(data)))
+        self.end_headers()
+        self.wfile.write(data)
+
+
+EXTRA_ROUTES.append(_paperless_routes)
+
+
+# ---- Forgejo / Gitea: your own Git server ------------------------------------------------------------------------------------
+def forge(c, method, path, body=None):
+    return svc_http(method, c["url"] + "/api/v1" + path, headers={"Authorization": "token " + c["token"]}, body=body)
+
+
+def tool_forge(args):
+    c = svc_need("forgejo")
+    action = str(args.get("action") or "repos").lower()
+    repo = str(args.get("repo") or "").strip().strip("/")
+    if action == "repos":
+        r = forge(c, "GET", "/user/repos?limit=50") or []
+        return {"repos": [{"repo": x.get("full_name"), "private": x.get("private"), "updated": str(x.get("updated_at"))[:10]}
+                          for x in r]}, f"{len(r)} repositories"
+    if not re.fullmatch(r"[\w.-]+/[\w.-]+", repo):
+        raise ValueError("repo: owner/name")
+    info = forge(c, "GET", f"/repos/{repo}") or {}
+    main = info.get("default_branch") or "main"
+    path = str(args.get("path") or "").strip("/")
+    if action == "read":
+        r = forge(c, "GET", f"/repos/{repo}/contents/{urllib.parse.quote(path)}?ref={urllib.parse.quote(args.get('ref') or main)}")
+        if isinstance(r, list):
+            return {"folder": path or "/", "items": [{"name": x["name"], "type": x["type"]} for x in r]}, f"Listed {repo}/{path}"
+        text = base64.b64decode(r.get("content") or "").decode("utf-8", "replace")
+        return {"path": path, "text": text[:60000]}, f"Read {repo}/{path}"
+    if action == "issues":
+        r = forge(c, "GET", f"/repos/{repo}/issues?state=open&type=issues&limit=30") or []
+        return {"issues": [{"number": i["number"], "title": i["title"], "by": (i.get("user") or {}).get("login")} for i in r]}, \
+            f"{len(r)} open issue(s)"
+    if action == "open_issue":
+        r = forge(c, "POST", f"/repos/{repo}/issues", {"title": str(args.get("title") or "")[:200],
+                                                        "body": str(args.get("body") or "")[:60000]})
+        return {"number": r.get("number"), "url": r.get("html_url")}, f"Opened issue #{r.get('number')}"
+    if action == "commit":
+        # never straight to the main branch: a branch of Stella's own, then a pull request to review
+        branch = "stella/" + re.sub(r"[^\w.-]+", "-", str(args.get("branch") or time.strftime("%Y%m%d-%H%M")))[:50]
+        files = args.get("files") or ([{"path": path, "content": args.get("content")}] if path else [])
+        if not files:
+            raise ValueError("files: [{path, content}]")
+        made = False
+        for f in files[:30]:
+            fp = str(f.get("path") or "").strip("/")
+            body = {"content": base64.b64encode(str(f.get("content") or "").encode()).decode(),
+                    "message": str(args.get("message") or "Changes by Stella")[:300]}
+            try:
+                cur = forge(c, "GET", f"/repos/{repo}/contents/{urllib.parse.quote(fp)}?ref={urllib.parse.quote(branch if made else main)}")
+            except RuntimeError:
+                cur = None
+            if made:
+                body["branch"] = branch
+            else:
+                body.update(branch=main, new_branch=branch)
+            if isinstance(cur, dict) and cur.get("sha"):
+                forge(c, "PUT", f"/repos/{repo}/contents/{urllib.parse.quote(fp)}", {**body, "sha": cur["sha"]})
+            else:
+                forge(c, "POST", f"/repos/{repo}/contents/{urllib.parse.quote(fp)}", body)
+            made = True
+        pr = forge(c, "POST", f"/repos/{repo}/pulls", {"title": str(args.get("message") or "Changes by Stella")[:200],
+                                                        "head": branch, "base": main,
+                                                        "body": str(args.get("body") or "Made by Stella. Review before merging.")})
+        timeline_add("forge", f"Pull request on {repo}", f"#{pr.get('number')} {branch}")
+        return {"branch": branch, "pull_request": pr.get("number"), "url": pr.get("html_url")}, \
+            f"Opened pull request #{pr.get('number')} on {repo}"
+    raise ValueError("action: repos, read, issues, open_issue, commit")
+
+
+service("forgejo", "Forgejo / Gitea", "Stella works with repositories on your own Git server: reads code, lists and "
+        "opens issues, and proposes changes as a pull request on a branch of her own (never straight to your main "
+        "branch).",
+        [{"name": "url", "label": "Address", "placeholder": "http://192.168.1.10:3000"},
+         {"name": "token", "label": "Access token (Settings → Applications; repository and issue read/write)", "secret": True}],
+        lambda c: {"user": (forge(c, "GET", "/user") or {}).get("login", "")}, "docs/integrations.md#forgejo--gitea")
+_svc_filter("forgejo", "forge")
+SERVER_TOOLS["forge"] = (tool_forge, _fn(
+    "forge", "The user's own Git server (Forgejo/Gitea). action=repos, read (repo=owner/name, path: a file or folder, "
+             "optional ref), issues, open_issue (title, body), commit (files=[{path, content}] or path+content, message: "
+             "goes to a new branch and opens a pull request; never to the main branch).",
+    {"action": _p("repos | read | issues | open_issue | commit"), "repo": _p("owner/name"), "path": _p("A file or folder"),
+     "ref": _p("Branch or tag (optional)"), "content": _p("For commit: the whole file"),
+     "files": {"type": "array", "items": {"type": "object", "properties": {"path": {"type": "string"},
+                                                                          "content": {"type": "string"}}}},
+     "message": _p("For commit: what changed"), "title": _p("For open_issue"), "body": _p("For open_issue / the pull request"),
+     "branch": _p("For commit: a name for the branch (optional)")},
+    ["action"]))
+CHANGING_TOOLS.add("forge")
+OUTSIDE_TOOLS.add("forge")
+TOOL_GROUPS["forge"] = ["forge"]
+TOOL_TRIGGERS["forge"] = re.compile(r"\b(forgejo|gitea|git server|repo|repository|pull request|issue|commit|branch)\b", re.I)
+# ---- Making things (0.47): 3D printers (OctoPrint / Moonraker), images (ComfyUI), the Mocap Trainer S link ----------
+#
+# 3D printer: Stella checks the printer (state, temperatures, progress, time left), shows its camera on the screens,
+# pauses, resumes or cancels, and prints. Printing a part she designed in CAD mode slices its STL first with
+# PrusaSlicer (or SuperSlicer) on this server, using the slicer profile you exported for your printer. Starting a
+# print always asks first (it heats up and moves); cancelling never does.
+#
+# ComfyUI: Stella makes pictures on your own graphics card (concept art, textures for the 3D Modeler, ideas) with
+# the checkpoints you have in ComfyUI. The pictures land in the chat like photos and can go on the screens.
+#
+# Mocap Trainer S: your movement app sends the clips it records (.vrma) straight to Stella's avatar, with when to
+# play them and which moods they fit (docs/mocap-link.md). Stella then plays them on every avatar screen.
+
+# ---- 3D printer ----------------------------------------------------------------------------------------------------------
+def _printer_get(c, path, **kw):
+    if c["kind"] == "octoprint":
+        return svc_http("GET", c["url"] + path, headers={"X-Api-Key": c.get("key", "")}, **kw)
+    return svc_http("GET", c["url"] + path, headers={"X-Api-Key": c["key"]} if c.get("key") else {}, **kw)
+
+
+def _printer_post(c, path, body=None, form=None):
+    h = {"X-Api-Key": c["key"]} if c.get("key") else {}
+    return svc_http("POST", c["url"] + path, headers=h, body=body if form is None else None, form=form)
+
+
+def printer_status(c=None):
+    c = c or svc_need("printer")
+    if c["kind"] == "octoprint":
+        try:
+            p = _printer_get(c, "/api/printer") or {}
+        except RuntimeError as e:
+            if "409" in str(e):
+                return {"state": "not connected to the printer", "printing": False}
+            raise
+        j = _printer_get(c, "/api/job") or {}
+        t = p.get("temperature") or {}
+        prog = j.get("progress") or {}
+        left = prog.get("printTimeLeft")
+        return {"state": (p.get("state") or {}).get("text", ""), "printing": bool(((p.get("state") or {}).get("flags") or {}).get("printing")),
+                "file": ((j.get("job") or {}).get("file") or {}).get("name"),
+                "progress_pct": round(prog.get("completion") or 0, 1), "minutes_left": round(left / 60) if left else None,
+                "nozzle": {k: (t.get("tool0") or {}).get(k) for k in ("actual", "target")},
+                "bed": {k: (t.get("bed") or {}).get(k) for k in ("actual", "target")}}
+    r = (_printer_get(c, "/printer/objects/query?print_stats&display_status&extruder&heater_bed&virtual_sdcard") or {})
+    st = (r.get("result") or {}).get("status") or {}
+    ps, ds = st.get("print_stats") or {}, st.get("display_status") or {}
+    prog = ds.get("progress") or (st.get("virtual_sdcard") or {}).get("progress") or 0
+    dur = ps.get("print_duration") or 0
+    left = (dur / prog - dur) if prog > 0.02 else None
+    return {"state": ps.get("state", ""), "printing": ps.get("state") == "printing", "file": ps.get("filename"),
+            "progress_pct": round(prog * 100, 1), "minutes_left": round(left / 60) if left else None,
+            "nozzle": {"actual": (st.get("extruder") or {}).get("temperature"), "target": (st.get("extruder") or {}).get("target")},
+            "bed": {"actual": (st.get("heater_bed") or {}).get("temperature"), "target": (st.get("heater_bed") or {}).get("target")}}
+
+
+def printer_files(c=None):
+    c = c or svc_need("printer")
+    if c["kind"] == "octoprint":
+        r = _printer_get(c, "/api/files/local?recursive=true") or {}
+        return [f["path"] for f in r.get("files", []) if f.get("type") == "machinecode"][:100]
+    r = _printer_get(c, "/server/files/list?root=gcodes") or {}
+    return [f["path"] for f in (r.get("result") or [])][:100]
+
+
+def slicer_exe():
+    for n in ("prusa-slicer", "PrusaSlicer", "superslicer", "SuperSlicer", "prusa-slicer-console.exe"):
+        p = shutil.which(n)
+        if p:
+            return p
+    return ""
+
+
+def slicer_profile():
+    p = _ext_path(os.path.join("printer", "profile.ini"))
+    return p if os.path.exists(p) else ""
+
+
+def slice_stl(stl):
+    exe = slicer_exe()
+    if not exe:
+        raise RuntimeError("no slicer here: install PrusaSlicer on the server (Linux: sudo apt install prusa-slicer)")
+    if not slicer_profile():
+        raise RuntimeError("no slicer profile yet: in PrusaSlicer, File → Export → Export Config, then upload the .ini "
+                           "in Settings → Integrations → 3D printer")
+    out = os.path.splitext(stl)[0] + ".gcode"
+    _run([exe, "--export-gcode", "--load", slicer_profile(), "--output", out, stl], timeout=900)
+    return out
+
+
+def _cad_stl(workspace):
+    d = CAD.dir(workspace, "exports")
+    stls = sorted(glob.glob(os.path.join(d, "*.stl")), key=os.path.getmtime)
+    if not stls:
+        raise ValueError(f"no STL of {workspace} yet: export it from CAD mode first (format stl)")
+    return stls[-1]
+
+
+def printer_print(c, file="", cad="", gcode_path=""):
+    if cad:
+        gcode_path = slice_stl(_cad_stl(cad))
+    if gcode_path:
+        data = open(gcode_path, "rb").read()
+        name = os.path.basename(gcode_path)
+        if c["kind"] == "octoprint":
+            _printer_post(c, "/api/files/local", form=multipart({"select": "true", "print": "true"},
+                                                                [("file", name, data, "application/octet-stream")]))
+        else:
+            _printer_post(c, "/server/files/upload", form=multipart({"print": "true"},
+                                                                    [("file", name, data, "application/octet-stream")]))
+        return name
+    if not file:
+        raise ValueError("which file? one on the printer (action=files), or cad=<workspace> to print a CAD part")
+    if c["kind"] == "octoprint":
+        _printer_post(c, "/api/files/local/" + urllib.parse.quote(file), {"command": "select", "print": True})
+    else:
+        _printer_post(c, "/printer/print/start?filename=" + urllib.parse.quote(file))
+    return file
+
+
+def tool_printer(args):
+    c = svc_need("printer")
+    action = str(args.get("action") or "status").lower()
+    if action == "status":
+        s = printer_status(c)
+        return s, f"Printer: {s['state']}" + (f", {s['progress_pct']}%" if s.get("printing") else "")
+    if action == "files":
+        return {"files": printer_files(c)}, "Listed the printer's files"
+    if action == "print":
+        name = printer_print(c, str(args.get("file") or ""), str(args.get("cad") or ""))
+        timeline_add("printer", f"Printing {name}")
+        return {"printing": name}, f"Started printing {name}"
+    if action in ("pause", "resume", "cancel"):
+        if c["kind"] == "octoprint":
+            body = {"command": "cancel"} if action == "cancel" else {"command": "pause", "action": action}
+            _printer_post(c, "/api/job", body)
+        else:
+            _printer_post(c, f"/printer/print/{action}")
+        timeline_add("printer", f"Print {action}")
+        return {"done": action}, f"Print {action}d" if action != "cancel" else "Print cancelled"
+    if action == "camera":
+        show, room = show_on_screen({"what": "image", "image": "/printer/camera.jpg", "refresh": 2,
+                                     "title": "3D printer", "room": args.get("room") or ""})
+        return {"showing": "printer camera", "room": room or "all"}, "Showing the printer's camera"
+    raise ValueError("action: status, files, print, pause, resume, cancel, camera")
+
+
+service("printer", "3D printer (OctoPrint or Moonraker)", "Stella checks your 3D printer, shows its camera on the "
+        "screens, pauses or cancels, and prints, including parts she designed in CAD mode (sliced here with PrusaSlicer). "
+        "Starting a print asks you first.",
+        [{"name": "kind", "label": "Printer software", "options": ["octoprint", "moonraker"]},
+         {"name": "url", "label": "Address", "placeholder": "http://octopi.local or http://192.168.1.30:7125"},
+         {"name": "key", "label": "API key (OctoPrint: Settings → Application Keys; Moonraker: only if it needs one)",
+          "secret": True, "optional": True},
+         {"name": "camera", "label": "Camera snapshot address (optional)", "optional": True,
+          "placeholder": "http://octopi.local/webcam/?action=snapshot"}],
+        lambda c: _printer_test(c), "docs/integrations.md#3d-printer")
+
+
+def _printer_test(c):
+    if c.get("kind") not in ("octoprint", "moonraker"):
+        raise ValueError("printer software: octoprint or moonraker")
+    if c["kind"] == "octoprint":
+        v = _printer_get(c, "/api/version") or {}
+        return {"version": v.get("server", "")}
+    v = (_printer_get(c, "/server/info") or {}).get("result") or {}
+    return {"version": v.get("moonraker_version", ""), "klippy": v.get("klippy_state", "")}
+
+
+_svc_filter("printer", "printer")
+APPROVAL_CHECKS.append(lambda name, args: name == "printer" and str((args or {}).get("action") or "").lower() == "print")
+SERVER_TOOLS["printer"] = (tool_printer, _fn(
+    "printer", "The user's 3D printer: action=status (state, temperatures, progress, minutes left), files, print (file "
+               "on the printer, or cad=<CAD workspace> to slice its latest STL export and print it; the user is asked "
+               "first), pause, resume, cancel, camera (its camera on the screens: room).",
+    {"action": _p("status | files | print | pause | resume | cancel | camera"), "file": _p("For print: a file on the printer"),
+     "cad": _p("For print: a CAD workspace to slice and print"), "room": _p("For camera")},
+    ["action"]))
+CHANGING_TOOLS.add("printer")
+TOOL_GROUPS["printer"] = ["printer"]
+TOOL_TRIGGERS["printer"] = re.compile(r"\b(print(er|ing)?|3d print|octoprint|klipper|moonraker|nozzle|filament|bed temp)\b", re.I)
+
+
+def _printer_routes(routes, cfg, chats):
+    @routes.add("GET", "/printer/camera.jpg")
+    def get_printer_cam(self, path, m):
+        c = svc_conf("printer")
+        url = c.get("camera") or (c["url"] + "/webcam/?action=snapshot" if c.get("kind") == "octoprint" else "")
+        if not url:
+            return self.send_json(404, {"error": "the printer has no camera set"})
+        try:
+            data, ctype = svc_http("GET", url, raw=True, timeout=10)
+        except RuntimeError as e:
+            return self.send_json(502, {"error": str(e)})
+        self.send_response(200)
+        self.send_header("Content-Type", ctype or "image/jpeg")
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("Content-Length", str(len(data)))
+        self.end_headers()
+        self.wfile.write(data)
+
+    @routes.add("POST", "/printer/profile")    # the slicer profile (.ini exported from PrusaSlicer)
+    def post_profile(self, path, m):
+        data = self.read_body(5_000_000) or b""
+        if b"=" not in data[:5000] or b"\x00" in data:
+            return self.send_json(400, {"error": "that isn't a slicer config (.ini)"})
+        p = _ext_path(os.path.join("printer", "profile.ini"))
+        os.makedirs(os.path.dirname(p), exist_ok=True)
+        with open(p, "wb") as f:
+            f.write(data)
+        return self.send_json(200, {"ok": True, "slicer": bool(slicer_exe())})
+
+
+EXTRA_ROUTES.append(_printer_routes)
+
+
+# ---- ComfyUI: pictures on your own graphics card ----------------------------------------------------------------------
+COMFY_WORKFLOW = {      # a plain text-to-image graph (ComfyUI's API format); works with SD 1.5, SDXL and similar
+    "3": {"class_type": "KSampler", "inputs": {"seed": 0, "steps": 25, "cfg": 7, "sampler_name": "euler", "scheduler": "normal",
+                                               "denoise": 1, "model": ["4", 0], "positive": ["6", 0], "negative": ["7", 0],
+                                               "latent_image": ["5", 0]}},
+    "4": {"class_type": "CheckpointLoaderSimple", "inputs": {"ckpt_name": ""}},
+    "5": {"class_type": "EmptyLatentImage", "inputs": {"width": 1024, "height": 1024, "batch_size": 1}},
+    "6": {"class_type": "CLIPTextEncode", "inputs": {"text": "", "clip": ["4", 1]}},
+    "7": {"class_type": "CLIPTextEncode", "inputs": {"text": "", "clip": ["4", 1]}},
+    "8": {"class_type": "VAEDecode", "inputs": {"samples": ["3", 0], "vae": ["4", 2]}},
+    "9": {"class_type": "SaveImage", "inputs": {"filename_prefix": "stellai", "images": ["8", 0]}},
+}
+COMFY_NEGATIVE = "blurry, low quality, watermark, text, deformed"
+
+
+def comfy_checkpoints(c=None):
+    c = c or svc_need("comfyui")
+    info = svc_http("GET", c["url"] + "/object_info/CheckpointLoaderSimple") or {}
+    req = (((info.get("CheckpointLoaderSimple") or {}).get("input") or {}).get("required") or {}).get("ckpt_name") or [[]]
+    return list(req[0]) if req and isinstance(req[0], list) else []
+
+
+def comfy_generate(prompt, negative="", width=1024, height=1024, steps=25, seed=None, checkpoint="", task=None):
+    import copy
+    c = svc_need("comfyui")
+    ckpts = comfy_checkpoints(c)
+    if not ckpts:
+        raise RuntimeError("ComfyUI has no checkpoints (put a model in ComfyUI/models/checkpoints)")
+    ck = next((x for x in ckpts if checkpoint and checkpoint.lower() in x.lower()), None) or \
+        next((x for x in ckpts if c.get("checkpoint") and c["checkpoint"].lower() in x.lower()), None) or ckpts[0]
+    wf = copy.deepcopy(COMFY_WORKFLOW)
+    wf["4"]["inputs"]["ckpt_name"] = ck
+    wf["6"]["inputs"]["text"] = str(prompt)[:2000]
+    wf["7"]["inputs"]["text"] = str(negative or COMFY_NEGATIVE)[:1000]
+    wf["5"]["inputs"].update(width=max(256, min(2048, int(width) // 64 * 64)), height=max(256, min(2048, int(height) // 64 * 64)))
+    wf["3"]["inputs"].update(steps=max(1, min(80, int(steps))), seed=int(seed if seed is not None else uuid.uuid4().int % 2**31))
+    pid = (svc_http("POST", c["url"] + "/prompt", body={"prompt": wf, "client_id": "stellai"}) or {}).get("prompt_id")
+    if not pid:
+        raise RuntimeError("ComfyUI didn't take the job")
+    end = time.time() + 900
+    while time.time() < end:
+        h = (svc_http("GET", f"{c['url']}/history/{pid}") or {}).get(pid)
+        if h:
+            if (h.get("status") or {}).get("status_str") == "error":
+                raise RuntimeError("ComfyUI couldn't make it: " + json.dumps((h.get("status") or {}).get("messages", ""))[:200])
+            imgs = [im for out in (h.get("outputs") or {}).values() for im in out.get("images", [])]
+            if imgs:
+                im = imgs[0]
+                q = urllib.parse.urlencode({"filename": im["filename"], "subfolder": im.get("subfolder", ""),
+                                            "type": im.get("type", "output")})
+                data, _ = svc_http("GET", f"{c['url']}/view?{q}", raw=True, timeout=60)
+                iid = uuid.uuid4().hex[:16]
+                if IMAGE_DIR:
+                    with open(os.path.join(IMAGE_DIR, iid + ".jpg"), "wb") as f:
+                        f.write(data)          # a PNG under the photos' name: browsers show it all the same
+                return iid, ck
+        if task:
+            task_check(task, None, "Drawing…")
+        time.sleep(1.5)
+    raise RuntimeError("ComfyUI took too long")
+
+
+def tool_generate_image(args):
+    prompt = str(args.get("prompt") or "").strip()
+    if not prompt:
+        raise ValueError("what should the picture show?")
+    iid, ck = comfy_generate(prompt, args.get("negative") or "", args.get("width") or 1024, args.get("height") or 1024,
+                             args.get("steps") or 25, args.get("seed"), args.get("checkpoint") or "")
+    timeline_add("image", "Made a picture", prompt[:200])
+    if args.get("show_on_screen"):
+        show_on_screen({"what": "image", "image": f"image:{iid}", "title": prompt[:80], "room": args.get("room") or ""})
+    return {"image": f"image:{iid}", "checkpoint": ck}, f"Made a picture\n![{prompt[:60]}](image:{iid})"
+
+
+service("comfyui", "ComfyUI (pictures)", "Stella makes pictures on your own graphics card (concept art, textures, "
+        "ideas) with the checkpoints in your ComfyUI. They land in the chat and can go on the screens.",
+        [{"name": "url", "label": "Address", "placeholder": "http://192.168.1.10:8188"},
+         {"name": "checkpoint", "label": "Preferred checkpoint (part of its name, optional)", "optional": True}],
+        lambda c: {"checkpoints": len(comfy_checkpoints(c))}, "docs/integrations.md#comfyui")
+_svc_filter("comfyui", "generate_image")
+TOOL_GATES.append(lambda data, conv_id, name, args: (
+    {"ok": False, "error": "Making pictures is for adults."}, "✗ Making pictures is for adults")
+    if name == "generate_image" and "profile_of" in globals() and profile_of(data)["role"] in ("kid", "guest") else None)
+SERVER_TOOLS["generate_image"] = (tool_generate_image, _fn(
+    "generate_image", "Make a picture with ComfyUI on the user's graphics card. Write the prompt in English, as a short "
+                      "description with style words (e.g. 'a cozy cyberpunk workshop at night, neon, detailed, digital "
+                      "painting'). It takes from seconds to a few minutes. The picture appears in the chat; "
+                      "show_on_screen=true also puts it on the screens.",
+    {"prompt": _p("What the picture shows, in English"), "negative": _p("What to avoid (optional)"),
+     "width": _p("Pixels (default 1024)", "integer"), "height": _p("Pixels (default 1024)", "integer"),
+     "steps": _p("Quality vs. time, 10-50 (default 25)", "integer"), "seed": _p("Same seed = same picture", "integer"),
+     "checkpoint": _p("Which model (part of its name, optional)"), "show_on_screen": _p("Also put it on the screens", "boolean"),
+     "room": _p("Which room's screen")},
+    ["prompt"]))
+TOOL_GROUPS["generate_image"] = ["generate_image"]
+TOOL_TRIGGERS["generate_image"] = re.compile(r"\b(draw|paint|picture of|image of|illustrat\w*|render|concept art|"
+                                             r"texture|generate (an? )?(image|picture)|make (me )?(an? )?(image|picture))\b", re.I)
+
+
+# ---- Mocap Trainer S: movements recorded on the PC, played by Stella's avatar ----------------------------------------
+MOCAP_MOODS = ("calm", "happy", "excited", "sad", "angry", "shy", "playful", "thinking", "tired", "surprised", "proud",
+               "confused", "loving")
+
+
+def mocap_add(data, name, when, moods, source="Mocap Trainer S"):
+    before = set(_anim_meta())
+    add_animation(data, name, when or "idle", "vrma")
+    meta = _anim_meta()
+    fname = next(iter(set(meta) - before), None) or _clean_name(name or "animation", "vrma")
+    m = meta.get(fname, {})
+    m["moods"] = [x for x in re.split(r"[+,\s]+", str(moods or "").lower()) if x in MOCAP_MOODS]
+    m["source"] = str(source)[:40]
+    m["added"] = _now_ms()
+    meta[fname] = m
+    _save_anim_meta(meta)
+    timeline_add("avatar", f"New movement from {source}: {fname}", ", ".join(m["moods"]))
+    return fname, m
+
+
+def _mocap_context(data):
+    """Stella knows which of her movements fit which moods, so she can pick one that matches how she feels."""
+    try:
+        meta = _anim_meta()
+    except Exception:   # noqa: BLE001
+        return "", ""
+    tagged = [f"{os.path.splitext(k)[0].split('@')[0]} ({', '.join(v['moods'])})" for k, v in meta.items() if v.get("moods")]
+    if not tagged:
+        return "", ""
+    return ("Movements you can play with avatar_gesture, by mood: " + "; ".join(tagged[:40]) +
+            ". Now and then, pick one that fits how you feel about what you're saying."), ""
+
+
+CONTEXT_EXTRAS.append(_mocap_context)
+
+
+def _mocap_routes(routes, cfg, chats):
+    @routes.add("GET", "/mocap")        # what Mocap Trainer S needs to know (docs/mocap-link.md)
+    def get_mocap(self, path, m):
+        meta = _anim_meta()
+        return self.send_json(200, {"link": 1, "accepts": ["vrma"], "max_mb": 60, "when": list(ANIM_WHEN), "moods": list(MOCAP_MOODS),
+                                    "clips": [{"file": k, "when": v.get("when"), "moods": v.get("moods", []),
+                                               "source": v.get("source", "")} for k, v in sorted(meta.items())]})
+
+    @routes.add("POST", "/mocap/clips")  # raw .vrma; ?name=Wave_hello&when=greeting&moods=happy+playful
+    def post_mocap_clip(self, path, m):
+        q = parse_qs(urlparse(self.path).query)
+        try:
+            fname, meta = mocap_add(self.read_body(60_000_000) or b"", q.get("name", ["clip"])[0], q.get("when", [""])[0],
+                                    q.get("moods", [""])[0], q.get("source", ["Mocap Trainer S"])[0])
+        except ValueError as e:
+            return self.send_json(400, {"error": str(e)})
+        return self.send_json(200, {"file": fname, **meta})
+
+    @routes.add("POST", "/mocap/play")   # {"name": "Wave_hello"}: try a clip on every avatar screen right away
+    def post_mocap_play(self, path, m):
+        name = " ".join(str(json_body(self).get("name") or "").split())[:60]
+        if not name:
+            return self.send_json(400, {"error": "which clip?"})
+        AVATAR_BUS.post({"state": "gesture", "text": name, "source": "mocap", "device": "mocap"})
+        return self.send_json(200, {"playing": name})
+
+
+EXTRA_ROUTES.append(_mocap_routes)
+# ---- Home devices over MQTT, music and video, chatting from Matrix or Signal (0.47) ---------------------------------
+#
+# MQTT: sensors, switches and gadgets on your MQTT broker (Mosquitto), without Home Assistant in between. Devices
+# that announce themselves the Home Assistant way (Zigbee2MQTT, ESPHome, Tasmota, Shelly and most others) show up by
+# name, with their state, and Stella can switch, set or press them. Locks, garage doors, alarms and sirens always ask
+# first, like they do through Home Assistant. A small MQTT client is built in (no extra programs).
+#
+# Music and video: Navidrome (or any Subsonic server) and Jellyfin. Stella finds songs, albums, films and episodes,
+# and plays them on the avatar screens; the sound and pictures come through this server (your passwords stay here).
+#
+# Matrix and Signal: chat with Stella from Element or Signal. Only the people you list can talk to her; each one gets
+# a chat of their own in StellAI, under a person's profile if you choose one (a kid stays a kid there too).
+
+import struct as _struct
+
+
+# ---- a small MQTT 3.1.1 client ------------------------------------------------------------------------------------------
+class MQTT:
+    def __init__(self, host, port=1883, user="", password="", client_id=""):
+        self.host, self.port, self.user, self.password = host, int(port), user, password
+        self.cid = client_id or "stellai-" + uuid.uuid4().hex[:8]
+        self.sock, self.lock, self.pid = None, threading.Lock(), 0
+        self.on_message = None
+        self.alive = False
+
+    @staticmethod
+    def _len(n):
+        out = bytearray()
+        while True:
+            b, n = n % 128, n // 128
+            out.append(b | (0x80 if n else 0))
+            if not n:
+                return bytes(out)
+
+    @staticmethod
+    def _str(s):
+        b = s.encode() if isinstance(s, str) else s
+        return _struct.pack("!H", len(b)) + b
+
+    def _send(self, kind, body):
+        with self.lock:
+            self.sock.sendall(bytes([kind]) + self._len(len(body)) + body)
+
+    def _recv_exact(self, n):
+        buf = b""
+        while len(buf) < n:
+            chunk = self.sock.recv(n - len(buf))
+            if not chunk:
+                raise OSError("the MQTT broker closed the connection")
+            buf += chunk
+        return buf
+
+    def _recv(self):
+        head = self._recv_exact(1)[0]
+        mult, n = 1, 0
+        while True:
+            b = self._recv_exact(1)[0]
+            n += (b & 0x7F) * mult
+            mult *= 128
+            if not b & 0x80:
+                break
+        return head, self._recv_exact(n) if n else b""
+
+    def connect(self, timeout=10):
+        self.sock = socket.create_connection((self.host, self.port), timeout=timeout)
+        flags = 0x02 | (0x80 if self.user else 0) | (0x40 if self.password else 0)
+        body = self._str("MQTT") + bytes([4, flags]) + _struct.pack("!H", 60) + self._str(self.cid)
+        if self.user:
+            body += self._str(self.user)
+        if self.password:
+            body += self._str(self.password)
+        self._send(0x10, body)
+        head, rest = self._recv()
+        if head >> 4 != 2 or len(rest) < 2 or rest[1] != 0:
+            codes = {4: "wrong user name or password", 5: "not allowed"}
+            raise RuntimeError("the MQTT broker refused: " + codes.get(rest[1] if len(rest) > 1 else -1, "connection refused"))
+        self.alive = True
+
+    def subscribe(self, *topics):
+        self.pid = self.pid % 65000 + 1
+        self._send(0x82, _struct.pack("!H", self.pid) + b"".join(self._str(t) + b"\x00" for t in topics))
+
+    def publish(self, topic, payload, retain=False):
+        p = payload if isinstance(payload, bytes) else str(payload).encode()
+        self._send(0x30 | (1 if retain else 0), self._str(topic) + p)
+
+    def loop(self):
+        """Reads messages until the connection ends; pings the broker so it stays open."""
+        self.sock.settimeout(30)
+        while self.alive:
+            try:
+                head, body = self._recv()
+            except socket.timeout:
+                self._send(0xC0, b"")
+                continue
+            kind = head >> 4
+            if kind == 3:
+                tl = _struct.unpack("!H", body[:2])[0]
+                topic = body[2:2 + tl].decode("utf-8", "replace")
+                pos = 2 + tl + (2 if head & 0x06 else 0)
+                if self.on_message:
+                    self.on_message(topic, body[pos:], bool(head & 1))
+
+    def close(self):
+        self.alive = False
+        try:
+            self._send(0xE0, b"")
+            self.sock.close()
+        except (OSError, AttributeError):
+            pass
+
+
+MQ = {"client": None, "values": {}, "configs": {}, "lock": threading.Lock(), "thread": None, "error": ""}
+HA_ABBR = {"~": "~", "stat_t": "state_topic", "cmd_t": "command_topic", "val_tpl": "value_template", "uniq_id": "unique_id",
+           "dev_cla": "device_class", "unit_of_meas": "unit_of_measurement", "pl_on": "payload_on", "pl_off": "payload_off",
+           "pl_prs": "payload_press", "pl_lock": "payload_lock", "pl_unlk": "payload_unlock", "pl_open": "payload_open",
+           "pl_cls": "payload_close", "pl_stop": "payload_stop", "avty_t": "availability_topic", "json_attr_t":
+           "json_attributes_topic", "stat_val_tpl": "state_value_template", "min": "min", "max": "max", "ops": "options",
+           "bri_cmd_t": "brightness_command_topic", "dev": "device", "name": "name", "schema": "schema"}
+
+
+def _ha_config(topic, raw):
+    try:
+        c = json.loads(raw)
+    except ValueError:
+        return None
+    if not isinstance(c, dict):
+        return None
+    c = {HA_ABBR.get(k, k): v for k, v in c.items()}
+    base = c.get("~", "")
+    for k, v in list(c.items()):
+        if isinstance(v, str) and k.endswith("_topic"):
+            c[k] = v.replace("~", base) if v.startswith("~") or v.endswith("~") else v
+    parts = topic.split("/")
+    c["_component"] = parts[1] if len(parts) > 2 else "sensor"
+    dev = c.get("device") or {}
+    devname = dev.get("name") if isinstance(dev, dict) else ""
+    nm = c.get("name")
+    c["_name"] = " ".join(x for x in (devname, nm) if x) if nm is not None else (devname or c.get("unique_id") or topic)
+    return c
+
+
+def _mq_message(topic, payload, retained):
+    with MQ["lock"]:
+        if topic.startswith("homeassistant/") and topic.endswith("/config"):
+            if not payload:
+                MQ["configs"].pop(topic, None)
+            else:
+                c = _ha_config(topic, payload.decode("utf-8", "replace"))
+                if c:
+                    MQ["configs"][topic] = c
+            return
+        if len(MQ["values"]) > 5000 and topic not in MQ["values"]:
+            return
+        MQ["values"][topic] = payload[:2000].decode("utf-8", "replace")
+
+
+def mqtt_start():
+    c = svc_conf("mqtt")
+    if not c or not feature_on("mqtt"):
+        return
+    if MQ["client"] and MQ["client"].alive:
+        return
+
+    def run():
+        delay = 5
+        while svc_ready("mqtt"):
+            conf = svc_conf("mqtt")
+            cl = MQTT(conf["host"], conf.get("port") or 1883, conf.get("user", ""), conf.get("password", ""))
+            cl.on_message = _mq_message
+            try:
+                cl.connect()
+                MQ.update(client=cl, error="")
+                cl.subscribe("#")
+                delay = 5
+                cl.loop()
+            except Exception as e:   # noqa: BLE001 - the broker restarted, the network dropped: try again
+                MQ["error"] = str(e)[:200]
+            cl.close()
+            time.sleep(delay)
+            delay = min(300, delay * 2)
+        MQ["client"] = None
+    MQ["thread"] = threading.Thread(target=run, daemon=True, name="mqtt")
+    MQ["thread"].start()
+
+
+EXTRA_STARTUP.append(lambda cfg: mqtt_start())
+
+
+def _template_value(tpl, raw):
+    if not tpl:
+        return raw
+    m = re.search(r"value_json(?:\.(\w+)|\[['\"]([^'\"]+)['\"]\])", tpl)
+    if not m:
+        return raw
+    try:
+        v = json.loads(raw)
+        return v.get(m.group(1) or m.group(2)) if isinstance(v, dict) else raw
+    except ValueError:
+        return raw
+
+
+def mqtt_entities():
+    with MQ["lock"]:
+        configs, values = dict(MQ["configs"]), dict(MQ["values"])
+    out = []
+    for t, c in configs.items():
+        st = c.get("state_topic")
+        raw = values.get(st) if st else None
+        state = _template_value(c.get("value_template") or c.get("state_value_template"), raw) if raw is not None else None
+        if isinstance(state, (dict, list)):
+            state = json.dumps(state)[:120]
+        out.append({"name": c["_name"], "kind": c["_component"], "state": state, "unit": c.get("unit_of_measurement", ""),
+                    "can_set": bool(c.get("command_topic")), "_topic": t})
+    return sorted(out, key=lambda e: (e["kind"], e["name"].lower()))
+
+
+def _mq_find(name):
+    ents = mqtt_entities()
+    want = str(name or "").lower().strip()
+    e = next((x for x in ents if x["name"].lower() == want), None) or next((x for x in ents if want and want in x["name"].lower()), None)
+    if not e:
+        raise ValueError(f"no device called {name}: " + ", ".join(x["name"] for x in ents[:40]))
+    return e, MQ["configs"][e["_topic"]]
+
+
+def mqtt_set(name, value):
+    e, c = _mq_find(name)
+    topic = c.get("command_topic")
+    if not topic:
+        raise ValueError(f"{e['name']} can't be set (it only reports)")
+    v = str(value if value is not None else "").strip()
+    low = v.lower()
+    kind = e["kind"]
+    if kind in ("switch", "light", "fan", "siren", "humidifier"):
+        on = low in ("on", "true", "1", "yes", "turn on")
+        if c.get("schema") == "json":
+            payload = json.dumps({"state": "ON" if on else "OFF"})
+        else:
+            payload = c.get("payload_on", "ON") if on else c.get("payload_off", "OFF")
+    elif kind == "button":
+        payload = c.get("payload_press", "PRESS")
+    elif kind == "lock":
+        payload = c.get("payload_lock", "LOCK") if low in ("lock", "on", "locked") else c.get("payload_unlock", "UNLOCK")
+    elif kind == "cover":
+        payload = {"open": c.get("payload_open", "OPEN"), "close": c.get("payload_close", "CLOSE"),
+                   "stop": c.get("payload_stop", "STOP")}.get(low)
+        if payload is None:
+            raise ValueError("cover: open, close or stop")
+    elif kind == "number":
+        try:
+            n = float(v)
+        except ValueError:
+            raise ValueError("a number")
+        if "min" in c and n < float(c["min"]) or "max" in c and n > float(c["max"]):
+            raise ValueError(f"between {c.get('min')} and {c.get('max')}")
+        payload = v
+    elif kind == "select":
+        opts = c.get("options") or []
+        if opts and v not in opts:
+            raise ValueError("one of: " + ", ".join(opts))
+        payload = v
+    else:
+        payload = v
+    if not MQ["client"] or not MQ["client"].alive:
+        raise RuntimeError("not connected to the MQTT broker" + (f" ({MQ['error']})" if MQ["error"] else ""))
+    MQ["client"].publish(topic, payload)
+    timeline_add("home", f"MQTT: {e['name']} → {payload}", topic)
+    return {"device": e["name"], "sent": payload}
+
+
+def tool_mqtt(args):
+    svc_need("mqtt")
+    action = str(args.get("action") or "list").lower()
+    if action == "list":
+        ents = [{k: v for k, v in e.items() if not k.startswith("_")} for e in mqtt_entities()]
+        q = str(args.get("name") or "").lower()
+        if q:
+            ents = [e for e in ents if q in e["name"].lower()]
+        return {"devices": ents[:150], "connected": bool(MQ["client"] and MQ["client"].alive)}, f"{len(ents)} MQTT device(s)"
+    if action == "state":
+        e, _ = _mq_find(args.get("name"))
+        return {k: v for k, v in e.items() if not k.startswith("_")}, f"{e['name']}: {e['state']}"
+    if action == "set":
+        r = mqtt_set(args.get("name"), args.get("value"))
+        return r, f"{r['device']}: {r['sent']}"
+    raise ValueError("action: list, state, set")
+
+
+def _mqtt_security(name, args):
+    if name != "mqtt" or str((args or {}).get("action") or "") != "set":
+        return False
+    try:
+        e, _ = _mq_find((args or {}).get("name"))
+    except ValueError:
+        return False
+    return e["kind"] in ("lock", "alarm_control_panel", "siren", "cover") and bool(
+        SECURITY_WORDS.search(e["name"]) or e["kind"] in ("lock", "alarm_control_panel"))
+
+
+APPROVAL_CHECKS.append(_mqtt_security)
+
+
+def _mqtt_test(c):
+    cl = MQTT(c["host"], c.get("port") or 1883, c.get("user", ""), c.get("password", ""))
+    cl.connect(timeout=8)
+    cl.close()
+    threading.Timer(1, mqtt_start).start()
+    return {"connected": True}
+
+
+service("mqtt", "MQTT (Zigbee2MQTT, ESPHome, Tasmota…)", "Stella sees and controls the devices on your MQTT broker "
+        "that announce themselves (Zigbee2MQTT, ESPHome, Tasmota, Shelly…), without Home Assistant. Locks, garage doors "
+        "and alarms ask you first.",
+        [{"name": "host", "label": "Broker address (host name or IP)", "placeholder": "192.168.1.10"},
+         {"name": "port", "label": "Port", "placeholder": "1883", "optional": True},
+         {"name": "user", "label": "User name", "optional": True},
+         {"name": "password", "label": "Password", "secret": True, "optional": True}],
+        _mqtt_test, "docs/integrations.md#mqtt")
+_svc_filter("mqtt", "mqtt")
+SERVER_TOOLS["mqtt"] = (tool_mqtt, _fn(
+    "mqtt", "Devices on the user's MQTT broker (Zigbee2MQTT, ESPHome, Tasmota, Shelly…): action=list (optional name to "
+            "filter), state (name), set (name + value: on/off for switches and lights, a number, an option, "
+            "open/close/stop for covers, press for buttons, lock/unlock).",
+    {"action": _p("list | state | set"), "name": _p("The device's name (or part of it)"), "value": _p("For set")},
+    ["action"]))
+CHANGING_TOOLS.add("mqtt")
+TOOL_GROUPS["mqtt"] = ["mqtt"]
+TOOL_TRIGGERS["mqtt"] = re.compile(r"\b(mqtt|zigbee|esphome|tasmota|shelly|sensor|temperature|humidity|switch|plug|"
+                                   r"light|lamp|fan|turn (on|off)|motion|door|window|lock)\b", re.I)
+
+
+# ---- music and video: Navidrome (Subsonic) and Jellyfin --------------------------------------------------------------
+def _subsonic(c, method, **params):
+    import hashlib
+    salt = uuid.uuid4().hex[:10]
+    q = {"u": c["user"], "t": hashlib.md5((c["password"] + salt).encode()).hexdigest(), "s": salt, "v": "1.16.1",
+         "c": "stellai", "f": "json", **params}
+    return f"{c['url']}/rest/{method}?" + urllib.parse.urlencode(q)
+
+
+def subsonic(c, method, **params):
+    r = svc_http("GET", _subsonic(c, method, **params)) or {}
+    r = r.get("subsonic-response") or {}
+    if r.get("status") != "ok":
+        raise RuntimeError("the music server said: " + str((r.get("error") or {}).get("message") or "no"))
+    return r
+
+
+def _jf_headers(c):
+    return {"Authorization": f'MediaBrowser Client="StellAI", Device="StellAI", DeviceId="stellai", Version="1", Token="{c["key"]}"'}
+
+
+def jellyfin(c, path):
+    return svc_http("GET", c["url"] + path, headers=_jf_headers(c))
+
+
+def _jf_user(c):
+    users = jellyfin(c, "/Users") or []
+    u = next((x for x in users if c.get("user") and x.get("Name", "").lower() == c["user"].lower()), None) or \
+        next((x for x in users if (x.get("Policy") or {}).get("IsAdministrator")), None) or (users[0] if users else None)
+    if not u:
+        raise RuntimeError("Jellyfin has no users")
+    return u["Id"]
+
+
+def media_search(query, kind="any", limit=20):
+    out = []
+    if svc_ready("navidrome") and kind in ("any", "music", "song", "album", "artist"):
+        c = svc_conf("navidrome")
+        r = (subsonic(c, "search3", query=query, songCount=limit, albumCount=8, artistCount=5).get("searchResult3") or {})
+        for s in r.get("song", []):
+            out.append({"id": f"navidrome:song:{s['id']}", "kind": "song", "title": s.get("title"), "by": s.get("artist"),
+                        "album": s.get("album"), "seconds": s.get("duration")})
+        for a in r.get("album", []):
+            out.append({"id": f"navidrome:album:{a['id']}", "kind": "album", "title": a.get("name"), "by": a.get("artist"),
+                        "songs": a.get("songCount")})
+    if svc_ready("jellyfin") and kind in ("any", "video", "movie", "episode", "series", "music", "song"):
+        c = svc_conf("jellyfin")
+        types = {"movie": "Movie", "episode": "Episode", "series": "Series", "video": "Movie,Episode,Series",
+                 "music": "Audio,MusicAlbum", "song": "Audio"}.get(kind, "Movie,Episode,Series,Audio,MusicAlbum")
+        q = urllib.parse.urlencode({"searchTerm": query, "Recursive": "true", "IncludeItemTypes": types, "Limit": limit,
+                                    "Fields": "ProductionYear"})
+        for it in (jellyfin(c, f"/Users/{_jf_user(c)}/Items?{q}") or {}).get("Items", []):
+            out.append({"id": f"jellyfin:{it['Type'].lower()}:{it['Id']}", "kind": it["Type"].lower(), "title": it.get("Name"),
+                        "by": it.get("SeriesName") or it.get("AlbumArtist") or "", "year": it.get("ProductionYear")})
+    return out
+
+
+def media_playlist(ref, shuffle=False):
+    """[{src, title, kind}] the screens can play for one search result (an album becomes its songs)."""
+    m = re.fullmatch(r"(navidrome|jellyfin):(\w+):([\w-]{1,80})", str(ref or ""))
+    if not m:
+        raise ValueError("which one? an id from media search, like navidrome:album:…")
+    svc, kind, mid = m.groups()
+    items = []
+    if svc == "navidrome":
+        c = svc_need("navidrome")
+        if kind == "album":
+            for s in (subsonic(c, "getAlbum", id=mid).get("album") or {}).get("song", []):
+                items.append({"src": f"/media/navidrome/{s['id']}", "title": f"{s.get('title')} · {s.get('artist')}", "kind": "audio",
+                              "art": f"/media/art/navidrome/{s.get('coverArt') or s['id']}"})
+        else:
+            s = subsonic(c, "getSong", id=mid).get("song") or {}
+            items.append({"src": f"/media/navidrome/{mid}", "title": f"{s.get('title', '')} · {s.get('artist', '')}", "kind": "audio",
+                          "art": f"/media/art/navidrome/{s.get('coverArt') or mid}"})
+    else:
+        c = svc_need("jellyfin")
+        uid = _jf_user(c)
+        if kind in ("musicalbum", "series", "season"):
+            q = urllib.parse.urlencode({"ParentId": mid, "Recursive": "true", "IncludeItemTypes": "Audio,Episode",
+                                        "SortBy": "ParentIndexNumber,IndexNumber,SortName"})
+            children = (jellyfin(c, f"/Users/{uid}/Items?{q}") or {}).get("Items", [])
+        else:
+            children = [jellyfin(c, f"/Users/{uid}/Items/{mid}") or {}]
+        for it in children[:200]:
+            audio = it.get("Type") == "Audio"
+            items.append({"src": f"/media/jellyfin/{it['Id']}" + ("?audio=1" if audio else ""), "kind": "audio" if audio else "video",
+                          "title": it.get("Name", "") + (f" · {it['SeriesName']}" if it.get("SeriesName") else ""),
+                          "art": f"/media/art/jellyfin/{it['Id']}"})
+    if shuffle:
+        import random
+        random.shuffle(items)
+    return items
+
+
+def tool_media(args):
+    action = str(args.get("action") or "search").lower()
+    if not (svc_ready("navidrome") or svc_ready("jellyfin")):
+        raise RuntimeError("no music or video server is set up (Settings → Integrations)")
+    if action == "search":
+        r = media_search(str(args.get("query") or ""), str(args.get("kind") or "any"))
+        return {"results": r[:30]}, f"Found {len(r)}"
+    if action == "play":
+        ref = args.get("id")
+        if not ref and args.get("query"):
+            found = media_search(str(args["query"]), str(args.get("kind") or "any"))
+            if not found:
+                raise ValueError("nothing matched")
+            ref = found[0]["id"]
+        items = media_playlist(ref, bool(args.get("shuffle")))
+        if not items:
+            raise ValueError("that has nothing to play")
+        show, room = show_on_screen({"what": "media", "items": items, "room": args.get("room") or "",
+                                     "title": items[0]["title"] if len(items) == 1 else str(args.get("title") or "")})
+        return {"playing": len(items), "first": items[0]["title"], "room": room or "all"}, f"Playing {items[0]['title']}"
+    if action == "stop":
+        screen_back(args.get("room") or "")
+        return {"stopped": True}, "Stopped"
+    raise ValueError("action: search, play, stop")
+
+
+service("navidrome", "Navidrome (music)", "Stella finds and plays your own music (Navidrome or any Subsonic server) "
+        "on the avatar screens.",
+        [{"name": "url", "label": "Address", "placeholder": "http://192.168.1.10:4533"},
+         {"name": "user", "label": "User name"}, {"name": "password", "label": "Password", "secret": True}],
+        lambda c: {"ok": bool(subsonic(c, "ping"))}, "docs/integrations.md#navidrome-and-jellyfin")
+service("jellyfin", "Jellyfin (films, shows, music)", "Stella finds and plays your films, episodes and music from "
+        "Jellyfin on the TVs and projectors.",
+        [{"name": "url", "label": "Address", "placeholder": "http://192.168.1.10:8096"},
+         {"name": "key", "label": "API key (Dashboard → API Keys)", "secret": True},
+         {"name": "user", "label": "Whose library (user name, optional)", "optional": True}],
+        lambda c: {"server": (jellyfin(c, "/System/Info") or {}).get("ServerName", "")}, "docs/integrations.md#navidrome-and-jellyfin")
+TOOL_FILTERS.append(lambda data, name: (svc_ready("navidrome") or svc_ready("jellyfin")) if name == "media" else True)
+SERVER_TOOLS["media"] = (tool_media, _fn(
+    "media", "The user's own music and video (Navidrome, Jellyfin): action=search (query, kind: music, song, album, "
+             "movie, episode, series, video), play (id from search, or query; on the avatar screens: room; shuffle), "
+             "stop (room).",
+    {"action": _p("search | play | stop"), "query": _p("What to find"), "kind": _p("music | song | album | movie | episode | series | video"),
+     "id": _p("For play: a search result's id"), "room": _p("Which room's screen"), "shuffle": _p("For play", "boolean"),
+     "title": _p("For play: a title for the screen")},
+    ["action"]))
+TOOL_GROUPS["media"] = ["media"]
+TOOL_TRIGGERS["media"] = re.compile(r"\b(play|music|song|album|artist|playlist|movie|film|episode|series|show|watch|"
+                                    r"listen|jellyfin|navidrome|put on)\b", re.I)
+
+
+def _media_upstream(svc, mid, audio=False):
+    if svc == "navidrome":
+        c = svc_need("navidrome")
+        return _subsonic(c, "stream", id=mid), {}
+    c = svc_need("jellyfin")
+    path = f"/Audio/{mid}/stream?static=true" if audio else f"/Videos/{mid}/stream?static=true"
+    return c["url"] + path, _jf_headers(c)
+
+
+def _media_routes(routes, cfg, chats):
+    @routes.add("GET", R(r"/media/(navidrome|jellyfin)/([\w-]{1,80})"))   # streamed through (seeking works)
+    def get_media(self, path, m):
+        try:
+            url, headers = _media_upstream(m.group(1), m.group(2), "audio=1" in (urlparse(self.path).query or ""))
+        except RuntimeError as e:
+            return self.send_json(404, {"error": str(e)})
+        h = {"User-Agent": "StellAI", **headers}
+        if self.headers.get("Range"):
+            h["Range"] = self.headers["Range"]
+        try:
+            up = urllib.request.urlopen(urllib.request.Request(url, headers=h), timeout=30)
+        except urllib.error.HTTPError as e:
+            return self.send_json(e.code, {"error": "the media server said no"})
+        except (urllib.error.URLError, OSError) as e:
+            return self.send_json(502, {"error": str(e)})
+        with up:
+            self.send_response(up.status)
+            for k in ("Content-Type", "Content-Length", "Content-Range", "Accept-Ranges"):
+                if up.headers.get(k):
+                    self.send_header(k, up.headers[k])
+            self.end_headers()
+            try:
+                while True:
+                    chunk = up.read(256 * 1024)
+                    if not chunk:
+                        break
+                    self.wfile.write(chunk)
+            except (BrokenPipeError, ConnectionResetError):
+                pass
+
+    @routes.add("GET", R(r"/media/art/(navidrome|jellyfin)/([\w-]{1,80})"))
+    def get_art(self, path, m):
+        try:
+            if m.group(1) == "navidrome":
+                data, ctype = svc_http("GET", _subsonic(svc_need("navidrome"), "getCoverArt", id=m.group(2), size=600), raw=True)
+            else:
+                c = svc_need("jellyfin")
+                data, ctype = svc_http("GET", f"{c['url']}/Items/{m.group(2)}/Images/Primary?maxWidth=800",
+                                       headers=_jf_headers(c), raw=True)
+        except RuntimeError as e:
+            return self.send_json(404, {"error": str(e)})
+        self.send_response(200)
+        self.send_header("Content-Type", ctype or "image/jpeg")
+        self.send_header("Cache-Control", "private, max-age=86400")
+        self.send_header("Content-Length", str(len(data)))
+        self.end_headers()
+        self.wfile.write(data)
+
+
+EXTRA_ROUTES.append(_media_routes)
+
+
+# ---- chatting from Matrix and Signal -------------------------------------------------------------------------------------
+CHAT_BRIDGES = {"threads": {}, "matrix_since": "", "seen": set()}
+
+
+def bridge_reply(network, sender, text, people_map):
+    """Runs Stella on one incoming message in that sender's own chat, and returns her answer."""
+    cid = f"{network}-" + re.sub(r"[^\w]", "", hashlib_hex(sender))[:16]
+    ts = _reply_ts(cid)
+    if _reply_conversation(cid) is None:
+        CHATS.sync(0, [{"id": cid, "title": f"{network.capitalize()}: {sender}"[:60], "created_at": ts, "updated_at": ts,
+                        "mode": ""}], [])
+    CHATS.sync(0, [], [{"id": str(uuid.uuid4()), "conv_id": cid, "role": "user", "text": str(text)[:8000], "created_at": ts,
+                        "updated_at": ts, "deleted": False}])
+    data = {"client": "web", "fresh": False, "auto_level": "auto", "via": network,
+            "now_line": "Current time: " + time.strftime("%A %Y-%m-%d %H:%M") + f" (this server's time). The user is "
+                        f"writing from {network.capitalize()}: answer in plain text, no pictures or buttons."}
+    prof = people_map.get(sender)
+    if prof:
+        data["profile"] = prof
+    errors = []
+    start_reply(cid, data, lambda ev: errors.append(ev.get("error")) if ev.get("type") == "done" and ev.get("error") else None)
+    reply = next((m["text"] for m in reversed(_reply_messages(cid)) if m["role"] == "assistant"), "")
+    reply = re.sub(r"!\[[^\]]*\]\(image:[0-9a-f]+\)", "(a picture: open StellAI to see it)", reply)
+    return ("Sorry, something went wrong: " + errors[0]) if errors and not reply else reply
+
+
+def hashlib_hex(s):
+    import hashlib
+    return hashlib.sha256(str(s).encode()).hexdigest()
+
+
+def _allowed(conf):
+    """{sender: profile id or ""} from 'alice:@alice:matrix.org, +15551234567=Sam'."""
+    out = {}
+    for part in re.split(r"[,\n]", conf.get("allowed") or ""):
+        part = part.strip()
+        if not part:
+            continue
+        who, _, person = part.partition("=")
+        pid = ""
+        if person.strip():
+            p = next((x for x in people_settings()["profiles"] if x["name"].lower() == person.strip().lower()), None)
+            pid = p["id"] if p else ""
+        out[who.strip()] = pid
+    return out
+
+
+def matrix(c, method, path, body=None, timeout=40):
+    return svc_http(method, c["url"] + "/_matrix/client/v3" + path, headers={"Authorization": "Bearer " + c["token"]},
+                    body=body, timeout=timeout)
+
+
+def _matrix_loop():
+    me = ""
+    while svc_ready("matrix"):
+        c = svc_conf("matrix")
+        try:
+            if not me:
+                me = (matrix(c, "GET", "/account/whoami") or {}).get("user_id", "")
+            since = CHAT_BRIDGES["matrix_since"]
+            q = urllib.parse.urlencode({"timeout": 30000, **({"since": since} if since else
+                                                              {"filter": json.dumps({"room": {"timeline": {"limit": 1}}})})})
+            r = matrix(c, "GET", f"/sync?{q}", timeout=45) or {}
+            first = not since
+            CHAT_BRIDGES["matrix_since"] = r.get("next_batch", since)
+            allowed = _allowed(c)
+            rooms = r.get("rooms") or {}
+            for rid, inv in (rooms.get("invite") or {}).items():
+                inviter = next((e.get("sender") for e in (inv.get("invite_state") or {}).get("events", [])
+                                if e.get("type") == "m.room.member" and (e.get("content") or {}).get("membership") == "invite"), "")
+                if inviter in allowed:
+                    matrix(c, "POST", f"/join/{urllib.parse.quote(rid)}", {})
+            if first:
+                continue                 # don't answer what was said before StellAI was listening
+            for rid, room in (rooms.get("join") or {}).items():
+                for ev in (room.get("timeline") or {}).get("events", []):
+                    sender, content = ev.get("sender"), ev.get("content") or {}
+                    if ev.get("type") != "m.room.message" or sender == me or content.get("msgtype") != "m.text":
+                        continue
+                    if sender not in allowed or ev.get("event_id") in CHAT_BRIDGES["seen"]:
+                        continue
+                    CHAT_BRIDGES["seen"].add(ev.get("event_id"))
+                    answer = bridge_reply("matrix", sender, content.get("body", ""), allowed)
+                    matrix(c, "PUT", f"/rooms/{urllib.parse.quote(rid)}/send/m.room.message/{uuid.uuid4().hex}",
+                           {"msgtype": "m.text", "body": answer[:30000]})
+        except Exception as e:   # noqa: BLE001
+            log(f"matrix: {e}")
+            time.sleep(15)
+
+
+def _signal_loop():
+    while svc_ready("signal"):
+        c = svc_conf("signal")
+        try:
+            r = svc_http("GET", f"{c['url']}/v1/receive/{urllib.parse.quote(c['number'])}", timeout=40) or []
+            allowed = _allowed(c)
+            for item in r if isinstance(r, list) else []:
+                env = item.get("envelope") or {}
+                sender = env.get("sourceNumber") or env.get("source") or ""
+                msg = (env.get("dataMessage") or {}).get("message")
+                if not msg or sender not in allowed:
+                    continue
+                answer = bridge_reply("signal", sender, msg, allowed)
+                svc_http("POST", f"{c['url']}/v2/send", body={"message": answer[:6000], "number": c["number"],
+                                                              "recipients": [sender]})
+        except Exception as e:   # noqa: BLE001
+            log(f"signal: {e}")
+            time.sleep(15)
+        time.sleep(2)
+
+
+def chat_bridges_start(cfg=None):
+    for sid, fn in (("matrix", _matrix_loop), ("signal", _signal_loop)):
+        t = CHAT_BRIDGES["threads"].get(sid)
+        if svc_ready(sid) and not (t and t.is_alive()):
+            CHAT_BRIDGES["threads"][sid] = threading.Thread(target=fn, daemon=True, name=sid)
+            CHAT_BRIDGES["threads"][sid].start()
+
+
+EXTRA_STARTUP.append(chat_bridges_start)
+
+
+def _matrix_test(c):
+    who = matrix(c, "GET", "/account/whoami") or {}
+    if not who.get("user_id"):
+        raise RuntimeError("the homeserver didn't say who this account is")
+    threading.Timer(1, chat_bridges_start).start()
+    return {"account": who["user_id"]}
+
+
+def _signal_test(c):
+    about = svc_http("GET", c["url"] + "/v1/about") or {}
+    threading.Timer(1, chat_bridges_start).start()
+    return {"version": about.get("version", "")}
+
+
+service("matrix", "Matrix (Element)", "Chat with Stella from Element or any Matrix app. Make an account for her on "
+        "your homeserver, then invite her to an unencrypted room from one of the allowed accounts.",
+        [{"name": "url", "label": "Homeserver address", "placeholder": "https://matrix.example.org"},
+         {"name": "token", "label": "Stella's access token (Element: Settings → Help & About → Access token)", "secret": True},
+         {"name": "allowed", "label": "Who may talk to her (comma-separated; =Name ties one to a person)",
+          "placeholder": "@you:example.org, @kid:example.org=Sam"}],
+        _matrix_test, "docs/integrations.md#matrix-and-signal")
+service("signal", "Signal", "Chat with Stella from Signal, through a signal-cli REST API container with its own "
+        "phone number.",
+        [{"name": "url", "label": "signal-cli REST API address", "placeholder": "http://192.168.1.10:8080"},
+         {"name": "number", "label": "Stella's Signal number", "placeholder": "+15551234567"},
+         {"name": "allowed", "label": "Who may talk to her (numbers, comma-separated; =Name ties one to a person)",
+          "placeholder": "+15557654321, +15550001111=Sam"}],
+        _signal_test, "docs/integrations.md#matrix-and-signal")
 # ----------------------------------------------------------------------------- main
 def parse_args(argv=None):
     p = argparse.ArgumentParser(description="StellAI hub: speech-to-text and chat sync")
