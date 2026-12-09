@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# Built by server/build_hub.py from server/hub/*.py, webchat.html and avatar.js: edit those, then run
+# Built by server/build_hub.py from server/hub/*.py, server/webchat/ and avatar.js: edit those, then run
 # `python3 server/build_hub.py`. (Kept as one file because installed servers update by downloading it.)
 """
 StellAI hub: speech-to-text and chat sync for the StellAI phone app.
@@ -1156,6 +1156,200 @@ def key_ok(given: str, expected: str) -> bool:
     return hmac.compare_digest(given.encode(), expected.encode())
 
 
+# ---- Small, dependency-free cryptography (0.43) ---------------------------------------------------------------------
+# Pure Python, so every install (Linux, Windows app, Proxmox) has it without extra packages:
+#   ChaCha20-Poly1305 (RFC 8439): encrypts the server's stored secrets (mail and MCP passwords, sign-ins, voiceprints).
+#   Ed25519 (RFC 8032): checks release signatures, and makes the key that signs them.
+# Both are the RFCs' reference algorithms, checked against the RFCs' test vectors in tests/test_security.py. They are
+# slow-ish (kilobytes, not gigabytes), which is fine for what they're used for here.
+# ---- release signatures (the StellAI window loads this block from the installed hub: keep it self-contained) ----
+import hashlib as _hashlib
+import struct as _struct
+
+
+def _chacha_block(key, counter, nonce):
+    def rotl(v, c):
+        return ((v << c) & 0xFFFFFFFF) | (v >> (32 - c))
+
+    def qr(s, a, b, c, d):
+        s[a] = (s[a] + s[b]) & 0xFFFFFFFF
+        s[d] = rotl(s[d] ^ s[a], 16)
+        s[c] = (s[c] + s[d]) & 0xFFFFFFFF
+        s[b] = rotl(s[b] ^ s[c], 12)
+        s[a] = (s[a] + s[b]) & 0xFFFFFFFF
+        s[d] = rotl(s[d] ^ s[a], 8)
+        s[c] = (s[c] + s[d]) & 0xFFFFFFFF
+        s[b] = rotl(s[b] ^ s[c], 7)
+    init = [0x61707865, 0x3320646E, 0x79622D32, 0x6B206574] + list(_struct.unpack("<8I", key)) + [counter] + \
+        list(_struct.unpack("<3I", nonce))
+    s = init[:]
+    for _ in range(10):
+        qr(s, 0, 4, 8, 12)
+        qr(s, 1, 5, 9, 13)
+        qr(s, 2, 6, 10, 14)
+        qr(s, 3, 7, 11, 15)
+        qr(s, 0, 5, 10, 15)
+        qr(s, 1, 6, 11, 12)
+        qr(s, 2, 7, 8, 13)
+        qr(s, 3, 4, 9, 14)
+    return _struct.pack("<16I", *[(x + y) & 0xFFFFFFFF for x, y in zip(s, init)])
+
+
+def chacha20(key, counter, nonce, data):
+    out = bytearray()
+    for i in range(0, len(data), 64):
+        block = _chacha_block(key, counter + i // 64, nonce)
+        out += bytes(a ^ b for a, b in zip(data[i:i + 64], block))
+    return bytes(out)
+
+
+def poly1305(key, msg):
+    r = int.from_bytes(key[:16], "little") & 0x0FFFFFFC0FFFFFFC0FFFFFFC0FFFFFFF
+    s = int.from_bytes(key[16:], "little")
+    p = (1 << 130) - 5
+    acc = 0
+    for i in range(0, len(msg), 16):
+        n = int.from_bytes(msg[i:i + 16] + b"\x01", "little")
+        acc = (acc + n) * r % p
+    return ((acc + s) & ((1 << 128) - 1)).to_bytes(16, "little")
+
+
+def _aead_mac(otk, aad, ct):
+    pad = lambda b: b + b"\x00" * (-len(b) % 16)
+    return poly1305(otk, pad(aad) + pad(ct) + _struct.pack("<QQ", len(aad), len(ct)))
+
+
+def aead_encrypt(key, nonce, plaintext, aad=b""):
+    otk = _chacha_block(key, 0, nonce)[:32]
+    ct = chacha20(key, 1, nonce, plaintext)
+    return ct + _aead_mac(otk, aad, ct)
+
+
+def aead_decrypt(key, nonce, data, aad=b""):
+    import hmac as _hmac
+    ct, tag = data[:-16], data[-16:]
+    otk = _chacha_block(key, 0, nonce)[:32]
+    if not _hmac.compare_digest(_aead_mac(otk, aad, ct), tag):
+        raise ValueError("wrong key, or the data was changed")
+    return chacha20(key, 1, nonce, ct)
+
+
+# Ed25519 (RFC 8032 §6, the reference Python, tidied)
+_ED_P = 2 ** 255 - 19
+_ED_L = 2 ** 252 + 27742317777372353535851937790883648493
+_ED_D = -121665 * pow(121666, _ED_P - 2, _ED_P) % _ED_P
+_ED_SQRT_M1 = pow(2, (_ED_P - 1) // 4, _ED_P)
+
+
+def _ed_add(P, Q):
+    A = (P[1] - P[0]) * (Q[1] - Q[0]) % _ED_P
+    B = (P[1] + P[0]) * (Q[1] + Q[0]) % _ED_P
+    C = 2 * P[3] * Q[3] * _ED_D % _ED_P
+    D = 2 * P[2] * Q[2] % _ED_P
+    E, F, G, H = B - A, D - C, D + C, B + A
+    return (E * F % _ED_P, G * H % _ED_P, F * G % _ED_P, E * H % _ED_P)
+
+
+def _ed_mul(s, P):
+    Q = (0, 1, 1, 0)
+    while s > 0:
+        if s & 1:
+            Q = _ed_add(Q, P)
+        P = _ed_add(P, P)
+        s >>= 1
+    return Q
+
+
+def _ed_equal(P, Q):
+    return (P[0] * Q[2] - Q[0] * P[2]) % _ED_P == 0 and (P[1] * Q[2] - Q[1] * P[2]) % _ED_P == 0
+
+
+def _ed_recover_x(y, sign):
+    if y >= _ED_P:
+        return None
+    x2 = (y * y - 1) * pow(_ED_D * y * y + 1, _ED_P - 2, _ED_P)
+    if x2 == 0:
+        return None if sign else 0
+    x = pow(x2, (_ED_P + 3) // 8, _ED_P)
+    if (x * x - x2) % _ED_P != 0:
+        x = x * _ED_SQRT_M1 % _ED_P
+    if (x * x - x2) % _ED_P != 0:
+        return None
+    if (x & 1) != sign:
+        x = _ED_P - x
+    return x
+
+
+_ED_GY = 4 * pow(5, _ED_P - 2, _ED_P) % _ED_P
+_ED_GX = _ed_recover_x(_ED_GY, 0)
+_ED_G = (_ED_GX, _ED_GY, 1, _ED_GX * _ED_GY % _ED_P)
+
+
+def _ed_compress(P):
+    zinv = pow(P[2], _ED_P - 2, _ED_P)
+    x, y = P[0] * zinv % _ED_P, P[1] * zinv % _ED_P
+    return int.to_bytes(y | ((x & 1) << 255), 32, "little")
+
+
+def _ed_decompress(s):
+    if len(s) != 32:
+        return None
+    y = int.from_bytes(s, "little")
+    sign = y >> 255
+    y &= (1 << 255) - 1
+    x = _ed_recover_x(y, sign)
+    return None if x is None else (x, y, 1, x * y % _ED_P)
+
+
+def _ed_h(m):
+    return int.from_bytes(_hashlib.sha512(m).digest(), "little")
+
+
+def _ed_secret_expand(seed):
+    h = _hashlib.sha512(seed).digest()
+    a = int.from_bytes(h[:32], "little")
+    a &= (1 << 254) - 8
+    a |= 1 << 254
+    return a, h[32:]
+
+
+def ed25519_public(seed):
+    a, _ = _ed_secret_expand(seed)
+    return _ed_compress(_ed_mul(a, _ED_G))
+
+
+def ed25519_sign(seed, msg):
+    a, prefix = _ed_secret_expand(seed)
+    A = _ed_compress(_ed_mul(a, _ED_G))
+    r = _ed_h(prefix + msg) % _ED_L
+    Rs = _ed_compress(_ed_mul(r, _ED_G))
+    h = _ed_h(Rs + A + msg) % _ED_L
+    return Rs + int.to_bytes((r + h * a) % _ED_L, 32, "little")
+
+
+def ed25519_verify(public, msg, signature):
+    if len(public) != 32 or len(signature) != 64:
+        return False
+    A = _ed_decompress(public)
+    R = _ed_decompress(signature[:32])
+    if A is None or R is None:
+        return False
+    s = int.from_bytes(signature[32:], "little")
+    if s >= _ED_L:
+        return False
+    h = _ed_h(signature[:32] + public + msg) % _ED_L
+    return _ed_equal(_ed_mul(s, _ED_G), _ed_add(R, _ed_mul(h, A)))
+
+
+def release_signature_ok(public_b64, manifest, sig_text):
+    """True when sig_text (base64) is the release key's signature of the checksum list."""
+    import base64 as _b64
+    try:
+        return ed25519_verify(_b64.b64decode(public_b64), manifest, _b64.b64decode(sig_text.strip()))
+    except (ValueError, TypeError):
+        return False
+
+# ---- end release signatures ----
 # ----------------------------------------------------------------------------- Server tools
 # Tools Stella can call that run here on the server (the phone app forwards them).
 # Calculator and electronics helpers are exact; diagrams are rendered to PNG.
@@ -5827,6 +6021,10 @@ FEATURES_DEFAULT = {
     "cameras": True,
     "people": True,          # 0.42: voice ID and profiles (owner, adults, kids, guests)
     "mail": True,            # email (IMAP/SMTP) and calendars (CalDAV), no Google
+    "training": True,        # 0.43: training her personality (LoRA)
+    "model_guard": True,     # testing a new model before keeping it
+    "offsite": True,         # encrypted copies of backups somewhere else
+    "problems": True,        # the problems page and the monthly "what's outdated" check
 }
 FEATURE_LABELS = {
     "mcp": "MCP servers", "agent_reach": "Agent Reach (YouTube, Reddit, X…)", "reverse_engineer": "Reverse Engineer mode",
@@ -5839,6 +6037,8 @@ FEATURE_LABELS = {
     "trace_learning": "Learning from history", "home": "Home (Home Assistant, presence, routines, rooms)",
     "cameras": "Cameras and doorbell",
     "people": "Voice ID and profiles", "mail": "Email and calendars (IMAP, CalDAV)",
+    "training": "Personality training", "model_guard": "Test a new model before keeping it",
+    "offsite": "Off-site backup copies", "problems": "Problems page and update check",
 }
 EXT = {"ready": False, "lock": threading.Lock()}
 def _ext_path(name):
@@ -5847,22 +6047,36 @@ def _ext_path(name):
 
 def _read_json(name, default):
     try:
-        with open(_ext_path(name), encoding="utf-8") as f:
-            v = json.load(f)
-            return v if isinstance(v, type(default)) else default
-    except (OSError, ValueError):
+        with open(_ext_path(name), "rb") as f:
+            raw = f.read()
+    except OSError:
+        return default
+    try:
+        if raw.startswith(SECRET_MAGIC):          # an encrypted secrets file (54_security.py)
+            try:
+                raw = secret_decrypt(raw)
+            except (ValueError, OSError) as e:
+                SECRETS["error"] = f"{name} can't be read with this server's key ({e})"
+                log(f"security: {SECRETS['error']}")
+                return default
+        v = json.loads(raw.decode("utf-8"))
+        return v if isinstance(v, type(default)) else default
+    except ValueError:
         return default
 
 
 def _write_json(name, data, private=False):
     path = _ext_path(name)
+    text = json.dumps(data, indent=1).encode("utf-8")
+    if name in SECRET_FILES:
+        text, private = secret_encrypt(text), True
     if private:
         fd = os.open(path + ".tmp", os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-        f = os.fdopen(fd, "w", encoding="utf-8")
+        f = os.fdopen(fd, "wb")
     else:
-        f = open(path + ".tmp", "w", encoding="utf-8")
+        f = open(path + ".tmp", "wb")
     with f:
-        json.dump(data, f, indent=1)
+        f.write(text)
     os.replace(path + ".tmp", path)
 
 
@@ -12339,8 +12553,13 @@ def latest_release(repo, token=""):
     url = next((a.get("browser_download_url") for a in info.get("assets") or [] if a.get("name") == MANIFEST_NAME), "")
     if not url:
         raise RuntimeError(f"release {tag} has no {MANIFEST_NAME} (made before 0.39.0); waiting for a newer release")
+    manifest = _fetch(url, token)
+    if release_public_key():            # signed releases (0.43): the checksum list must carry our key's signature
+        sig_url = next((a.get("browser_download_url") for a in info.get("assets") or []
+                        if a.get("name") == SIGNATURE_NAME), "")
+        check_release_signature(tag, manifest, _fetch(sig_url, token).decode("ascii", "replace") if sig_url else "")
     sums = {}
-    for line in _fetch(url, token).decode("utf-8", "replace").splitlines():
+    for line in manifest.decode("utf-8", "replace").splitlines():
         parts = line.split()
         if len(parts) == 2 and re.fullmatch(r"[0-9a-f]{64}", parts[0]):
             sums[parts[1].lstrip("*")] = parts[0]
@@ -15047,7 +15266,7 @@ def _game_self_test():
 
 EXTRA_SELF_TESTS.append(_game_self_test)
 # ----------------------------------------------------------------------------- desktop web chat
-# The page is kept in server/webchat.html; build_hub.py puts it here.
+# The page is kept in server/webchat/ (page.html, style.css, NN_*.js); build_hub.py joins it and puts it here.
 WEBCHAT_HTML = r"""<!doctype html>
 <html lang="en">
 <head>
@@ -15776,34 +15995,11 @@ function truncateFrom(id) {
 
 // Simple requests (the time, sums, lists, reminders) are answered by the server at once, without the model.
 // Only for a message just sent (not Retry: a reminder mustn't be set twice).
-async function quickAnswer(convId) {
-  const last = msgsOf(convId).filter(m => m.role === "user").pop();
-  const text = last ? last.text.trim() : "";
-  if (!text || text.length > 140 || text.includes("\n")) return null;
-  const now = new Date(), off = -now.getTimezoneOffset(), pad = n => String(Math.abs(n)).padStart(2, "0");
-  const iso = `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}T${pad(now.getHours())}:${pad(now.getMinutes())}:${pad(now.getSeconds())}` +
-    `${off >= 0 ? "+" : "-"}${pad(Math.floor(Math.abs(off) / 60))}:${pad(Math.abs(off) % 60)}`;
-  try { const r = await api("/quick", { method: "POST", json: { text, now: iso } }); return r && r.reply ? r.reply : null; } catch { return null; }
-}
 
 const AUTO_CHOICES = ["general", "programmer", "electronics", "cad", "pcb", "modeler", "writer", "tutor", "brainstorm"];
-async function autoMode(convId, fresh) {
-  const forced = S.forced.get(convId) || ""; S.forced.delete(convId);
-  if (!fresh && !forced) return modeById(S.auto.get(convId) || "general");
-  const last = msgsOf(convId).filter(m => m.role === "user").pop();
-  const text = last ? last.text.replace(PHOTO, "").trim() : "";
-  let r;
-  try { r = await api("/route", { method: "POST", json: { chat_id: convId, text, level: store.get("autoModes", "auto"), forced, current: S.auto.get(convId) || null } }); }
-  catch { return modeById(S.auto.get(convId) || "general"); }
-  S.auto.set(convId, r.mode);
-  if (r.switched || forced) addMsg(convId, "tool", "⇄ Auto: " + modeById(r.mode).name + (r.reason ? " (" + r.reason + ")" : ""));
-  else if (r.suggest) addMsg(convId, "tool", "⇄ Suggest: " + r.suggest_name + " (pick it below to redo)");
-  return modeById(r.mode);
-}
 // ---------------------------------------------------------------- replies run on the server
 // The server does the whole reply (quick answers, Auto mode, the model, tools, continuing) and streams events;
 // this page shows them, and answers when the server needs the user (an OK for a GitHub commit).
-const serverRuns = () => (PROMPTS.features || []).includes("server_replies");
 function isoNow() {
   const now = new Date(), off = -now.getTimezoneOffset(), pad = n => String(Math.abs(n)).padStart(2, "0");
   return `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}T${pad(now.getHours())}:${pad(now.getMinutes())}:${pad(now.getSeconds())}` +
@@ -15875,162 +16071,10 @@ async function runOnServer(convId, photos, voice = false, fresh = false) {
     if (usedNotes) loadMeta();
   }
 }
-async function run(convId, photos, voice = false, fresh = false) {
-  if (serverRuns()) return runOnServer(convId, photos, voice, fresh);
-  S.continued = 0;
-  S.busy = true; S.error = null; S.stopRequested = false; S.status = "Contacting server…"; renderBar(); renderMsgs();
-  SPEAK.cancel(); SPEAK.newReply(); postAvatar({ state: "thinking", voice });
-  const turn = []; const projectId = (S.convs.get(convId).project_id || "");
-  try {
-    // (not in Writer, Tutor, Brainstorm or custom modes, where "what time is it?" may be part of the story)
-    const quick = fresh && !photos.length && ["general", "programmer", "electronics"].includes(curMode().id) ? await quickAnswer(convId) : null;
-    if (quick) {
-      if (AVATAR_MODE) { SPEAK.begin(); SPEAK.feed(quick, true); avatarCaption(quick); if (AV.avatar) AV.avatar.react(quick); }
-      postAvatar({ state: "reply", text: quick });
-      addMsg(convId, "assistant", quick);
-      return;
-    }
-    // Auto mode: a General chat picks the mode that fits this message (instant keyword check on the server)
-    const auto = (S.convs.get(convId).mode || "general") === "general" && store.get("autoModes", "auto") !== "off";
-    let amode = auto ? await autoMode(convId, fresh) : null;
-    let p = await prepare(convId, photos.length, voice, amode, auto);
-    if (p.needsRefresh && !S.stopRequested) {
-      S.status = "Refreshing context…"; renderBar();
-      try { if (await compact(convId, 2)) { p = await prepare(convId, photos.length, voice, amode, auto); renderMsgs(); } } catch (e) { notice("Couldn't refresh the context: " + e.message); }
-    }
-    if (p.info) S.context = p.info;
-    const st = S.sticky.get(convId) || new Set(); p.tools.forEach(t => st.add(t.function.name)); S.sticky.set(convId, st);
-    // newest message with photos goes to the model as images
-    let hist = p.history.map(h => ({ role: h.role, content: h.content }));
-    const lastUser = p.history.map(h => h.role).lastIndexOf("user");
-    if (lastUser >= 0 && photos.length) {
-      const block = (hist[lastUser].content.match(/^\[Automatic context[\s\S]*?\[End of context\]\n\n/) || [""])[0];
-      const parts = [{ type: "text", text: block + ((p.history[lastUser]._text.replace(PHOTO, "").trim() || "(The user sent a photo.)") + " " + (p.history[lastUser]._text.match(PHOTO) || []).map(t => "[photo " + t.match(/image:([0-9a-f]{16})/)[1] + "]").join(" ")).trim() }];
-      for (const ph of photos) parts.push({ type: "image_url", image_url: { url: ph.dataUrl } });
-      hist[lastUser] = { role: "user", content: parts };
-    }
-    const thinking = p.think;
-    // Qwen's recommended sampling for Qwen3.5 (model card); a mode's creativity overrides temperature
-    const code = ["programmer", "electronics", "modeler", "cad", "pcb"].includes(p.mode.id);
-    for (let round = 0; round < 6; round++) {
-      S.status = "Contacting server…"; renderBar();
-      const body = { model: "local", stream: true, messages: [{ role: "system", content: p.system }, ...hist, ...turn],
-        tools: p.tools, chat_template_kwargs: { enable_thinking: thinking },
-        temperature: p.mode.temperature != null ? p.mode.temperature : (thinking ? (code ? 0.6 : 1.0) : 0.7),
-        top_p: thinking ? 0.95 : 0.8, top_k: 20, min_p: 0, presence_penalty: code ? 0 : 1.5 };
-      if (voice && !thinking) body.max_tokens = 700;
-      const result = await stream(body);
-      const finalText = result.content.replace(/<think>[\s\S]*?(<\/think>|$)/g, "").trim();
-      S.streaming = null;
-      if (AVATAR_MODE) { SPEAK.feed(finalText, true); avatarCaption(finalText); if (finalText && AV.avatar) AV.avatar.react(finalText); }
-      if (finalText && !result.toolCalls.length) postAvatar({ state: "reply", text: finalText });
-      if (finalText || !result.toolCalls.length) addMsg(convId, "assistant", finalText || "(no reply)", result.reasoning);
-      // checking something takes a moment: say so instead of going quiet
-      if (voice && AVATAR_MODE && SPEAK.enabled && result.toolCalls.length && !SPEAK.saidAny) SPEAK.say(ACKS[Math.floor(Math.random() * ACKS.length)]);
-      const assistant = { role: "assistant", content: finalText };
-      if (result.toolCalls.length) assistant.tool_calls = result.toolCalls.map(tc => ({ id: tc.id, type: "function", function: { name: tc.name, arguments: tc.arguments } }));
-      turn.push(assistant); renderMsgs();
-      if (!result.toolCalls.length) {
-        // the reply ran out of room (her memory filled up mid-answer): make room, then carry on where it stopped
-        if (result.finish === "length" && finalText && (S.continued = (S.continued || 0)) < 2 && !S.stopRequested) {
-          S.continued++; addMsg(convId, "tool", "↪ Long reply: making room and continuing");
-          S.status = "Continuing…"; renderBar();
-          try { await compact(convId, 1); } catch {}
-          p = await prepare(convId, 0, voice, amode, auto);
-          hist = p.history.map(h => ({ role: h.role, content: h.content }));
-          turn.length = 0; turn.push({ role: "user", content: "(Automatic: your previous reply was cut off because your memory filled up. Continue it exactly where it stopped, without repeating anything or adding a preamble.)" });
-          continue;
-        }
-        break;
-      }
-      for (const tc of result.toolCalls) {
-        let args = {}; try { args = JSON.parse(tc.arguments || "{}"); } catch {}
-        delete args.approved;
-        if (["project_note", "project_search"].includes(tc.name) && projectId) args.project_id = projectId;
-        let outcome;
-        if (!S.tools.some(t => t.function.name === tc.name)) {
-          outcome = { line: "✗ " + tc.name + " isn't available on the desktop", result: JSON.stringify({ ok: false, error: "That's a phone action; it isn't available in the desktop chat." }) };
-        } else if (S.approval.has(tc.name) && !(await approve(tc.name, args))) {
-          outcome = { line: "✗ You declined: " + tc.name.replace("github_", "GitHub "), result: JSON.stringify({ ok: false, error: "The user declined this action." }) };
-        } else {
-          if (S.approval.has(tc.name)) args.approved = true;
-          if (tc.name === "search_chats") args.current_conversation = convId;
-          if (!("conversation_id" in args)) args.conversation_id = convId;   // chat tools: notes, recall, Auto mode
-          // keep big results (pages, files) within the space left in Stella's context
-          const left = p.info ? p.info.limit - p.info.used - Math.floor(JSON.stringify(turn).length / 3) : null;
-          args._max_chars = left == null ? 12000 : Math.max(1500, Math.floor(left * 3 * 0.6));
-          S.status = toolLabel(tc.name) + "…"; renderBar();
-          try {
-            const r = await api("/tools/" + encodeURIComponent(tc.name), { method: "POST", json: args });
-            const res = r.result || {}; let line = (res.ok ? "✓ " : "✗ ") + (r.summary || tc.name);
-            if (res.ok && res.image) line += `\n![${(res.title || "Diagram").replace(/]/g, ")")}](diagram:${res.image})`;
-            outcome = { line, result: JSON.stringify(res) };
-          } catch (e) { outcome = { line: "✗ " + e.message, result: JSON.stringify({ ok: false, error: e.message }) }; }
-        }
-        let switched = null;
-        try { if (tc.name === "switch_mode" && auto) switched = JSON.parse(outcome.result).switched_to || null; } catch {}
-        if (switched) {   // Stella switched herself: her next step uses that mode's instructions and tools
-          S.auto.set(convId, switched); amode = modeById(switched);
-          addMsg(convId, "tool", "⇄ Auto: " + amode.name + " (Stella switched)");
-          p = await prepare(convId, 0, voice, amode, true);
-          hist = p.history.map(h => ({ role: h.role, content: h.content }));
-        } else addMsg(convId, "tool", outcome.line);
-        if (tc.name === "document" && convId === S.current) { const m = outcome.line.match(/\[doc:([0-9a-f]{10})\]/); refreshDocs(m ? m[1] : null, !!m); }
-        turn.push({ role: "tool", tool_call_id: tc.id, name: tc.name, content: outcome.result });
-        renderMsgs();
-      }
-    }
-  } catch (e) {
-    S.streaming = null;
-    if (!S.stopRequested) S.error = e.status === 401 ? "The API key was rejected." : (e.message || String(e));
-  } finally {
-    if (S.stopRequested) S.error = "Stopped.";
-    S.busy = false; S.status = ""; S.abort = null; S.streaming = null;
-    postAvatar({ state: "idle" });
-    if (voice && !S.stopRequested && !S.error) startFollowUp();
-    touch(convId); renderSide(); renderMsgs(); renderBar();
-    sync().then(updateMeter);
-    if (turn.some(t => t.role === "tool" && t.name === "project_note")) loadMeta();
-  }
-}
+async function run(convId, photos, voice = false, fresh = false) { return runOnServer(convId, photos, voice, fresh); }   // replies run on the server (the old in-browser loop is gone, 0.43)
 const toolLabel = n => ({ cad_step: "Working in FreeCAD", cad_inspect: "Measuring the design", cad_project: "Opening the CAD workspace", pcb_step: "Editing the board", pin_note: "Pinning a note", document: "Writing in the document", run_python: "Running Python", recall_chat: "Looking back in this chat", move_stella: "Moving to another server", pcb_circuit: "Building the circuit and board", pcb_library: "Checking the PCB library", pcb_check: "Checking the board", pcb_project: "Opening the PCB workspace", blender_generate: "Making a 3D shape from the pictures", blender_step: "Working in Blender", blender_inspect: "Looking at the model", blender_project: "Opening the 3D workspace", render_diagram: "Drawing diagram", web_search: "Searching the web", fetch_page: "Reading the page", set_reminder: "Setting reminder",
   project_search: "Searching project files", library_search: "Searching the library", remember: "Remembering" }[n] || (n.startsWith("github") ? "Working with GitHub" : "Calculating"));
 
-async function stream(body) {
-  S.abort = new AbortController();
-  const r = await fetch("/llm/v1/chat/completions", { method: "POST", signal: S.abort.signal,
-    headers: { Authorization: "Bearer " + KEY, "Content-Type": "application/json" }, body: JSON.stringify(body) });
-  if (!r.ok) { let msg = "HTTP " + r.status; try { const j = await r.json(); msg = (j.error && (j.error.message || j.error)) || msg; } catch {} const e = new Error(msg); e.status = r.status; throw e; }
-  const reader = r.body.getReader(); const dec = new TextDecoder(); let buf = "";
-  const res = { content: "", reasoning: "", toolCalls: [] }; const calls = [];
-  S.streaming = { id: "live", role: "assistant", text: "", reasoning: "" };
-  let last = 0; SPEAK.begin();
-  for (;;) {
-    const { value, done } = await reader.read(); if (done) break;
-    buf += dec.decode(value, { stream: true });
-    let idx;
-    while ((idx = buf.indexOf("\n")) >= 0) {
-      const line = buf.slice(0, idx).trim(); buf = buf.slice(idx + 1);
-      if (!line.startsWith("data:")) continue; const data = line.slice(5).trim(); if (data === "[DONE]") continue;
-      let j; try { j = JSON.parse(data); } catch { continue; }
-      if (j.error) throw new Error(j.error.message || "server error");
-      if (j.choices && j.choices[0] && j.choices[0].finish_reason) res.finish = j.choices[0].finish_reason;
-      const d = (j.choices && j.choices[0] && j.choices[0].delta) || {};
-      if (d.content) res.content += d.content;
-      if (d.reasoning_content) res.reasoning += d.reasoning_content;
-      for (const tc of d.tool_calls || []) {
-        const c = calls[tc.index || 0] || (calls[tc.index || 0] = { id: "", name: "", arguments: "" });
-        if (tc.id) c.id = tc.id; if (tc.function && tc.function.name) c.name += tc.function.name; if (tc.function && tc.function.arguments) c.arguments += tc.function.arguments;
-      }
-    }
-    S.streaming.text = res.content.replace(/<think>[\s\S]*?(<\/think>|$)/g, "").trimStart(); S.streaming.reasoning = res.reasoning;
-    S.status = !S.streaming.text && res.reasoning ? "Thinking…" : "Writing…";
-    if (AVATAR_MODE) SPEAK.feed(S.streaming.text);
-    if (Date.now() - last > 80) { last = Date.now(); renderMsgs(); renderBar(); if (AVATAR_MODE && S.streaming.text) avatarCaption(S.streaming.text); }
-  }
-  res.toolCalls = calls.filter(Boolean).map((c, i) => ({ ...c, id: c.id || "call_" + i }));
-  return res;
-}
 
 // ---------------------------------------------------------------- approvals (GitHub commits and pull requests)
 function approve(name, args, ev) {
@@ -16085,17 +16129,6 @@ function pickMode() {
   d.querySelectorAll("[data-m]").forEach(el => el.onclick = () => {
     const id = el.dataset.m === "general" ? "" : el.dataset.m;
     if (S.current) { saveConv({ ...curConv(), mode: id, updated_at: nextTs() }); sync().then(updateMeter); } else S.pendingMode = id;
-    d.remove(); renderBar(); renderSide(); renderMsgs();
-  });
-}
-function pickProject() {
-  const pid = curProjectId();
-  const d = dialog(`<h2>${S.current ? "Move chat to…" : "Start this chat in…"}</h2>` +
-    [{ id: "", name: "No project", color: "" }].concat(S.projects).map(p => `<div class="pick${p.id === pid ? " sel" : ""}" data-p="${p.id}"><span class="ic" style="color:${COLORS[p.color] || "var(--muted)"}">${icon("diamond")}</span><div style="flex:1">${esc(p.name)}</div>${p.id === pid ? icon("check", "solo") : ""}</div>`).join("") +
-    `<div class="btns"><button id="close">Close</button></div>`);
-  d.querySelector("#close").onclick = () => d.remove();
-  d.querySelectorAll("[data-p]").forEach(el => el.onclick = () => {
-    if (S.current) { saveConv({ ...curConv(), project_id: el.dataset.p, updated_at: nextTs() }); sync().then(updateMeter); } else S.pendingProject = el.dataset.p;
     d.remove(); renderBar(); renderSide(); renderMsgs();
   });
 }
@@ -16194,6 +16227,10 @@ async function openSettings() {
       <button class="ghost" id="keepBtn">${icon("clock")}Keep records</button></div>
     <div class="btns" style="justify-content:flex-start;flex-wrap:wrap;margin-top:0"><button class="ghost" id="peopleBtn">${icon("people")}People and voice ID</button>
       <button class="ghost" id="mailBtn">${icon("mail")}Email and calendar</button></div>
+    <div class="btns" style="justify-content:flex-start;flex-wrap:wrap;margin-top:0"><button class="ghost" id="secBtn">${icon("lock")}Security and devices</button>
+      <button class="ghost" id="trainBtn">${icon("sparkle")}Personality training</button>
+      <button class="ghost" id="dataBtn">${icon("clock")}Backups off-site</button>
+      <button class="ghost" id="probBtn">${icon("warn")}Problems</button></div>
     <label class="sub" style="display:block;margin-top:10px">Who uses this screen</label>
     <select id="screenUser"><option value="owner" ${store.get("screenUser", "owner") !== "shared" ? "selected" : ""}>Me: it's mine (voice ID only changes it for people it knows)</option>
       <option value="shared" ${store.get("screenUser", "owner") === "shared" ? "selected" : ""}>Shared: voice ID decides; typing and unknown voices are guests</option></select>
@@ -16221,7 +16258,8 @@ async function openSettings() {
   d.querySelector("#jobsBtn").onclick = () => { d.remove(); openJobs(); };
   for (const [id, fn] of [["#mcpBtn", openMcp], ["#setupBtn", openSetup], ["#featBtn", openFeatures], ["#tlBtn", openTimeline], ["#gameBtn", openGame], ["#foBtn", openFailover],
                           ["#homeBtn", openHome], ["#briefBtn", openBriefing], ["#monBtn", openMonitors], ["#enBtn", openEnergy], ["#learnBtn", openLearning], ["#keepBtn", openKeep],
-                          ["#peopleBtn", openPeople], ["#mailBtn", openMail]])
+                          ["#peopleBtn", openPeople], ["#mailBtn", openMail],
+                          ["#secBtn", openSecurity], ["#trainBtn", openTraining], ["#dataBtn", openData], ["#probBtn", openProblems]])
     d.querySelector(id).onclick = () => { d.remove(); fn(); };
   d.querySelector("#roomIn").onchange = e => store.set("room", e.target.value.trim());
   d.querySelector("#screenUser").onchange = e => store.set("screenUser", e.target.value);
@@ -16501,7 +16539,6 @@ setInterval(pollInbox, 15000);
 setTimeout(pollInbox, 3000);
 
 // ---------------------------------------------------------------- 0.41: home, briefing, monitors, energy, learning, records
-const fmtTime = t => t ? new Date(t * 1000).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) : "";
 const inp = (id, label, value = "", ph = "", type = "text") => `<label class="sub" style="display:block;margin-top:8px">${label}</label><input id="${id}" type="${type}" value="${esc(value)}" placeholder="${esc(ph)}" autocomplete="off">`;
 const chk = (id, label, on) => `<label style="display:flex;gap:8px;align-items:center;margin-top:8px"><input type="checkbox" id="${id}" style="width:auto" ${on ? "checked" : ""}>${label}</label>`;
 async function openHome() {
@@ -16702,6 +16739,127 @@ function onSearch() {
     try { const r = await api("/search?q=" + encodeURIComponent(q)); if (seq === searchSeq) renderSearch(q, r.results || []); }
     catch { if (seq === searchSeq) renderSearch(q, [], "Server search unavailable; title matches only."); }
   }, 400);
+}
+
+// ---------------------------------------------------------------- 0.43: security, personality training, off-site backups, problems
+const whenAt = ms => ms ? new Date(ms).toLocaleString() : "never";
+
+async function openSecurity() {
+  let sec, dev, people;
+  try { [sec, dev, people] = await Promise.all([api("/security"), api("/devices"), api("/people").catch(() => ({ profiles: [] }))]); }
+  catch (e) { alertBox(e.message); return; }
+  const who = [{ id: "owner", name: "Me (everything)" }, ...people.profiles.filter(p => p.role !== "owner").map(p => ({ id: p.id, name: `${p.name} (${p.label.toLowerCase()} — chatting only)` }))];
+  const d = dialog(`<h2>${icon("lock")}Security and devices</h2>
+    <h3 class="hud">Devices</h3><p class="sub">Give each phone, tablet or screen its own key, so a lost one can be turned off alone. A device tied to someone else (a kid's tablet) is always them: it only sees their chats and can't change settings. The main key keeps working everywhere.</p>
+    <div class="list" id="devs"></div>
+    <div class="row" style="gap:6px;margin-top:6px"><input id="dName" placeholder="Name, e.g. Kitchen screen"><select id="dWho" style="width:auto">${who.map(w => `<option value="${w.id}">${esc(w.name)}</option>`).join("")}</select><button id="dAdd">Add</button></div>
+    <div id="dNew" class="sub" style="margin-top:8px"></div>
+    <h3 class="hud" style="margin-top:14px">HTTPS over Tailscale</h3>
+    <p class="sub">${sec.https.available ? (sec.https.on ? `On: <b>${esc(sec.https.url)}</b>. In the phone app, use that address (no port).` : `Off. Turning it on gives this server a real HTTPS address on your tailnet${sec.https.url ? ` (${esc(sec.https.url)})` : ""}.`) : esc(sec.https.note)}${sec.https.note && sec.https.available ? `<br>${esc(sec.https.note)}` : ""}</p>
+    ${sec.https.available ? `<button class="ghost" id="https">${sec.https.on ? "Turn HTTPS off" : "Turn HTTPS on"}</button>` : ""}
+    <h3 class="hud" style="margin-top:14px">Signed updates</h3>
+    <p class="sub">${sec.release_key ? `Only releases signed with this key are installed: <code>${esc(sec.release_key.slice(0, 16))}…</code>` : "Updates are checked against GitHub's checksums but not signed. Make a release key: its secret goes into the repo's GitHub secrets (RELEASE_SIGNING_KEY, e.g. with AutoHub), and from then on this server only installs releases signed with it."}</p>
+    <div class="btns" style="justify-content:flex-start">${sec.release_key ? `<button class="ghost" id="rkOff">Stop requiring signatures</button>` : `<button class="ghost" id="rkMake">Make a release key</button><button class="ghost" id="rkPin">Use an existing public key</button>`}</div>
+    <div id="rkOut" class="sub"></div>
+    <p class="sub" style="margin-top:10px">Stored passwords (email, MCP servers, sign-ins, voiceprints) are encrypted; the key is in <code>${esc(sec.secrets_dir)}</code>, outside the data folder.${sec.secrets_error ? ` <b style="color:var(--gold)">${esc(sec.secrets_error)}</b>` : ""}</p>
+    <div class="btns"><button id="close">Close</button></div>`);
+  const draw = list => { d.querySelector("#devs").innerHTML = list.length ? list.map(x => `<div class="row"><span class="t"><b>${esc(x.name)}</b> <span class="sub">${esc(x.person)} · last used ${esc(whenAt(x.last_used))}${x.last_ip ? " from " + esc(x.last_ip) : ""}</span></span><button class="ghost" data-rm="${x.id}">${icon("trash", "solo")}</button></div>`).join("") : `<p class="sub">No device keys yet.</p>`; };
+  draw(dev.devices);
+  d.querySelector("#close").onclick = () => d.remove();
+  d.querySelector("#dAdd").onclick = async () => {
+    try {
+      const r = await api("/devices", { method: "POST", json: { name: d.querySelector("#dName").value.trim(), profile: d.querySelector("#dWho").value } });
+      const link = `${location.origin}/${r.restricted ? "avatar" : "chat"}?key=${encodeURIComponent(r.key)}`;
+      const pair = `stellai://pair?url=${encodeURIComponent(location.protocol + "//" + location.hostname + ":8080")}&key=${encodeURIComponent(r.key)}`;
+      d.querySelector("#dNew").innerHTML = `Key for <b>${esc(r.name)}</b> (shown once): <code style="word-break:break-all">${esc(r.key)}</code><br>
+        A screen or browser: open <a href="${esc(link)}" target="_blank" rel="noopener">${esc(link.replace(/key=.*/, "key=…"))}</a> on it.<br>
+        A phone: Settings → Connection, paste the key (or open this link on the phone: <code style="word-break:break-all">${esc(pair)}</code>).`;
+      d.querySelector("#dName").value = ""; draw((await api("/devices")).devices);
+    } catch (e) { alertBox(e.message); }
+  };
+  d.onclick = async e => { const b = e.target.closest("button"); if (!b) return;
+    try {
+      if (b.dataset.rm) { if (!(await confirmBox("Turn this device's key off? It stops working at once."))) return; await api("/devices/" + b.dataset.rm, { method: "DELETE" }); draw((await api("/devices")).devices); }
+      else if (b.id === "https") { b.disabled = true; await api("/security/https", { method: "POST", json: { on: !sec.https.on } }); d.remove(); openSecurity(); }
+      else if (b.id === "rkMake") { if (!(await confirmBox("Make a release key? After this, this server only installs releases signed with it, so add the secret to GitHub before the next upload."))) return;
+        const r = await api("/security/release-key", { method: "POST", json: { make: true } });
+        d.querySelector("#rkOut").innerHTML = `<b>Secret (shown once):</b> <code style="word-break:break-all">${esc(r.secret)}</code><br>Public key: <code>${esc(r.public)}</code><br>${esc(r.how)}`; }
+      else if (b.id === "rkPin") { const v = prompt("The release key's public half (44 characters):"); if (!v) return; await api("/security/release-key", { method: "POST", json: { public: v.trim() } }); d.remove(); openSecurity(); }
+      else if (b.id === "rkOff") { if (!(await confirmBox("Install unsigned releases again?"))) return; await api("/security/release-key", { method: "POST", json: { remove: true } }); d.remove(); openSecurity(); }
+    } catch (er) { alertBox(er.message); } };
+}
+
+async function openTraining() {
+  let t, mc;
+  try { [t, mc] = await Promise.all([api("/training"), api("/server/model-check")]); } catch (e) { alertBox(e.message); return; }
+  const job = t.job, running = job && !job.finished;
+  const d = dialog(`<h2>${icon("sparkle")}Personality training</h2>
+    <p class="sub">Replies you gave a thumbs up, and her answers after you corrected her, teach her your way of working. A small adapter is trained on this server's graphics card and kept only if her test set says it helps. Private chats and chats with other people are never used.</p>
+    <p><b>${t.examples}</b> example(s) so far <span class="sub">(at least ${t.minimum}; ${t.recommended}+ is better)</span> · test set: <b>${mc.cases}</b> case(s)</p>
+    ${t.adapter.active ? `<p class="sub">Her trained personality is on (${esc(t.adapter.file)}). <button class="ghost" id="off">Turn it off</button></p>` : ""}
+    ${t.can_train ? "" : `<p class="sub" style="color:var(--gold)">${icon("warn")}${esc(t.why_not)}</p>`}
+    ${inp("tBase", "Her model on Hugging Face (the original, not the GGUF)", t.base, t.base_guess || "Qwen/Qwen3-8B")}
+    <p class="sub">Running now: ${esc(t.model_file || "unknown")}${t.base_guess && !t.base ? ` — probably <b>${esc(t.base_guess)}</b>` : ""}</p>
+    <div class="row" style="gap:8px"><label class="sub">Passes <select id="tEp" style="width:auto">${[1, 2, 3].map(n => `<option ${t.epochs === n ? "selected" : ""}>${n}</option>`).join("")}</select></label>
+      <label class="sub">Strength <select id="tRank" style="width:auto">${[[8, "light"], [16, "normal"], [32, "strong"]].map(([n, l]) => `<option value="${n}" ${t.rank === n ? "selected" : ""}>${l}</option>`).join("")}</select></label></div>
+    ${chk("tAll", "Also learn from every reply in your chats you didn't mark bad", t.include_all)}
+    <div id="tJob" class="sub" style="margin-top:10px">${job ? `${running ? "Now" : "Last run"}: ${esc(job.text)}${job.progress != null && running ? ` (${Math.round(job.progress * 100)}%)` : ""}` : ""}</div>
+    ${mc.job ? `<p class="sub">Last model switch: ${esc(mc.job.text)}</p>` : ""}
+    <div class="btns"><button id="peek">See examples</button><button id="close">Close</button>${running ? `<button id="cancel">Stop training</button>` : `<button class="primary" id="go" ${t.can_train && t.installed ? "" : "disabled"}>Save and train</button>`}</div>
+    ${t.installed ? "" : `<p class="sub">Install the trainer first: Settings → Setup checklist → Personality trainer (about 5 GB).</p>`}`);
+  const save = () => api("/training", { method: "POST", json: { base: d.querySelector("#tBase").value.trim(), epochs: +d.querySelector("#tEp").value, rank: +d.querySelector("#tRank").value, include_all: d.querySelector("#tAll").checked } });
+  d.querySelector("#close").onclick = async () => { try { await save(); } catch {} d.remove(); };
+  d.onclick = async e => { const b = e.target.closest("button"); if (!b) return;
+    try {
+      if (b.id === "go") { await save(); if (!(await confirmBox("Train now? Her model pauses while the graphics card trains (minutes to an hour); she's back as soon as it's done."))) return; await api("/training/start", { method: "POST", json: {} }); d.remove(); notice("Training started; you'll get an alert when it's checked."); }
+      else if (b.id === "cancel") { await api("/training/cancel", { method: "POST", json: {} }); d.remove(); }
+      else if (b.id === "off") { await api("/training/off", { method: "POST", json: {} }); d.remove(); notice("Her trained personality is off; her model is reloading."); }
+      else if (b.id === "peek") { const r = await api("/training/examples");
+        dialog(`<h2>What she'd learn from (${r.total})</h2>${r.examples.map(x => `<div class="row" style="display:block"><p class="sub">${esc(x.messages.filter(m => m.role === "user").slice(-1)[0]?.content.slice(0, 200) || "")}</p><p>${esc(x.messages.slice(-1)[0].content.slice(0, 400))}</p></div>`).join("") || "<p class='sub'>Nothing yet.</p>"}<div class="btns"><button onclick="this.closest('.overlay').remove()">Close</button></div>`); }
+    } catch (er) { alertBox(er.message); } };
+}
+
+async function openData() {
+  let o, rc, mg;
+  try { [o, rc, mg] = await Promise.all([api("/backups/offsite"), api("/backups/restore-check"), api("/migrations")]); } catch (e) { alertBox(e.message); return; }
+  const d = dialog(`<h2>${icon("clock")}Backups off-site</h2>
+    <p class="sub">After each nightly backup, an encrypted copy goes somewhere else: a folder (a NAS or USB drive mounted on this computer) or another StellAI server on your tailnet. Only the passphrase opens it (<code>tools/decrypt_backup.py</code> on any computer), so keep it somewhere safe.</p>
+    ${o.crypto ? "" : `<p class="sub" style="color:var(--gold)">${icon("warn")}Needs the encryption library: Settings → Setup checklist → Encryption library.</p>`}
+    <select id="oKind"><option value="" ${!o.kind ? "selected" : ""}>Off</option><option value="folder" ${o.kind === "folder" ? "selected" : ""}>A folder on this computer</option><option value="server" ${o.kind === "server" ? "selected" : ""}>Another StellAI server</option></select>
+    ${inp("oFolder", "Folder", o.folder, "/mnt/nas/stellai")}
+    ${inp("oServer", "Other server's address", o.server, "http://100.101.1.2:8092")}${inp("oKey", "Its API key (or a device key made there)", "", o.server_key_set ? "•••••••• (leave empty to keep)" : "", "password")}
+    ${inp("oPass", "Passphrase (12+ characters; a few words)", "", o.passphrase_set ? "•••••••• (leave empty to keep)" : "", "password")}
+    <p class="sub">Last copy: ${o.last_name ? esc(o.last_name) + " · " + esc(whenAt(o.last_at)) : "none yet"}${o.error ? ` · <b style="color:var(--gold)">${esc(o.error)}</b>` : ""}</p>
+    <h3 class="hud" style="margin-top:14px">Restore test</h3>
+    <p class="sub">Once a week the newest backup is restored into a scratch folder and checked. Last: ${rc.at ? `${rc.ok ? icon("check", "solo") : icon("cross", "solo")} ${esc(rc.backup)} — ${esc(rc.detail)} (${esc(whenAt(rc.at))})` : "not yet"}</p>
+    <p class="sub">Database: step ${mg.version} of ${mg.latest}.</p>
+    <div class="btns"><button id="test">Restore test now</button><button id="now">Copy now</button><button id="close">Close</button><button class="primary" id="save">Save</button></div>`);
+  const v = id => d.querySelector(id).value.trim();
+  const save = () => api("/backups/offsite", { method: "POST", json: { kind: v("#oKind"), folder: v("#oFolder"), server: v("#oServer"), ...(v("#oKey") ? { server_key: v("#oKey") } : {}), ...(v("#oPass") ? { passphrase: v("#oPass") } : {}) } });
+  d.querySelector("#close").onclick = () => d.remove();
+  d.querySelector("#save").onclick = async () => { try { await save(); d.remove(); notice("Saved."); } catch (e) { alertBox(e.message); } };
+  d.querySelector("#now").onclick = async e => { try { await save(); e.target.textContent = "Copying…"; await api("/backups/offsite/now", { method: "POST", json: {} }); d.remove(); notice("Off-site copy done."); } catch (er) { alertBox(er.message); e.target.textContent = "Copy now"; } };
+  d.querySelector("#test").onclick = async e => { e.target.textContent = "Restoring…"; try { const r = await api("/backups/restore-check", { method: "POST", json: {} }); d.remove(); alertBox(r.ok ? `Restored fine: ${r.detail}.` : `It didn't restore: ${r.detail}`); } catch (er) { alertBox(er.message); } };
+}
+
+async function openProblems() {
+  let p, o;
+  try { [p, o] = await Promise.all([api("/problems?days=30"), api("/outdated")]); } catch (e) { alertBox(e.message); return; }
+  const days = Object.entries(p.by_day).sort().slice(-30), max = Math.max(1, ...days.map(x => x[1]));
+  const d = dialog(`<h2>${icon("warn")}Problems</h2>
+    <p class="sub">What went wrong in the last 30 days: phone app crashes, tools that failed, health-check warnings, backups. ${p.problems.length ? "" : "Nothing so far."}</p>
+    ${days.length ? `<div style="display:flex;gap:2px;align-items:flex-end;height:40px;margin:6px 0">${days.map(([day, n]) => `<div title="${day}: ${n}" style="flex:1;background:var(--accent);opacity:.7;height:${Math.max(4, n / max * 40)}px"></div>`).join("")}</div>` : ""}
+    <div class="list" style="max-height:320px;overflow:auto">${p.problems.map(x => `<div class="row" style="display:block"><b>${esc(x.title)}</b>${x.count > 1 ? ` <span class="sub">×${x.count}</span>` : ""} <span class="sub">${esc(x.source)} · ${esc(whenAt(x.at))}</span>${x.id ? ` <button class="ghost" data-clear="${x.id}">Clear</button>` : ""}<div class="sub" style="white-space:pre-wrap;max-height:80px;overflow:auto">${esc((x.detail || "").slice(0, 600))}</div></div>`).join("")}</div>
+    <h3 class="hud" style="margin-top:14px">What's outdated</h3>
+    <p class="sub">${o.at ? `Checked ${esc(whenAt(o.at))}.` : "Not checked yet (it runs once a month)."}</p>
+    <div class="list">${(o.items || []).map(i => `<div class="row" style="display:block">${i.behind ? icon("warn", "solo") : icon("check", "solo")} <b>${esc(i.name)}</b> <span class="sub">${esc(i.have || "")}${i.latest ? " → " + esc(i.latest) : ""}</span><div class="sub">${esc(i.note)}</div></div>`).join("")}${(o.errors || []).map(e => `<div class="sub">${esc(e)}</div>`).join("")}</div>
+    <div class="btns"><button id="check">Check what's outdated now</button><button id="report">Ask ${esc(NAME())} about these</button><button id="close">Close</button></div>`);
+  d.querySelector("#close").onclick = () => d.remove();
+  d.querySelector("#check").onclick = async e => { e.target.textContent = "Checking…"; try { await api("/outdated/check", { method: "POST", json: {} }); d.remove(); openProblems(); } catch (er) { alertBox(er.message); } };
+  d.querySelector("#report").onclick = () => { d.remove(); const text = "Here are the recent problems on my StellAI server. What's the likely cause of each, and what should I do?\n\n" +
+    p.problems.slice(0, 15).map(x => `- ${x.title} (${x.source}, ×${x.count}): ${(x.detail || "").slice(0, 300)}`).join("\n");
+    newChat(); $("#input").value = text; $("#input").focus(); };
+  d.onclick = async e => { const b = e.target.closest("button[data-clear]"); if (!b) return; await api(`/problems/${b.dataset.clear}/clear`, { method: "POST", json: {} }); b.closest(".row").remove(); };
 }
 
 // ---------------------------------------------------------------- server: status, models, health check, backups
@@ -23699,6 +23857,1550 @@ def _oauth_routes(routes, cfg, chats):
 
 
 EXTRA_ROUTES.append(_oauth_routes)
+# ---- Security (0.43): device keys, encrypted secrets, HTTPS over Tailscale, signed releases ---------------------
+#
+# Device keys: each phone, tablet or screen can have its own key instead of the main one, so a lost device is turned
+# off on its own (Settings → Devices). A device key can be tied to a person: a kid's tablet is always the kid, so it
+# only sees the kid's own chats and can't reach settings, whoever is holding it. The main key still works everywhere.
+#
+# Stored secrets (mail and MCP passwords, MCP sign-ins, voiceprints) are encrypted on disk with ChaCha20-Poly1305.
+# The key lives outside the data folder (~/.config/stellai/secrets.key, Windows: protected by the Windows account),
+# so a copy of the data folder, a backup or a stray upload doesn't carry readable passwords. A server whose key is
+# lost reads them as missing: enter them again.
+#
+# HTTPS: Tailscale can put the server behind its own HTTPS address (https://<computer>.<tailnet>.ts.net) with a real
+# certificate; phones use https://… instead of http://…:8092.
+#
+# Signed releases: the server can make an Ed25519 release key. Its secret half goes into the GitHub repo's secrets
+# (RELEASE_SIGNING_KEY, e.g. with Stellar AutoHub), where build.yml signs each release's checksum list; the public
+# half is pinned here, and from then on updates without a valid signature are refused.
+
+SECRET_FILES = {"mcp-secrets.json", "mail-secrets.json", "mcp-oauth.json", "voiceprints.json"}
+SECRET_MAGIC = b"STELLAI-SECRET-1\n"
+SECRETS = {"key": None, "error": ""}
+
+
+def secret_key_dir():
+    d = os.environ.get("STELLAI_KEY_DIR", "")
+    if d:
+        return d
+    if os.name == "nt":
+        return os.path.join(os.environ.get("LOCALAPPDATA") or os.path.expanduser("~"), "StellAI", "keys")
+    return os.path.join(os.path.expanduser("~"), ".config", "stellai")
+
+
+def _dpapi(data, protect=True):
+    """Windows: wraps the key with the Windows account's own protection (CryptProtectData)."""
+    import ctypes
+    from ctypes import wintypes
+
+    class BLOB(ctypes.Structure):
+        _fields_ = [("cbData", wintypes.DWORD), ("pbData", ctypes.POINTER(ctypes.c_char))]
+    buf = ctypes.create_string_buffer(data, len(data))
+    src, out = BLOB(len(data), ctypes.cast(buf, ctypes.POINTER(ctypes.c_char))), BLOB()
+    fn = ctypes.windll.crypt32.CryptProtectData if protect else ctypes.windll.crypt32.CryptUnprotectData
+    ok = fn(ctypes.byref(src), None, None, None, None, 0, ctypes.byref(out)) if protect else \
+        fn(ctypes.byref(src), None, None, None, None, 0, ctypes.byref(out))
+    if not ok:
+        raise OSError("Windows couldn't protect/unprotect the secrets key")
+    res = ctypes.string_at(out.pbData, out.cbData)
+    ctypes.windll.kernel32.LocalFree(out.pbData)
+    return res
+
+
+def secret_key():
+    """The 32-byte key for stored secrets (made on first use)."""
+    if SECRETS["key"]:
+        return SECRETS["key"]
+    import secrets as _s
+    d = secret_key_dir()
+    path = os.path.join(d, "secrets.key")
+    try:
+        with open(path, "rb") as f:
+            raw = f.read()
+        key = _dpapi(raw, False) if os.name == "nt" and len(raw) != 32 else raw
+    except OSError:
+        key = _s.token_bytes(32)
+        os.makedirs(d, mode=0o700, exist_ok=True)
+        data = _dpapi(key) if os.name == "nt" and not os.environ.get("STELLAI_KEY_DIR") else key
+        fd = os.open(path + ".tmp", os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+        with os.fdopen(fd, "wb") as f:
+            f.write(data)
+        os.replace(path + ".tmp", path)
+        log(f"security: made the secrets key in {d}")
+    if len(key) != 32:
+        raise ValueError("the secrets key file is damaged")
+    SECRETS["key"] = key
+    return key
+
+
+def secret_encrypt(data: bytes) -> bytes:
+    import secrets as _s
+    nonce = _s.token_bytes(12)
+    return SECRET_MAGIC + base64.b64encode(nonce + aead_encrypt(secret_key(), nonce, data, SECRET_MAGIC))
+
+
+def secret_decrypt(blob: bytes) -> bytes:
+    raw = base64.b64decode(blob[len(SECRET_MAGIC):])
+    return aead_decrypt(secret_key(), raw[:12], raw[12:], SECRET_MAGIC)
+
+
+def secrets_migrate(cfg=None):
+    """Encrypts any secret file still stored as plain text (from before 0.43)."""
+    for name in SECRET_FILES:
+        path = _ext_path(name)
+        try:
+            with open(path, "rb") as f:
+                head = f.read(len(SECRET_MAGIC))
+        except OSError:
+            continue
+        if head != SECRET_MAGIC:
+            data = _read_json(name, {})
+            _write_json(name, data, private=True)
+            log(f"security: {name} is encrypted now")
+
+
+EXTRA_STARTUP.append(secrets_migrate)
+
+
+# ---- device keys ----------------------------------------------------------------------------------------------------
+DEVICES = {"lock": threading.Lock(), "seen": {}}
+DEVICE_KEY_PREFIX = "sk-dev-"
+# What a device tied to someone other than the owner may reach: chatting, voice, the avatar screen, reminders and lists.
+DEVICE_ROUTES = re.compile(r"^(/health|/prompts|/modes|/sync|/chats/[^/]+/reply|/replies/[0-9a-f]{12}/(answer|stop)|"
+                           r"/transcribe|/tts|/avatar(/.*)?|/wakewords(/.*)?|/images/[0-9a-f]{16}\.jpg|"
+                           r"/diagrams/[0-9a-f]{16}\.png|/reminders(/.*)?|/lists(/.*)?|/people/identify|/messages/[^/]+/rate|"
+                           r"/devices/me)$")
+
+
+def _key_hash(key):
+    return _hashlib.sha256(("stellai-device:" + key).encode()).hexdigest()
+
+
+def devices():
+    return [d for d in _read_json("devices.json", []) if isinstance(d, dict) and d.get("id")]
+
+
+def device_add(name, profile="owner"):
+    import secrets as _s
+    name = " ".join(str(name or "").split())[:40]
+    if not name:
+        raise ValueError("name the device (e.g. Sam's tablet)")
+    if profile != "owner" and not profile_get(profile):
+        raise ValueError("no such person")
+    with DEVICES["lock"]:
+        items = devices()
+        if len(items) >= 40:
+            raise ValueError("there are already 40 devices; remove some first")
+        key = DEVICE_KEY_PREFIX + _s.token_urlsafe(32)
+        d = {"id": uuid.uuid4().hex[:10], "name": name, "profile": profile or "owner", "hash": _key_hash(key),
+             "created": _now_ms(), "last_used": 0, "last_ip": ""}
+        items.append(d)
+        _write_json("devices.json", items, private=True)
+    timeline_add("settings", f"Added the device {name}", f"for {profile_get(profile)['name'] if profile != 'owner' else 'you'}")
+    return {**_device_public(d), "key": key}
+
+
+def device_remove(did):
+    with DEVICES["lock"]:
+        items = devices()
+        keep = [d for d in items if d["id"] != did]
+        if len(keep) == len(items):
+            return False
+        _write_json("devices.json", keep, private=True)
+    timeline_add("settings", "Removed a device", next((d["name"] for d in items if d["id"] == did), ""))
+    return True
+
+
+def device_for_key(key):
+    if not key.startswith(DEVICE_KEY_PREFIX):
+        return None
+    h = _key_hash(key)
+    for d in devices():
+        if hmac.compare_digest(d.get("hash", ""), h):
+            return d
+    return None
+
+
+def device_seen(d, ip):
+    """Remembers when a device was last used (at most every five minutes, so it isn't a disk write per request)."""
+    now = time.time()
+    if now - DEVICES["seen"].get(d["id"], 0) < 300:
+        return
+    DEVICES["seen"][d["id"]] = now
+    with DEVICES["lock"]:
+        items = devices()
+        for x in items:
+            if x["id"] == d["id"]:
+                x.update(last_used=_now_ms(), last_ip=str(ip)[:45])
+        _write_json("devices.json", items, private=True)
+
+
+def _device_public(d):
+    p = profile_get(d.get("profile")) if d.get("profile") != "owner" else None
+    return {k: d.get(k) for k in ("id", "name", "profile", "created", "last_used", "last_ip")} | \
+        {"person": p["name"] if p else "Owner", "restricted": bool(p)}
+
+
+def device_restricted(d):
+    return bool(d) and d.get("profile", "owner") != "owner"
+
+
+def device_allows(d, path):
+    return not device_restricted(d) or bool(DEVICE_ROUTES.match(path))
+
+
+def device_owns_chat(d, conv_id):
+    """A restricted device reaches only its person's chats (new ones become theirs)."""
+    with CHATS.lock:
+        row = CHATS.db.execute("SELECT profile FROM chat_people WHERE conv_id=?", (conv_id,)).fetchone()
+        exists = CHATS.db.execute("SELECT 1 FROM conversations WHERE id=?", (conv_id,)).fetchone()
+    return (row[0] == d["profile"]) if row else not exists
+
+
+def device_sync(d, since, convs, msgs):
+    """/sync for a restricted device: uploads only to its person's chats; answers only with those."""
+    convs = [c for c in convs if isinstance(c, dict) and device_owns_chat(d, str(c.get("id", "")))]
+    ok_ids = {str(c.get("id")) for c in convs}
+    with CHATS.lock:
+        mine = {r[0] for r in CHATS.db.execute("SELECT conv_id FROM chat_people WHERE profile=?", (d["profile"],))}
+    msgs = [m for m in msgs if isinstance(m, dict) and (str(m.get("conv_id")) in ok_ids or str(m.get("conv_id")) in mine)]
+    with CHATS.lock:
+        for cid in ok_ids - mine:
+            CHATS.db.execute("INSERT OR IGNORE INTO chat_people VALUES(?,?,?)", (cid, d["profile"], _now_ms()))
+        CHATS.db.commit()
+    for cid in ok_ids - mine:
+        set_chat_private(cid, True)
+    res = CHATS.sync(since, convs, msgs)
+    mine |= ok_ids
+    res["conversations"] = [c for c in res.get("conversations", []) if c.get("id") in mine]
+    res["messages"] = [m for m in res.get("messages", []) if m.get("conv_id") in mine]
+    return res
+
+
+# ---- HTTPS over Tailscale --------------------------------------------------------------------------------------------
+def _hub_port():
+    return WEB.server_address[1] if WEB else 8092
+
+
+def https_status():
+    exe = tailscale_exe()
+    if not exe:
+        return {"available": False, "on": False, "url": "", "note": "Tailscale isn't installed on this server"}
+    try:
+        st = json.loads(subprocess.run([exe, "status", "--json"], capture_output=True, text=True, timeout=20,
+                                       creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0)).stdout or "{}")
+        dns = str((st.get("Self") or {}).get("DNSName") or "").rstrip(".")
+        sv = subprocess.run([exe, "serve", "status", "--json"], capture_output=True, text=True, timeout=20,
+                            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+        on = f":{_hub_port()}" in (sv.stdout or "") and "443" in (sv.stdout or "")
+    except (OSError, ValueError, subprocess.SubprocessError) as e:
+        return {"available": True, "on": False, "url": "", "note": str(e)[:200]}
+    return {"available": True, "on": on, "url": f"https://{dns}" if dns else "",
+            "note": "" if dns else "Turn on MagicDNS and HTTPS certificates in Tailscale's admin page first"}
+
+
+def https_set(on):
+    exe = tailscale_exe()
+    if not exe:
+        raise ValueError("Tailscale isn't installed on this server")
+    target = f"http://127.0.0.1:{_hub_port()}"
+    cmd = [exe, "serve", "--bg", "--https=443", target] if on else [exe, "serve", "--https=443", "off"]
+    p = subprocess.run(cmd, capture_output=True, text=True, timeout=60,
+                       creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+    if p.returncode != 0:
+        err = (p.stderr or p.stdout).strip()
+        if "access denied" in err.lower() or "permission" in err.lower():
+            err += ("\nOn Linux, let Stella's account use Tailscale once: sudo tailscale set --operator=" +
+                    (os.environ.get("USER") or "stellai"))
+        raise ValueError(err[:400] or "tailscale serve failed")
+    timeline_add("settings", "HTTPS over Tailscale turned " + ("on" if on else "off"))
+    return https_status()
+
+
+# ---- signed releases -------------------------------------------------------------------------------------------------
+def release_public_key():
+    return str(_read_json("release-key.json", {}).get("public") or "")
+
+
+def release_key_pin(public_b64):
+    try:
+        raw = base64.b64decode(public_b64.strip(), validate=True)
+    except ValueError:
+        raw = b""
+    if len(raw) != 32:
+        raise ValueError("that isn't an Ed25519 public key (44 characters of base64)")
+    _write_json("release-key.json", {"public": public_b64.strip(), "pinned_at": _now_ms()})
+    timeline_add("settings", "Updates now need a signed release", public_b64.strip()[:12] + "…")
+
+
+def release_key_make():
+    """A new release key: the public half is pinned here; the secret half is shown once, for the GitHub secret."""
+    import secrets as _s
+    seed = _s.token_bytes(32)
+    pub = base64.b64encode(ed25519_public(seed)).decode()
+    release_key_pin(pub)
+    return {"public": pub, "secret": base64.b64encode(seed).decode(),
+            "how": "Add the secret as a GitHub Actions secret named RELEASE_SIGNING_KEY in the StellAI repo (Stellar "
+                   "AutoHub: Secrets). From the next release on, updates must be signed with it. Keep a copy somewhere "
+                   "safe; it isn't stored on this server."}
+
+
+def release_key_unpin():
+    try:
+        os.remove(_ext_path("release-key.json"))
+    except OSError:
+        return False
+    timeline_add("settings", "Updates no longer need a signed release")
+    return True
+
+
+SIGNATURE_NAME = "stellai-server-files.sha256.sig"
+
+
+def check_release_signature(tag, manifest, sig_text):
+    """Raises unless the release's checksum list is signed by the pinned key (no key pinned: nothing to check)."""
+    pub = release_public_key()
+    if not pub:
+        return
+    if not sig_text:
+        raise RuntimeError(f"release {tag} isn't signed, and this server only takes signed releases")
+    if not release_signature_ok(pub, manifest, sig_text):
+        raise RuntimeError(f"release {tag}'s signature doesn't match this server's release key; not updating")
+
+
+def _security_doctor(add):
+    if SECRETS["error"]:
+        add("Stored passwords", "warn", SECRETS["error"], "Enter the passwords again (Email, MCP servers)")
+    pub = release_public_key()
+    add("Signed updates", "ok" if pub else "warn", "only signed releases are installed" if pub else
+        "updates are checked against GitHub's checksums, but not signed", "" if pub else "Settings → Security → Release key")
+
+
+DOCTOR_EXTRAS.append(_security_doctor)
+
+
+def _security_routes(routes, cfg, chats):
+    @routes.add("GET", "/devices")
+    def get_devices(self, path, m):
+        return self.send_json(200, {"devices": [_device_public(d) for d in devices()]})
+
+    @routes.add("GET", "/devices/me")
+    def get_device_me(self, path, m):
+        d = getattr(self, "device", None)
+        return self.send_json(200, {"device": _device_public(d) if d else None})
+
+    @routes.add("POST", "/devices")   # {name, profile?} -> the new key (shown once)
+    def post_devices(self, path, m):
+        try:
+            b = json_body(self, 2000)
+            return self.send_json(200, device_add(b.get("name"), str(b.get("profile") or "owner")))
+        except ValueError as e:
+            return self.send_json(400, {"error": str(e)})
+
+    @routes.add("DELETE", R(r"/devices/([0-9a-f]{10})"))
+    def delete_device(self, path, m):
+        return self.send_json(200 if device_remove(m.group(1)) else 404, {"ok": True})
+
+    @routes.add("GET", "/security")
+    def get_security(self, path, m):
+        return self.send_json(200, {"https": https_status(), "release_key": release_public_key(),
+                                    "secrets_dir": secret_key_dir(), "secrets_error": SECRETS["error"],
+                                    "devices": len(devices())})
+
+    @routes.add("POST", "/security/https")   # {on}
+    def post_https(self, path, m):
+        try:
+            return self.send_json(200, https_set(bool(json_body(self, 1000).get("on"))))
+        except ValueError as e:
+            return self.send_json(400, {"error": str(e)})
+
+    @routes.add("POST", "/security/release-key")   # {make: true} | {public: "..."} | {remove: true}
+    def post_release_key(self, path, m):
+        try:
+            b = json_body(self, 2000)
+            if b.get("make"):
+                return self.send_json(200, release_key_make())
+            if b.get("remove"):
+                return self.send_json(200, {"removed": release_key_unpin()})
+            release_key_pin(str(b.get("public") or ""))
+            return self.send_json(200, {"public": release_public_key()})
+        except ValueError as e:
+            return self.send_json(400, {"error": str(e)})
+
+
+EXTRA_ROUTES.append(_security_routes)
+# ---- Training her personality (0.43) ----------------------------------------------------------------------------
+# Stella's replies that you liked (thumbs up) and the corrections you made become a small training set. A LoRA
+# adapter (a few tens of megabytes of changes on top of her model) is trained on the server's NVIDIA card, turned
+# into llama.cpp's format, and checked against her test set with and without it before it's kept:
+#
+#   1. Settings → Personality: see how many examples there are (50+ recommended), and the base model on Hugging
+#      Face that matches the running GGUF file (e.g. Qwen/Qwen3-8B for Qwen3-8B-Q4_K_M.gguf).
+#   2. Train: her model pauses (the card is needed), the base model downloads once (~2 GB per billion parameters),
+#      a few minutes to an hour of training, then conversion with the server's own llama.cpp scripts.
+#   3. Check: the model loads with the adapter; the test set runs with it switched off, then on. It's kept only if
+#      it does at least as well; otherwise it's set aside and the alert says why.
+#
+# Linux servers with an NVIDIA card (the trainer needs CUDA and the llama.cpp source the setup builds). Private chats,
+# and chats with anyone but the owner, are never used.
+
+TRAIN = {"lock": threading.Lock(), "job": None, "proc": None}
+TRAINER_PACKAGES = ["torch==2.5.1", "transformers==4.46.3", "peft==0.13.2", "accelerate==1.1.1",
+                    "bitsandbytes==0.44.1", "safetensors>=0.4.5", "sentencepiece==0.2.0", "protobuf>=4.25,<6",
+                    "numpy>=1.24,<3"]
+TRAIN_MIN_EXAMPLES = 20
+TRAIN_GOOD_EXAMPLES = 50
+
+TRAIN_SCRIPT = r'''
+"""StellAI personality trainer: a LoRA adapter on top of a Hugging Face model, from a chat-format JSONL file.
+Run by the hub in its own Python environment; prints one JSON line per progress update."""
+import json, math, os, random, sys, time
+import torch
+from peft import LoraConfig, get_peft_model, prepare_model_for_kbit_training
+from transformers import AutoModelForCausalLM, AutoTokenizer, BitsAndBytesConfig
+
+args = json.loads(sys.argv[1])
+say = lambda **k: print(json.dumps(k), flush=True)
+rows = [json.loads(l) for l in open(args["data"], encoding="utf-8") if l.strip()]
+random.Random(7).shuffle(rows)
+say(stage="loading", text=f"loading {args['base']} (downloaded once)")
+tok = AutoTokenizer.from_pretrained(args["base"], cache_dir=args["cache"])
+q = BitsAndBytesConfig(load_in_4bit=True, bnb_4bit_quant_type="nf4", bnb_4bit_compute_dtype=torch.bfloat16,
+                       bnb_4bit_use_double_quant=True)
+model = AutoModelForCausalLM.from_pretrained(args["base"], cache_dir=args["cache"], quantization_config=q,
+                                             device_map={"": 0}, torch_dtype=torch.bfloat16)
+model = prepare_model_for_kbit_training(model, use_gradient_checkpointing=True)
+model = get_peft_model(model, LoraConfig(r=args["rank"], lora_alpha=args["rank"] * 2, lora_dropout=0.05,
+                                         target_modules=["q_proj", "k_proj", "v_proj", "o_proj", "gate_proj",
+                                                         "up_proj", "down_proj"], task_type="CAUSAL_LM"))
+
+
+def encode(row):
+    msgs = row["messages"]
+    prompt = tok.apply_chat_template(msgs[:-1], tokenize=False, add_generation_prompt=True)
+    full = prompt + msgs[-1]["content"] + (tok.eos_token or "")
+    p_len = len(tok(prompt, add_special_tokens=False)["input_ids"])
+    full_ids = tok(full, add_special_tokens=False)["input_ids"]
+    drop = max(0, len(full_ids) - args["max_len"])         # too long: the oldest part of the question goes
+    ids = full_ids[drop:]
+    cut = max(0, p_len - drop)
+    labels = [-100] * cut + ids[cut:]                      # only her reply is learned, not the question
+    return torch.tensor([ids]), torch.tensor([labels])
+
+
+data = [encode(r) for r in rows]
+opt = torch.optim.AdamW([p for p in model.parameters() if p.requires_grad], lr=args["lr"])
+steps = math.ceil(len(data) * args["epochs"] / args["accum"])
+sched = torch.optim.lr_scheduler.LambdaLR(opt, lambda s: min(1.0, (s + 1) / 10) * max(0.0, 1 - s / max(1, steps)))
+model.train()
+step, t0 = 0, time.time()
+for epoch in range(args["epochs"]):
+    for i, (ids, labels) in enumerate(data):
+        out = model(input_ids=ids.to(0), labels=labels.to(0))
+        (out.loss / args["accum"]).backward()
+        if (i + 1) % args["accum"] == 0 or i == len(data) - 1:
+            torch.nn.utils.clip_grad_norm_(model.parameters(), 1.0)
+            opt.step(); sched.step(); opt.zero_grad(); step += 1
+            say(stage="training", step=step, steps=steps, loss=round(float(out.loss), 4), seconds=int(time.time() - t0))
+model.save_pretrained(args["out"])
+say(stage="saved", text=args["out"])
+'''
+
+
+def training_dir(*parts):
+    return tools_dir("trainer", *parts)
+
+
+def trainer_python():
+    py = training_dir("venv", "bin", "python")
+    return py if os.path.isfile(py) else ""
+
+
+def llama_source_dir():
+    d = os.path.join(_llm_dir(), "llama.cpp") if _llm_dir() else ""
+    return d if d and os.path.isfile(os.path.join(d, "convert_lora_to_gguf.py")) else ""
+
+
+def training_settings():
+    d = _read_json("training.json", {})
+    return {"base": str(d.get("base") or "")[:120], "epochs": max(1, min(5, int(d.get("epochs") or 2))),
+            "rank": int(d.get("rank") or 16) if int(d.get("rank") or 16) in (8, 16, 32) else 16,
+            "include_all": bool(d.get("include_all", False))}
+
+
+def save_training_settings(data):
+    cur = training_settings()
+    if "base" in data:
+        base = str(data["base"] or "").strip()
+        if base and not re.fullmatch(r"[\w.-]+/[\w.-]+", base):
+            raise ValueError("the base model is a Hugging Face name like Qwen/Qwen3-8B")
+        cur["base"] = base
+    for k in ("epochs", "rank"):
+        if k in data:
+            cur[k] = int(data[k])
+    if "include_all" in data:
+        cur["include_all"] = bool(data["include_all"])
+    _write_json("training.json", cur)
+    return training_status()
+
+
+def guess_base_model(gguf_name):
+    """Qwen3-8B-Q4_K_M.gguf -> Qwen/Qwen3-8B (a guess for the settings box; the owner confirms it)."""
+    n = re.sub(r"\.gguf$", "", os.path.basename(gguf_name or ""), flags=re.I)
+    n = re.sub(r"[-.](UD-)?(I?Q\d[\w]*|F16|BF16|F32|MXFP4\w*)$", "", n, flags=re.I)
+    n = re.sub(r"-(GGUF|gguf)$", "", n)
+    org = {"qwen": "Qwen", "gemma": "google", "llama": "meta-llama", "mistral": "mistralai", "phi": "microsoft"}
+    for k, v in org.items():
+        if n.lower().startswith(k):
+            return f"{v}/{n}"
+    return ""
+
+
+def _excluded_chats():
+    """Private chats and chats with anyone but the owner."""
+    out = set(private_chats())
+    try:
+        with CHATS.lock:
+            out |= {r[0] for r in CHATS.db.execute("SELECT conv_id FROM chat_people")}
+    except sqlite3.Error:
+        pass
+    return out
+
+
+def training_examples(include_all=False, limit=2000):
+    """[{"messages": [...]}] in chat format: replies you liked, your corrections (the corrected answer), and (if
+    chosen) every reply in your chats that wasn't marked bad."""
+    _learn_tables()
+    skip = _excluded_chats()
+    out, seen = [], set()
+    system = "You are Stella."
+
+    def add(conv_id, msg_id, reply=None):
+        if conv_id in skip or msg_id in seen:
+            return
+        try:
+            _mode, hist, text = _exchange_before(conv_id, msg_id, turns=3)
+        except (ValueError, KeyError, sqlite3.Error):
+            return
+        text = (reply if reply is not None else text).strip()
+        if not hist or len(text) < 2:
+            return
+        seen.add(msg_id)
+        out.append({"messages": [{"role": "system", "content": system}] +
+                    [{"role": h["role"], "content": str(h["content"])[:4000]} for h in hist] +
+                    [{"role": "assistant", "content": text[:6000]}]})
+    with CHATS.lock:
+        liked = CHATS.db.execute("SELECT conv_id, msg_id FROM ratings WHERE rating > 0 ORDER BY created_at DESC "
+                                 "LIMIT ?", (limit,)).fetchall()
+        bad = {r[0] for r in CHATS.db.execute("SELECT msg_id FROM ratings WHERE rating < 0")}
+    for conv_id, msg_id in liked:
+        add(conv_id, msg_id)
+    # corrections: the original question, answered the way she answered after you corrected her
+    for c in eval_cases():
+        if c["kind"] != "correction" or c["conv_id"] in skip:
+            continue
+        msgs = _reply_messages(c["conv_id"])
+        i = next((k for k, m in enumerate(msgs) if m["id"] == c["msg_id"]), -1)
+        fixed = next((m for m in msgs[i + 1:] if m["role"] == "assistant"), None) if i >= 0 else None
+        if fixed and fixed["id"] not in bad:
+            add(c["conv_id"], c["msg_id"], fixed["text"])
+    if include_all and len(out) < limit:
+        with CHATS.lock:
+            rows = CHATS.db.execute("SELECT conv_id, id FROM messages WHERE role='assistant' AND deleted=0 "
+                                    "ORDER BY created_at DESC LIMIT ?", (limit * 2,)).fetchall()
+        for conv_id, mid in rows:
+            if mid not in bad and len(out) < limit:
+                add(conv_id, mid)
+    return out
+
+
+def training_status():
+    s = training_settings()
+    ex = training_examples(s["include_all"])
+    model_file = (SERVER_CONTROL.status().get("file") if SERVER_CONTROL else "") or ""
+    conf = SERVER_CONTROL._read_conf() if SERVER_CONTROL and hasattr(SERVER_CONTROL, "_read_conf") else {}
+    adapter = {"file": os.path.basename(conf.get("LORA_FILE", "")), "for": conf.get("LORA_FOR", ""),
+               "active": bool(conf.get("LORA_FILE")) and conf.get("LORA_FOR") == os.path.basename(model_file)}
+    why_not = ""
+    if not SERVER_CONTROL or not hasattr(SERVER_CONTROL, "_read_conf"):
+        why_not = "training runs on Linux servers (the Windows app can't load an adapter yet)"
+    elif not llama_source_dir():
+        why_not = "the llama.cpp source isn't on this server (re-run the setup)"
+    elif not shutil_which("nvidia-smi"):
+        why_not = "training needs an NVIDIA graphics card"
+    return {**s, "examples": len(ex), "recommended": TRAIN_GOOD_EXAMPLES, "minimum": TRAIN_MIN_EXAMPLES,
+            "model_file": model_file, "base_guess": guess_base_model(model_file), "adapter": adapter,
+            "installed": bool(trainer_python()), "can_train": not why_not, "why_not": why_not,
+            "job": TRAIN["job"], "enabled": feature_on("training")}
+
+
+def shutil_which(name):
+    import shutil
+    return shutil.which(name)
+
+
+def install_trainer(task=None):
+    if not trainer_python():
+        uv = uv_exe() or install_uv(task)
+        if task is not None:
+            task_check(task, None, "Making the trainer's Python environment (about 5 GB)…")
+        _run([uv, "venv", "--python", "3.11", training_dir("venv")], timeout=1800)
+        _run([uv, "pip", "install", "--python", training_dir("venv", "bin", "python")] + TRAINER_PACKAGES, timeout=7200)
+    return "PyTorch, Transformers and PEFT"
+
+
+DEPS["trainer"] = {"label": "Personality trainer", "for": "training her personality (Settings → Personality)",
+                   "size": "about 5 GB", "needs": ["uv"],
+                   "check": lambda: (bool(trainer_python()), "installed" if trainer_python() else "not installed"),
+                   "install": install_trainer}
+
+
+def _set_adapter(lora_file, model_file):
+    """Writes the adapter into model.conf and restarts the model server with it (or without it: lora_file='')."""
+    conf = SERVER_CONTROL._read_conf()
+    conf.update(LORA_FILE=lora_file, LORA_FOR=os.path.basename(model_file) if lora_file else "")
+    with open(SERVER_CONTROL.conf + ".tmp", "w") as f:
+        for k, v in conf.items():
+            f.write(f'{k}="{v}"\n')
+    os.replace(SERVER_CONTROL.conf + ".tmp", SERVER_CONTROL.conf)
+    open(os.path.join(_llm_dir(), ".switch-model"), "w").close()
+    try:
+        with open(SERVER_CONTROL.pid_file) as f:
+            os.kill(int(f.read().strip()), 15)
+    except (OSError, ValueError):
+        pass
+
+
+def _lora_scale(scale):
+    """Turns the loaded adapter on (1) or off (0) without a restart (llama-server's /lora-adapters)."""
+    req = urllib.request.Request(LLAMA_URL.rstrip("/") + "/lora-adapters", method="POST",
+                                 data=json.dumps([{"id": 0, "scale": scale}]).encode(),
+                                 headers={"Content-Type": "application/json", "Authorization": f"Bearer {API_KEY}"})
+    urllib.request.urlopen(req, timeout=30).close()
+
+
+def _eval_ratio():
+    r = run_evals("fast")
+    if "error" in r or not r.get("total"):
+        raise RuntimeError(r.get("error") or "the test set is empty")
+    return r["passed"] / r["total"], r
+
+
+def _train_job(job):
+    s = training_settings()
+    stamp = time.strftime("%Y%m%d-%H%M")
+    out_dir = training_dir("runs", stamp)
+    os.makedirs(out_dir, exist_ok=True)
+    model_file = SERVER_CONTROL.status().get("file") or ""
+    model_path = SERVER_CONTROL._read_conf().get("MODEL_FILE", "")
+    paused = False
+
+    def step(stage, text, **k):
+        job.update(stage=stage, text=text, **k)
+        log(f"training: {text}")
+    try:
+        ex = training_examples(s["include_all"])
+        data = os.path.join(out_dir, "examples.jsonl")
+        with open(data, "w", encoding="utf-8") as f:
+            for e in ex:
+                f.write(json.dumps(e, ensure_ascii=False) + "\n")
+        job["examples"] = len(ex)
+        cases = len([c for c in eval_cases() if c["enabled"]])
+        before = None
+        if cases >= 3:
+            step("checking", "running her test set on the current model first")
+            before, _ = _eval_ratio()
+        step("pausing", "pausing her model: the graphics card is needed for training")
+        _pause_model()
+        paused = True
+        script = training_dir("train_lora.py")
+        with open(script, "w", encoding="utf-8") as f:
+            f.write(TRAIN_SCRIPT)
+        args = {"base": s["base"], "data": data, "out": os.path.join(out_dir, "adapter"), "epochs": s["epochs"],
+                "rank": s["rank"], "lr": 2e-4, "accum": 4, "max_len": 2048, "cache": training_dir("hf-cache")}
+        env = dict(os.environ, HF_HOME=training_dir("hf-cache"), PYTHONUNBUFFERED="1", TOKENIZERS_PARALLELISM="false")
+        p = subprocess.Popen([trainer_python(), script, json.dumps(args)], stdout=subprocess.PIPE,
+                             stderr=subprocess.STDOUT, text=True, env=env, cwd=out_dir)
+        TRAIN["proc"] = p
+        tail = []
+        last_touch = 0
+        for line in p.stdout:
+            tail = (tail + [line.rstrip()])[-30:]
+            if time.time() - last_touch > 60:            # the launcher gives up a pause after 40 quiet minutes
+                last_touch = time.time()
+                try:
+                    os.utime(os.path.join(_llm_dir(), ".pause-model"))
+                except OSError:
+                    pass
+            if line.startswith("{"):
+                try:
+                    ev = json.loads(line)
+                except ValueError:
+                    continue
+                if ev.get("stage") == "training":
+                    job.update(stage="training", text=f"training: step {ev['step']} of {ev['steps']}",
+                               progress=ev["step"] / max(1, ev["steps"]), loss=ev.get("loss"))
+                elif ev.get("text"):
+                    step(ev.get("stage", "training"), ev["text"])
+            if job.get("cancel"):
+                p.terminate()
+        p.wait()
+        TRAIN["proc"] = None
+        if job.get("cancel"):
+            raise RuntimeError("cancelled")
+        if p.returncode != 0:
+            raise RuntimeError("the trainer stopped: " + " | ".join(tail[-4:])[:600])
+        step("converting", "turning the adapter into llama.cpp's format")
+        gguf = os.path.join(out_dir, f"stella-personality-{stamp}.gguf")
+        conv = subprocess.run([trainer_python(), os.path.join(llama_source_dir(), "convert_lora_to_gguf.py"),
+                               "--base-model-id", s["base"], "--outfile", gguf, os.path.join(out_dir, "adapter")],
+                              capture_output=True, text=True, timeout=1800, env=env)
+        if conv.returncode != 0 or not os.path.isfile(gguf):
+            raise RuntimeError("couldn't convert the adapter: " + (conv.stderr or conv.stdout)[-500:])
+        step("loading", "loading her model with the new adapter")
+        _resume_model()
+        paused = False
+        _set_adapter(gguf, model_path)
+        if not _wait_model(600):
+            raise RuntimeError("her model didn't come back with the adapter")
+        if before is not None:
+            step("checking", "her test set with the adapter switched off, then on")
+            _lora_scale(0.0)
+            off, _ = _eval_ratio()
+            _lora_scale(1.0)
+            on, r = _eval_ratio()
+            job.update(before=round(off, 3), after=round(on, 3))
+            if on + 1e-9 < off:
+                _set_adapter("", model_path)
+                raise RuntimeError(f"it did worse on her test set ({r['passed']}/{r['total']} vs {round(off * 100)}% "
+                                   "without it), so it's set aside")
+        step("done", f"her personality adapter is on ({len(ex)} examples)" +
+             (f"; test set {round(job['before'] * 100)}% → {round(job['after'] * 100)}%" if job.get("after") is not None
+              else "; add thumbs up/down to build a test set that can check it"))
+        alert_add("Personality training finished", job["text"], "training")
+        timeline_add("training", "Trained her personality", job["text"])
+    except Exception as e:   # noqa: BLE001 - every failure ends in a clear message, never a stuck pause
+        job.update(stage="failed", text=str(e)[:600])
+        alert_add("Personality training stopped", str(e)[:300], "training")
+        log(f"training: {e}")
+    finally:
+        if paused:
+            _resume_model()
+        job["finished"] = _now_ms()
+
+
+def training_start():
+    st = training_status()
+    if not st["can_train"]:
+        raise ValueError(st["why_not"])
+    if not st["installed"]:
+        raise ValueError("install the trainer first (Settings → Setup checklist → Personality trainer)")
+    if not st["base"]:
+        raise ValueError("set the base model on Hugging Face first" + (f" (probably {st['base_guess']})"
+                                                                          if st["base_guess"] else ""))
+    if st["examples"] < TRAIN_MIN_EXAMPLES:
+        raise ValueError(f"only {st['examples']} examples so far; at least {TRAIN_MIN_EXAMPLES} are needed (thumbs up on "
+                         "replies you like, and corrections)")
+    with TRAIN["lock"]:
+        if TRAIN["job"] and not TRAIN["job"].get("finished"):
+            raise ValueError("a training run is already going")
+        job = {"id": uuid.uuid4().hex[:8], "started": _now_ms(), "stage": "starting", "text": "starting"}
+        TRAIN["job"] = job
+    threading.Thread(target=_train_job, args=(job,), daemon=True, name="training").start()
+    return job
+
+
+def training_adapter_off():
+    if not SERVER_CONTROL or not hasattr(SERVER_CONTROL, "_read_conf"):
+        raise ValueError("no adapter here")
+    _set_adapter("", SERVER_CONTROL._read_conf().get("MODEL_FILE", ""))
+    timeline_add("training", "Turned her trained personality off")
+    return training_status()
+
+
+def _training_routes(routes, cfg, chats):
+    @routes.add("GET", "/training")
+    def get_training(self, path, m):
+        return self.send_json(200, training_status())
+
+    @routes.add("POST", "/training")   # {base, epochs, rank, include_all}
+    def post_training(self, path, m):
+        try:
+            return self.send_json(200, save_training_settings(json_body(self, 5000)))
+        except (ValueError, TypeError) as e:
+            return self.send_json(400, {"error": str(e)})
+
+    @routes.add("POST", "/training/start")
+    def post_training_start(self, path, m):
+        try:
+            return self.send_json(200, training_start())
+        except ValueError as e:
+            return self.send_json(400, {"error": str(e)})
+
+    @routes.add("POST", "/training/cancel")
+    def post_training_cancel(self, path, m):
+        if TRAIN["job"] and not TRAIN["job"].get("finished"):
+            TRAIN["job"]["cancel"] = True
+        return self.send_json(200, {"ok": True})
+
+    @routes.add("POST", "/training/off")
+    def post_training_off(self, path, m):
+        try:
+            return self.send_json(200, training_adapter_off())
+        except ValueError as e:
+            return self.send_json(400, {"error": str(e)})
+
+    @routes.add("GET", "/training/examples")   # a peek at what she'd learn from (the first 20)
+    def get_training_examples(self, path, m):
+        ex = training_examples(training_settings()["include_all"])
+        return self.send_json(200, {"total": len(ex), "examples": ex[:20]})
+
+
+EXTRA_ROUTES.append(_training_routes)
+# ---- Testing a new model before keeping it (0.43) ----------------------------------------------------------------
+# A newer model (or a new llama.cpp) can quietly get worse at what Stella does here: using her tools, your kind of
+# questions. With a test set (thumbs up/down and corrections become cases), switching models becomes:
+#   1. the current model's score (its last run if it's recent, otherwise the test set runs now),
+#   2. the switch,
+#   3. the test set on the new model,
+#   4. kept if it scores at least about as well (a 10-point drop is allowed for noise), otherwise switched back,
+#      with an alert either way.
+# Without a test set (fewer than 3 cases) the switch is plain, and the alert says the check couldn't run.
+
+MODEL_GUARD = {"job": None}
+GUARD_MIN_CASES = 3
+GUARD_SLACK = 0.10
+GUARD_BASELINE_MAX_AGE_MS = 7 * 86400_000
+
+
+def _current_model_key():
+    for m in SERVER_CONTROL.catalog():
+        if m.get("current"):
+            return m["key"], m.get("label") or m["key"]
+    return "", ""
+
+
+def _last_run_for(model_name):
+    _learn_tables()
+    with CHATS.lock:
+        row = CHATS.db.execute("SELECT at, passed, total FROM eval_runs WHERE model=? AND lane='fast' ORDER BY at DESC "
+                               "LIMIT 1", (model_name,)).fetchone()
+    return row
+
+
+def _wait_for_model_name(old_name, timeout=900):
+    """Waits until the model server answers with a different model loaded."""
+    end = time.time() + timeout
+    while time.time() < end:
+        name = _llama_model_name()
+        if name and name != old_name:
+            return name
+        time.sleep(5)
+    return ""
+
+
+def _guard_job(job, key):
+    try:
+        old_key, old_label = _current_model_key()
+        old_name = _llama_model_name()
+        cases = len([c for c in eval_cases() if c["enabled"]])
+        if cases < GUARD_MIN_CASES:
+            job.update(stage="switching", text="no test set yet: switching without a check")
+            job["message"] = SERVER_CONTROL.switch(key)
+            job.update(stage="done", text=job["message"] + " (no test set to check it with yet)")
+            return
+        row = _last_run_for(old_name)
+        if row and _now_ms() - row[0] < GUARD_BASELINE_MAX_AGE_MS and row[2]:
+            before = row[1] / row[2]
+        else:
+            job.update(stage="baseline", text=f"running the test set on {old_label} first")
+            r = run_evals("fast")
+            if "error" in r or not r.get("total"):
+                raise RuntimeError(r.get("error") or "the test set didn't run")
+            before = r["passed"] / r["total"]
+        job.update(stage="switching", text="switching models", before=round(before, 3))
+        SERVER_CONTROL.switch(key)
+        new_name = _wait_for_model_name(old_name)
+        if not new_name:
+            raise RuntimeError("the new model didn't load within 15 minutes")
+        job.update(stage="testing", text=f"running the test set on {new_name}")
+        r = run_evals("fast")
+        if "error" in r or not r.get("total"):
+            raise RuntimeError(r.get("error") or "the test set didn't run on the new model")
+        after = r["passed"] / r["total"]
+        job["after"] = round(after, 3)
+        pct = lambda x: f"{round(x * 100)}%"
+        if after + GUARD_SLACK < before and old_key:
+            SERVER_CONTROL.switch(old_key)
+            job.update(stage="rolled_back", text=f"{new_name} scored {pct(after)} on her test set against {pct(before)} "
+                                                   f"for {old_label}, so {old_label} is back")
+            alert_add("Kept the old model", job["text"], "model")
+        else:
+            job.update(stage="done", text=f"{new_name} kept: {pct(after)} on her test set ({old_label}: {pct(before)})")
+            alert_add("New model checked", job["text"], "model")
+        timeline_add("model", "Model switch checked", job["text"])
+    except Exception as e:   # noqa: BLE001
+        job.update(stage="failed", text=str(e)[:400])
+        alert_add("Model check didn't finish", job["text"], "model")
+    finally:
+        job["finished"] = _now_ms()
+
+
+def guarded_switch(key):
+    """Starts a checked switch in the background; returns a message for the user."""
+    if not feature_on("model_guard"):
+        return SERVER_CONTROL.switch(key)
+    j = MODEL_GUARD["job"]
+    if j and not j.get("finished"):
+        raise ValueError("a model switch is being checked already")
+    if not any(m["key"] == key and m.get("installed") for m in SERVER_CONTROL.catalog()):
+        raise ValueError("unknown model, or not downloaded yet")
+    job = {"key": key, "started": _now_ms(), "stage": "starting", "text": "starting"}
+    MODEL_GUARD["job"] = job
+    threading.Thread(target=_guard_job, args=(job, key), daemon=True, name="model-guard").start()
+    return ("Switching with a check: her test set runs on the new model, and the old one comes back if the new one "
+            "does worse. It takes a few minutes; you'll get an alert.")
+
+
+def _guard_routes(routes, cfg, chats):
+    @routes.add("GET", "/server/model-check")
+    def get_model_check(self, path, m):
+        return self.send_json(200, {"job": MODEL_GUARD["job"], "enabled": feature_on("model_guard"),
+                                    "cases": len([c for c in eval_cases() if c["enabled"]])})
+
+
+EXTRA_ROUTES.append(_guard_routes)
+# ---- Data that lasts (0.43): numbered migrations, a weekly restore test, encrypted off-site copies --------------------
+#
+# Migrations: tables are made "if missing" by each part, which can't change a column later. From 0.43 on, changes to
+# existing tables are numbered steps (MIGRATIONS below), each run once, in order, after a backup, and recorded in the
+# database (meta: schema:version). A server several versions behind runs every step it missed.
+#
+# Restore test: once a week the newest backup is put back into a scratch folder exactly as a real restore would, its
+# chat database is checked (SQLite's integrity check, the number of chats it says it has) and the result is shown in
+# the health check. A backup that can't be restored is an alert, not a surprise.
+#
+# Off-site copies: after each backup, an encrypted copy goes to a second place: a folder (a NAS or USB drive mounted
+# on this computer) or another StellAI server over Tailscale. AES-256-GCM, with a key made from a passphrase you
+# choose (scrypt); without the passphrase the copy is unreadable, so keep it somewhere safe. To open one anywhere:
+#   python3 tools/decrypt_backup.py stellai-backup-….zip.enc       (asks for the passphrase, writes the .zip)
+
+# ---- migrations ---------------------------------------------------------------------------------------------------
+def _m1_indexes(db):
+    """Indexes for the lookups that grew with the newer parts."""
+    db.executescript("""
+        CREATE INDEX IF NOT EXISTS messages_conv_time ON messages(conv_id, created_at);
+        CREATE INDEX IF NOT EXISTS messages_role ON messages(role);
+    """)
+    for table, col in (("ratings", "conv_id"), ("timeline", "ts"), ("alerts", "ts")):
+        cols = {r[1] for r in db.execute(f"PRAGMA table_info({table})")}
+        if col in cols:
+            db.execute(f"CREATE INDEX IF NOT EXISTS {table}_{col} ON {table}({col})")
+
+
+# (number, what it does, function(db)). Append only; never renumber or change a step that has shipped.
+MIGRATIONS = [
+    (1, "indexes for chats, ratings, the timeline and alerts", _m1_indexes),
+]
+
+
+def schema_version():
+    with CHATS.lock:
+        row = CHATS.db.execute("SELECT v FROM meta WHERE k='schema:version'").fetchone()
+    return int(row[0]) if row and str(row[0]).isdigit() else 0
+
+
+def run_migrations(cfg=None):
+    """Runs the steps this database hasn't had yet. A backup is made first when there's anything to do."""
+    have = schema_version()
+    todo = [m for m in MIGRATIONS if m[0] > have]
+    if not todo:
+        return []
+    if have > 0 or CHATS.db.execute("SELECT COUNT(*) FROM conversations").fetchone()[0]:
+        try:
+            backup_now()
+        except Exception as e:   # noqa: BLE001 - a failed backup shouldn't block the start; it's in the log
+            log(f"migrations: backup first failed ({e}); going ahead")
+    done = []
+    for num, what, fn in todo:
+        with CHATS.lock:
+            try:
+                fn(CHATS.db)
+                CHATS.db.execute("INSERT OR REPLACE INTO meta VALUES('schema:version', ?)", (str(num),))
+                CHATS.db.commit()
+            except sqlite3.Error as e:
+                CHATS.db.rollback()
+                log(f"migrations: step {num} ({what}) failed: {e}; the rest wait for the next start")
+                problem_note("migration", f"Database step {num} failed", str(e))
+                break
+        done.append(num)
+        log(f"migrations: step {num} done ({what})")
+    return done
+
+
+EXTRA_STARTUP.append(run_migrations)
+
+
+# ---- the weekly restore test ---------------------------------------------------------------------------------------
+def restore_check(zip_path=None):
+    """Restores the newest backup into a scratch folder and checks it. -> {ok, backup, chats, detail, at}."""
+    import argparse
+    import zipfile
+    files = _backup_files(BACKUP["dir"]) if BACKUP["dir"] else []
+    zip_path = zip_path or (os.path.join(BACKUP["dir"], files[-1]) if files else "")
+    res = {"ok": False, "backup": os.path.basename(zip_path), "at": _now_ms(), "chats": 0, "detail": ""}
+    if not zip_path:
+        res["detail"] = "no backups yet"
+        return res
+    try:
+        with zipfile.ZipFile(zip_path) as z:
+            bad = z.testzip()
+            if bad:
+                raise ValueError(f"{bad} is damaged in the zip")
+            info = json.loads(z.read("backup-info.json")) if "backup-info.json" in z.namelist() else {}
+        with tempfile.TemporaryDirectory() as tmp:
+            cfg = argparse.Namespace(db=os.path.join(tmp, "chats.db"), project_dir=os.path.join(tmp, "projects"),
+                                     image_dir=os.path.join(tmp, "images"), diagram_dir=os.path.join(tmp, "diagrams"),
+                                     wakeword_dir=os.path.join(tmp, "wakewords"), avatar_dir=os.path.join(tmp, "avatar"))
+            restore_backup(zip_path, cfg)
+            db = sqlite3.connect(cfg.db)
+            try:
+                ok = db.execute("PRAGMA integrity_check").fetchone()[0]
+                if ok != "ok":
+                    raise ValueError(f"the chat database isn't sound: {ok}")
+                n = db.execute("SELECT COUNT(*) FROM conversations WHERE deleted=0").fetchone()[0]
+                msgs = db.execute("SELECT COUNT(*) FROM messages").fetchone()[0]
+            finally:
+                db.close()
+            if info.get("chats") is not None and n != info["chats"]:
+                raise ValueError(f"it says {info['chats']} chats but holds {n}")
+        res.update(ok=True, chats=n, detail=f"{n} chats and {msgs} messages came back")
+    except Exception as e:   # noqa: BLE001
+        res["detail"] = str(e)[:300]
+    _write_json("restore-check.json", res)
+    if not res["ok"]:
+        alert_add("A backup couldn't be restored", f"{res['backup']}: {res['detail']}", "backup", urgent=False)
+        problem_note("backup", "Restore test failed", res["detail"])
+    return res
+
+
+@upkeep_every(3600, "restore-check")
+def _restore_tick(now):
+    last = _read_json("restore-check.json", {})
+    if _now_ms() - int(last.get("at") or 0) > 7 * 86400_000 and BACKUP["dir"] and server_idle(300):
+        restore_check()
+
+
+def _durability_doctor(add):
+    last = _read_json("restore-check.json", {})
+    if last:
+        age = (_now_ms() - int(last.get("at") or 0)) // 86400_000
+        add("Backups restore", "ok" if last.get("ok") else "fail",
+            f"{last.get('backup')}: {last.get('detail')} ({age} day(s) ago)", "" if last.get("ok") else
+            "Look at the backup folder's free space; make a new backup and run the restore test again")
+    st = offsite_status()
+    if st["configured"]:
+        add("Off-site copy", "ok" if not st["error"] else "warn",
+            st["error"] or (f"last copy {st['last_name']}" if st["last_name"] else "none yet"),
+            "Settings → Backups → Off-site copy" if st["error"] else "")
+    add("Database version", "ok", f"step {schema_version()} of {MIGRATIONS[-1][0]}", "")
+
+
+DOCTOR_EXTRAS.append(_durability_doctor)
+
+
+# ---- encrypted off-site copies ------------------------------------------------------------------------------------
+OFFSITE_MAGIC = b"STELLAI-OFFSITE-1\n"
+OFFSITE_CHUNK = 1 << 20
+OFFSITE = {"lock": threading.Lock(), "running": False}
+SECRET_FILES.add("offsite-secrets.json")
+
+
+def offsite_crypto_ok():
+    try:
+        from cryptography.hazmat.primitives.ciphers.aead import AESGCM   # noqa: F401
+        return True
+    except ImportError:
+        return False
+
+
+def offsite_settings():
+    d = _read_json("offsite.json", {})
+    kind = d.get("kind") if d.get("kind") in ("folder", "server") else ""
+    return {"kind": kind, "folder": str(d.get("folder") or ""), "server": str(d.get("server") or "")[:200],
+            "keep": max(2, min(60, int(d.get("keep") or 14))), "last_name": str(d.get("last_name") or ""),
+            "last_at": int(d.get("last_at") or 0), "error": str(d.get("error") or "")}
+
+
+def offsite_status():
+    s = offsite_settings()
+    sec = _read_json("offsite-secrets.json", {})
+    return {**s, "configured": bool(s["kind"]) and bool(sec.get("passphrase")), "passphrase_set": bool(sec.get("passphrase")),
+            "server_key_set": bool(sec.get("server_key")), "crypto": offsite_crypto_ok(), "enabled": feature_on("offsite")}
+
+
+def save_offsite(data):
+    cur = offsite_settings()
+    sec = _read_json("offsite-secrets.json", {})
+    if "kind" in data:
+        if data["kind"] not in ("", "folder", "server"):
+            raise ValueError("kind is folder or server")
+        cur["kind"] = data["kind"]
+    if "folder" in data:
+        f = os.path.expanduser(str(data["folder"] or "").strip())
+        if f and not os.path.isdir(f):
+            raise ValueError(f"folder not found: {f}")
+        cur["folder"] = f
+    if "server" in data:
+        srv = str(data["server"] or "").strip().rstrip("/")
+        if srv and not re.match(r"^https?://[\w.\-\[\]:]+$", srv):
+            raise ValueError("the other server's address, like http://100.101.1.2:8092")
+        cur["server"] = srv
+    if "keep" in data:
+        cur["keep"] = int(data["keep"])
+    if data.get("passphrase"):
+        if len(str(data["passphrase"])) < 12:
+            raise ValueError("use a passphrase of at least 12 characters (a few words is best)")
+        sec["passphrase"] = str(data["passphrase"])
+    if data.get("server_key"):
+        sec["server_key"] = str(data["server_key"]).strip()
+    if cur["kind"] == "folder" and not cur["folder"]:
+        raise ValueError("which folder?")
+    if cur["kind"] == "server" and not cur["server"]:
+        raise ValueError("which server?")
+    _write_json("offsite.json", cur)
+    _write_json("offsite-secrets.json", sec, private=True)
+    timeline_add("settings", "Off-site backup settings changed", cur["kind"] or "off")
+    return offsite_status()
+
+
+def _offsite_key(passphrase, salt, n=2 ** 15):
+    return _hashlib.scrypt(passphrase.encode(), salt=salt, n=n, r=8, p=1, maxmem=128 * 1024 * 1024, dklen=32)
+
+
+def offsite_encrypt(src, dest, passphrase):
+    """AES-256-GCM in 1 MB chunks; each chunk's number (and whether it's the last) is authenticated, so chunks
+    can't be reordered, dropped or cut off unnoticed."""
+    from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+    import secrets as _s
+    salt, prefix = _s.token_bytes(16), _s.token_bytes(4)
+    header = {"salt": base64.b64encode(salt).decode(), "n": 2 ** 15, "r": 8, "p": 1, "chunk": OFFSITE_CHUNK,
+              "prefix": base64.b64encode(prefix).decode(), "name": os.path.basename(src)}
+    head = OFFSITE_MAGIC + json.dumps(header).encode() + b"\n"
+    aes = AESGCM(_offsite_key(passphrase, salt))
+    size = os.path.getsize(src)
+    with open(src, "rb") as f, open(dest + ".part", "wb") as out:
+        out.write(head)
+        i = 0
+        while True:
+            data = f.read(OFFSITE_CHUNK)
+            last = f.tell() >= size
+            aad = head + _struct.pack(">QB", i, 1 if last else 0)
+            ct = aes.encrypt(prefix + _struct.pack(">Q", i), data, aad)
+            out.write(_struct.pack(">I", len(ct)) + ct)
+            i += 1
+            if last:
+                break
+    os.replace(dest + ".part", dest)
+    return dest
+
+
+def offsite_decrypt(src, dest, passphrase):
+    from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+    from cryptography.exceptions import InvalidTag
+    with open(src, "rb") as f:
+        if f.read(len(OFFSITE_MAGIC)) != OFFSITE_MAGIC:
+            raise ValueError("that isn't a StellAI off-site copy")
+        line = f.readline()
+        header = json.loads(line)
+        head = OFFSITE_MAGIC + line
+        aes = AESGCM(_offsite_key(passphrase, base64.b64decode(header["salt"]), header["n"]))
+        prefix = base64.b64decode(header["prefix"])
+        with open(dest + ".part", "wb") as out:
+            i, last = 0, False
+            while not last:
+                n = f.read(4)
+                if len(n) < 4:
+                    raise ValueError("the copy is cut short")
+                ct = f.read(_struct.unpack(">I", n)[0])
+                for flag in (0, 1):
+                    try:
+                        out.write(aes.decrypt(prefix + _struct.pack(">Q", i), ct, head + _struct.pack(">QB", i, flag)))
+                        last = bool(flag)
+                        break
+                    except InvalidTag:
+                        if flag:
+                            raise ValueError("wrong passphrase, or the copy was changed")
+                i += 1
+            if f.read(1):
+                raise ValueError("there's extra data after the end of the copy")
+    os.replace(dest + ".part", dest)
+    return dest
+
+
+def offsite_copy(zip_path=None):
+    st = offsite_status()
+    if not st["configured"]:
+        raise ValueError("no off-site copy is set up")
+    if not st["crypto"]:
+        raise ValueError("this server needs the cryptography package for off-site copies (Setup checklist)")
+    files = _backup_files(BACKUP["dir"])
+    zip_path = zip_path or (os.path.join(BACKUP["dir"], files[-1]) if files else "")
+    if not zip_path:
+        raise ValueError("no backup to copy yet")
+    sec = _read_json("offsite-secrets.json", {})
+    with OFFSITE["lock"]:
+        OFFSITE["running"] = True
+        try:
+            name = os.path.basename(zip_path) + ".enc"
+            with tempfile.TemporaryDirectory() as tmp:
+                enc = offsite_encrypt(zip_path, os.path.join(tmp, name), sec["passphrase"])
+                if st["kind"] == "folder":
+                    import shutil
+                    shutil.copyfile(enc, os.path.join(st["folder"], name + ".part"))
+                    os.replace(os.path.join(st["folder"], name + ".part"), os.path.join(st["folder"], name))
+                    old = sorted(f for f in os.listdir(st["folder"]) if f.startswith("stellai-backup-") and f.endswith(".enc"))
+                    for f in old[:-st["keep"]]:
+                        os.remove(os.path.join(st["folder"], f))
+                else:
+                    with open(enc, "rb") as f:
+                        req = urllib.request.Request(st["server"] + "/backups/receive", data=f, method="PUT", headers={
+                            "Authorization": f"Bearer {sec.get('server_key', '')}", "X-Name": name,
+                            "X-From": socket_name(), "Content-Length": str(os.path.getsize(enc)),
+                            "Content-Type": "application/octet-stream"})
+                        urllib.request.urlopen(req, timeout=1800).close()
+            cur = offsite_settings()
+            cur.update(last_name=name, last_at=_now_ms(), error="")
+            _write_json("offsite.json", cur)
+            log(f"off-site copy: {name} → {st['folder'] or st['server']}")
+            return cur
+        except Exception as e:   # noqa: BLE001
+            cur = offsite_settings()
+            cur["error"] = str(e)[:300]
+            _write_json("offsite.json", cur)
+            problem_note("backup", "Off-site copy failed", str(e))
+            raise
+        finally:
+            OFFSITE["running"] = False
+
+
+def socket_name():
+    import socket
+    return re.sub(r"[^\w.-]", "-", socket.gethostname())[:40] or "stellai"
+
+
+@upkeep_every(1800, "offsite-copy")
+def _offsite_tick(now):
+    st = offsite_status()
+    if not (st["configured"] and st["enabled"] and st["crypto"]) or OFFSITE["running"]:
+        return
+    files = _backup_files(BACKUP["dir"]) if BACKUP["dir"] else []
+    if files and files[-1] + ".enc" != st["last_name"]:
+        try:
+            offsite_copy()
+        except Exception as e:   # noqa: BLE001
+            log(f"off-site copy failed: {e}")
+
+
+def install_crypto_lib(task=None):
+    if getattr(sys, "frozen", False):
+        raise RuntimeError("the Windows app includes it; update the app")
+    _run([sys.executable, "-m", "pip", "install", "--quiet", "cryptography>=42"], timeout=900)
+    return "cryptography"
+
+
+DEPS["crypto_lib"] = {"label": "Encryption library", "for": "encrypted off-site backup copies", "size": "about 5 MB",
+                      "needs": [], "check": lambda: (offsite_crypto_ok(), "installed" if offsite_crypto_ok() else "missing"),
+                      "install": install_crypto_lib}
+
+
+def _durability_routes(routes, cfg, chats):
+    @routes.add("GET", "/backups/offsite")
+    def get_offsite(self, path, m):
+        return self.send_json(200, offsite_status())
+
+    @routes.add("POST", "/backups/offsite")   # {kind: folder|server|"", folder, server, server_key, passphrase, keep}
+    def post_offsite(self, path, m):
+        try:
+            return self.send_json(200, save_offsite(json_body(self, 5000)))
+        except (ValueError, TypeError) as e:
+            return self.send_json(400, {"error": str(e)})
+
+    @routes.add("POST", "/backups/offsite/now")
+    def post_offsite_now(self, path, m):
+        try:
+            return self.send_json(200, offsite_copy())
+        except Exception as e:   # noqa: BLE001
+            return self.send_json(400, {"error": str(e)[:300]})
+
+    @routes.add("PUT", "/backups/receive")   # another StellAI server's encrypted copy (it can't be read here)
+    def put_offsite_receive(self, path, m):
+        name = os.path.basename(self.headers.get("X-Name") or "")
+        src = re.sub(r"[^\w.-]", "-", self.headers.get("X-From") or "other")[:40]
+        if not re.fullmatch(r"stellai-backup-[\w-]+\.zip\.enc", name):
+            return self.send_json(400, {"error": "not an off-site copy"})
+        n = int(self.headers.get("Content-Length") or 0)
+        if n <= 0 or n > 20 * 1024 ** 3:
+            return self.send_json(400, {"error": "bad size"})
+        folder = os.path.join(BACKUP["dir"], "from-" + src)
+        os.makedirs(folder, exist_ok=True)
+        with open(os.path.join(folder, name + ".part"), "wb") as out:
+            left = n
+            while left:
+                chunk = self.rfile.read(min(left, 1 << 20))
+                if not chunk:
+                    break
+                out.write(chunk)
+                left -= len(chunk)
+        if left:
+            os.remove(os.path.join(folder, name + ".part"))
+            return self.send_json(400, {"error": "cut short"})
+        os.replace(os.path.join(folder, name + ".part"), os.path.join(folder, name))
+        old = sorted(f for f in os.listdir(folder) if f.endswith(".enc"))
+        for f in old[:-14]:
+            os.remove(os.path.join(folder, f))
+        return self.send_json(200, {"stored": name})
+
+    @routes.add("GET", "/backups/restore-check")
+    def get_restore_check(self, path, m):
+        return self.send_json(200, _read_json("restore-check.json", {}))
+
+    @routes.add("POST", "/backups/restore-check")
+    def post_restore_check(self, path, m):
+        return self.send_json(200, restore_check())
+
+    @routes.add("GET", "/migrations")
+    def get_migrations(self, path, m):
+        return self.send_json(200, {"version": schema_version(), "latest": MIGRATIONS[-1][0],
+                                    "steps": [{"n": n, "what": w} for n, w, _ in MIGRATIONS]})
+
+
+EXTRA_ROUTES.append(_durability_routes)
+# ---- Problems page and the monthly "what's outdated" check (0.43) -------------------------------------------------
+# Problems: one list of what went wrong and when, so it's seen before it's felt: crashes the phone app reports (it
+# saves them and sends them on its next start), tools that failed, health-check warnings as they appear and clear,
+# failed backups and off-site copies, failed database steps. Settings → Problems (web chat); "Copy for a bug report"
+# puts the list (keys removed) into a Programmer chat like Report a problem does.
+#
+# What's outdated: once a month (or on request) the server compares what it runs with what's out: llama.cpp and
+# whisper.cpp (GitHub releases), StellAI itself, and the Python packages in its own environment. It changes nothing;
+# the result is a list with what each update would bring, and one alert when something is behind.
+
+PROBLEMS = {"tables": False, "doctor_seen": {}}
+PROBLEMS_KEEP = 500
+
+
+def _problem_tables():
+    if PROBLEMS["tables"]:
+        return
+    with CHATS.lock:
+        CHATS.db.execute("CREATE TABLE IF NOT EXISTS problems(id TEXT PRIMARY KEY, at INTEGER, source TEXT, title TEXT, "
+                         "detail TEXT, count INTEGER DEFAULT 1, cleared INTEGER DEFAULT 0)")
+        CHATS.db.commit()
+    PROBLEMS["tables"] = True
+
+
+def problem_note(source, title, detail="", cleared=False):
+    """Records a problem; the same one again within a day counts up instead of filling the list."""
+    if not EXT["ready"]:
+        return ""
+    try:
+        _problem_tables()
+        detail = redact_secrets(str(detail or ""))[:2000]
+        now = _now_ms()
+        with CHATS.lock:
+            row = CHATS.db.execute("SELECT id FROM problems WHERE source=? AND title=? AND cleared=0 AND at>?",
+                                   (source, title[:200], now - 86400_000)).fetchone()
+            if cleared:
+                CHATS.db.execute("UPDATE problems SET cleared=1 WHERE source=? AND title=? AND cleared=0",
+                                 (source, title[:200]))
+                CHATS.db.commit()
+                return ""
+            if row:
+                CHATS.db.execute("UPDATE problems SET count=count+1, at=?, detail=? WHERE id=?", (now, detail, row[0]))
+                pid = row[0]
+            else:
+                pid = uuid.uuid4().hex[:10]
+                CHATS.db.execute("INSERT INTO problems VALUES(?,?,?,?,?,1,0)", (pid, now, source, title[:200], detail))
+            CHATS.db.execute("DELETE FROM problems WHERE id NOT IN (SELECT id FROM problems ORDER BY at DESC LIMIT ?)",
+                             (PROBLEMS_KEEP,))
+            CHATS.db.commit()
+        return pid
+    except sqlite3.Error as e:
+        log(f"problems: {e}")
+        return ""
+
+
+def redact_secrets(text):
+    """Keys and tokens out of anything that may be shared (the same idea as Report a problem)."""
+    text = re.sub(r"(?i)(bearer\s+|api[_-]?key[\"'=:\s]+|token[\"'=:\s]+|password[\"'=:\s]+)[\w\-.~+/=]{6,}",
+                  r"\1[removed]", text)
+    text = re.sub(r"\b(sk-[\w-]{10,}|gh[pousr]_[\w]{20,}|github_pat_[\w]{20,})", "[removed]", text)
+    if API_KEY:
+        text = text.replace(API_KEY, "[removed]")
+    return text
+
+
+def problems_list(days=30, include_cleared=False):
+    _problem_tables()
+    since = _now_ms() - days * 86400_000
+    with CHATS.lock:
+        rows = CHATS.db.execute("SELECT id, at, source, title, detail, count, cleared FROM problems WHERE at>? " +
+                                ("" if include_cleared else "AND cleared=0 ") + "ORDER BY at DESC LIMIT 300",
+                                (since,)).fetchall()
+        fails = CHATS.db.execute("SELECT ts, title, detail FROM timeline WHERE kind='tool_failed' AND ts>? "
+                                 "ORDER BY ts DESC LIMIT 100", (since,)).fetchall() \
+            if CHATS.db.execute("SELECT name FROM sqlite_master WHERE name='timeline'").fetchone() else []
+    out = [{"id": r[0], "at": r[1], "source": r[2], "title": r[3], "detail": r[4], "count": r[5],
+            "cleared": bool(r[6])} for r in rows]
+    out += [{"id": "", "at": f[0], "source": "tool", "title": f[1], "detail": f[2], "count": 1, "cleared": False}
+            for f in fails]
+    out.sort(key=lambda p: -p["at"])
+    by_day = {}
+    for p in out:
+        day = time.strftime("%Y-%m-%d", time.localtime(p["at"] / 1000))
+        by_day[day] = by_day.get(day, 0) + p["count"]
+    return {"problems": out[:300], "by_day": by_day, "days": days}
+
+
+@upkeep_every(6 * 3600, "doctor-problems")
+def _doctor_tick(now):
+    """Health-check warnings and failures become problems when they appear, and are cleared when they go."""
+    try:
+        checks = run_doctor()["checks"]
+    except Exception as e:   # noqa: BLE001
+        problem_note("doctor", "The health check couldn't run", str(e))
+        return
+    seen = PROBLEMS["doctor_seen"]
+    now_bad = {}
+    for c in checks:
+        if c.get("state") in ("warn", "fail"):
+            now_bad[c["name"]] = c
+            if c["name"] not in seen:
+                problem_note("doctor", f"{c['name']}: {c['state']}", f"{c.get('detail', '')} — {c.get('fix', '')}")
+    for name in set(seen) - set(now_bad):
+        problem_note("doctor", f"{name}: {seen[name].get('state')}", cleared=True)
+    PROBLEMS["doctor_seen"] = now_bad
+
+
+# ---- what's outdated ------------------------------------------------------------------------------------------------
+OUTDATED_EVERY_MS = 30 * 86400_000
+
+
+def _gh_latest(repo):
+    info = json.loads(_fetch(f"{API_BASE}/repos/{repo}/releases/latest", timeout=30))
+    return str(info.get("tag_name") or ""), str(info.get("html_url") or ""), str(info.get("published_at") or "")[:10]
+
+
+def _llama_build_number():
+    """llama.cpp's build number of the running server (b1234 tags), from /props or the binary."""
+    try:
+        v = _llama("/props", timeout=5).get("build_info") or ""
+        m = re.search(r"b?(\d{4,6})", str(v))
+        if m:
+            return int(m.group(1))
+    except (urllib.error.URLError, OSError, ValueError):
+        pass
+    d = _llm_dir()
+    exe = os.path.join(d, "llama.cpp", "build", "bin", "llama-server") if d else ""
+    if exe and os.path.isfile(exe):
+        try:
+            out = subprocess.run([exe, "--version"], capture_output=True, text=True, timeout=20)
+            m = re.search(r"version:\s*(\d+)", out.stdout + out.stderr)
+            if m:
+                return int(m.group(1))
+        except (OSError, subprocess.SubprocessError):
+            pass
+    return 0
+
+
+def check_outdated():
+    """-> {"at", "items": [{name, have, latest, behind (bool), note, url}], "errors": [...]}. Changes nothing."""
+    items, errors = [], []
+    try:
+        tag, url, when = _gh_latest("ggml-org/llama.cpp")
+        latest = int(re.sub(r"\D", "", tag) or 0)
+        have = _llama_build_number()
+        items.append({"name": "llama.cpp (her model server)", "have": f"b{have}" if have else "unknown",
+                      "latest": tag, "behind": bool(have and latest - have >= 200), "url": url,
+                      "note": f"{latest - have} builds behind (released {when}); StellAI window → Update engine"
+                      if have and latest > have else "up to date"})
+    except Exception as e:   # noqa: BLE001
+        errors.append(f"llama.cpp: {e}")
+    try:
+        tag, url, when = _gh_latest("ggml-org/whisper.cpp")
+        items.append({"name": "whisper.cpp (speech recognition)", "have": "", "latest": tag, "behind": False,
+                      "url": url, "note": f"newest release {tag} ({when}); updated with the engine"})
+    except Exception as e:   # noqa: BLE001
+        errors.append(f"whisper.cpp: {e}")
+    if UPDATER.get("release"):
+        items.append({"name": "StellAI", "have": UPDATER.get("last_result", ""), "latest": UPDATER["release"],
+                      "behind": False, "url": "", "note": "updates itself"})
+    if not getattr(sys, "frozen", False) and sys.prefix != sys.base_prefix:     # its own Python environment
+        try:
+            out = subprocess.run([sys.executable, "-m", "pip", "list", "--outdated", "--format", "json"],
+                                 capture_output=True, text=True, timeout=300)
+            pk = json.loads(out.stdout or "[]")
+            if pk:
+                items.append({"name": "Python packages", "have": f"{len(pk)} outdated", "latest": "",
+                              "behind": len(pk) >= 5, "url": "",
+                              "note": ", ".join(f"{p['name']} {p['version']}→{p['latest_version']}" for p in pk[:12])})
+        except (OSError, ValueError, subprocess.SubprocessError) as e:
+            errors.append(f"python packages: {e}")
+    res = {"at": _now_ms(), "items": items, "errors": errors}
+    _write_json("outdated.json", res)
+    behind = [i["name"] for i in items if i["behind"]]
+    if behind:
+        alert_add("Some parts are behind", ", ".join(behind) + " (Settings → Problems → What's outdated)", "outdated")
+    return res
+
+
+@upkeep_every(6 * 3600, "outdated-check")
+def _outdated_tick(now):
+    if not feature_on("problems"):
+        return
+    last = _read_json("outdated.json", {})
+    if _now_ms() - int(last.get("at") or 0) > OUTDATED_EVERY_MS:
+        check_outdated()
+
+
+def _problems_routes(routes, cfg, chats):
+    @routes.add("GET", "/problems")
+    def get_problems(self, path, m):
+        q = parse_qs(urlparse(self.path).query)
+        return self.send_json(200, problems_list(int((q.get("days") or ["30"])[0]),
+                                                 (q.get("all") or ["0"])[0] == "1"))
+
+    @routes.add("POST", "/problems/crash")   # the phone app's saved crash, sent on its next start
+    def post_crash(self, path, m):
+        try:
+            b = json_body(self, 100_000)
+        except ValueError as e:
+            return self.send_json(400, {"error": str(e)})
+        title = f"App crash: {str(b.get('error') or 'unknown')[:120]}"
+        detail = f"version {b.get('version', '?')} on {b.get('device', '?')}, Android {b.get('android', '?')}\n" + \
+                 str(b.get('stack') or '')[:6000]
+        return self.send_json(200, {"id": problem_note("app", title, detail)})
+
+    @routes.add("POST", R(r"/problems/([0-9a-f]{10})/clear"))
+    def post_problem_clear(self, path, m):
+        _problem_tables()
+        with CHATS.lock:
+            CHATS.db.execute("UPDATE problems SET cleared=1 WHERE id=?", (m.group(1),))
+            CHATS.db.commit()
+        return self.send_json(200, {"ok": True})
+
+    @routes.add("GET", "/outdated")
+    def get_outdated(self, path, m):
+        return self.send_json(200, _read_json("outdated.json", {}))
+
+    @routes.add("POST", "/outdated/check")
+    def post_outdated(self, path, m):
+        return self.send_json(200, check_outdated())
+
+
+EXTRA_ROUTES.append(_problems_routes)
 # ----------------------------------------------------------------------------- HTTP API
 class Prefix(str):
     """A route pattern: any path that starts with this."""
@@ -23864,8 +25566,10 @@ def make_http_handler(cfg, chats):
         body = self.read_body(20_000_000)
         try:
             req = json.loads(body or b"{}")
-            result = chats.sync(int(req.get("since", 0)),
-                                req.get("conversations") or [], req.get("messages") or [])
+            dev = getattr(self, "device", None)
+            result = (device_sync(dev, int(req.get("since", 0)), req.get("conversations") or [], req.get("messages") or [])
+                      if device_restricted(dev) else
+                      chats.sync(int(req.get("since", 0)), req.get("conversations") or [], req.get("messages") or []))
         except (ValueError, TypeError, AttributeError) as e:
             return self.send_json(400, {"error": f"bad sync request: {e}"})
         return self.send_json(200, result)
@@ -24024,7 +25728,7 @@ def make_http_handler(cfg, chats):
             if not SERVER_CONTROL:
                 return self.send_json(400, {"error": "this server can't switch models from the app"})
             if path == "/server/model":
-                return self.send_json(200, {"message": SERVER_CONTROL.switch(str(data.get("key")))})
+                return self.send_json(200, {"message": guarded_switch(str(data.get("key")))})   # checked (0.43)
             return self.send_json(200, {"message": SERVER_CONTROL.start_download(str(data.get("key")))})
         except (ValueError, RuntimeError, OSError, TypeError) as e:
             return self.send_json(400, {"error": str(e)})
@@ -24369,6 +26073,12 @@ def make_http_handler(cfg, chats):
             data = json_body(self, 2_000_000)
         except ValueError as e:
             return self.send_json(400, {"error": f"bad request: {e}"})
+        dev = getattr(self, "device", None)
+        if device_restricted(dev):             # a device tied to a person: always that person, only their chats
+            if not device_owns_chat(dev, m.group(1)):
+                return self.send_json(403, {"error": "that chat belongs to someone else"})
+            data["profile"] = dev["profile"]
+            data.pop("client_tools", None)
         self.send_response(200)
         self.send_header("Content-Type", "application/x-ndjson; charset=utf-8")
         self.send_header("Cache-Control", "no-cache")
@@ -24643,6 +26353,7 @@ def make_http_handler(cfg, chats):
             return False
 
         def authorized(self):
+            self.device = None
             auth = self.headers.get("Authorization", "")
             given = auth[7:].strip() if auth.startswith("Bearer ") else ""
             if given and key_ok(given, cfg.key):
@@ -24650,6 +26361,11 @@ def make_http_handler(cfg, chats):
             qs = parse_qs(urlparse(self.path).query)
             given = given or qs.get("key", [""])[0]
             if key_ok(given, cfg.key):
+                return True
+            dev = device_for_key(given) if given else None      # a device's own key (0.43)
+            if dev:
+                self.device = dev
+                device_seen(dev, self.client_address[0])
                 return True
             if given:
                 note_wrong_key(self.client_address[0])
@@ -24702,6 +26418,8 @@ def make_http_handler(cfg, chats):
                 return fn(self, path, m)
             if not self.authorized():
                 return self.send_json(401, {"error": "wrong API key"})
+            if not device_allows(self.device, path):      # a kid's tablet, a guest screen: chatting only
+                return self.send_json(403, {"error": f"this device is {self.device['name']}'s; it can't change settings"})
             fn, m = routes.find(method, path, "key")
             if fn:
                 return fn(self, path, m)

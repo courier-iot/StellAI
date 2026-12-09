@@ -1,0 +1,82 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>StellAI</title>
+<script type="importmap">{"imports":{"three":"/avatar/lib/build/three.module.js","three/addons/":"/avatar/lib/examples/jsm/","@pixiv/three-vrm":"/avatar/lib/three-vrm.module.min.js","@pixiv/three-vrm-core":"/avatar/lib/three-vrm.module.min.js","@pixiv/three-vrm-animation":"/avatar/lib/three-vrm-animation.module.min.js"}}</script>
+<style>
+/* @include style.css */
+</style>
+</head>
+<body>
+<div id="app">
+  <aside id="side">
+    <header><span data-ic="sparkle"></span>STELLAI</header>
+    <div style="padding:0 12px 6px"><button class="primary" style="width:100%" id="newChat">+ New chat</button></div>
+    <div style="padding:0 12px 6px"><input id="search" type="search" placeholder="Search past chats" autocomplete="off"></div>
+    <div class="scroll" id="searchView" style="display:none"><div id="searchResults"></div></div>
+    <div class="scroll" id="listView">
+      <div class="sec"><span class="hud">Projects</span><button class="ghost" id="newProject" title="New project">+</button></div>
+      <div id="projects"></div>
+      <div class="sec"><span class="hud">Chats</span></div>
+      <div id="chats"></div>
+    </div>
+    <footer>
+      <button class="ghost" id="openLibrary"><span data-ic="library"></span>Library</button>
+      <button class="ghost" id="openTasks"><span data-ic="alarm"></span>Reminders</button>
+      <button class="ghost" id="openMemory"><span data-ic="memory"></span>Memory</button>
+      <button class="ghost" id="openInbox"><span data-ic="check"></span>Inbox<span id="inboxCount" class="hud" style="margin-left:6px;color:var(--gold)"></span></button>
+      <button class="ghost" id="openServer"><span data-ic="server"></span>Server</button>
+      <button class="ghost" id="openSettings"><span data-ic="settings"></span>Settings</button>
+      <div class="sub" id="syncState" style="width:100%"></div>
+    </footer>
+  </aside>
+  <main id="main">
+    <div id="bar">
+      <button class="ghost" id="menuBtn" style="display:none"><span data-ic="menu" data-solo></span></button>
+      <span class="status" id="dot"></span>
+      <div class="title"><div id="title" class="hud" style="font-size:14px;color:var(--text);letter-spacing:4px">STELLA</div><div id="subtitle" class="sub"></div></div>
+      <button class="chip" id="modeChip"></button>
+      <button class="chip" id="projectChip" style="display:none"></button>
+      <button class="chip" id="notesChip" title="Pinned notes: facts kept in mind for this whole chat"><span data-ic="pin" data-solo></span></button>
+      <button class="chip" id="docsChip" title="Documents beside this chat: long code, chapters and write-ups"><span data-ic="doc" data-solo></span></button>
+      <button class="chip" id="privChip" title="Private chat: never learned from (memories, lessons, work log, learning from history)"><span data-ic="lock" data-solo></span></button>
+      <div id="meter" title="How full Stella's memory is for this chat"><span class="hud">Context</span><div class="track"><div class="fill" id="meterFill" style="width:0"></div></div><span class="hud" id="meterPct"></span></div>
+    </div>
+    <div id="stage">
+      <div id="avatarHost"></div>
+      <div id="avName">STELLA</div><div id="avState"></div><div id="avStatus"></div>
+      <div id="stageBar"><button class="ghost" id="avNew" title="New chat">＋</button><button class="ghost" id="avChat" title="Show the chat"><span data-ic="chat" data-solo></span></button>
+        <button class="ghost" id="avSet" title="Avatar settings"><span data-ic="settings" data-solo></span></button><button class="ghost" id="avFull" title="Full screen"><span data-ic="fullscreen" data-solo></span></button></div>
+      <div id="caption"></div>
+      <div id="alarm"><div class="time" id="alarmTime"></div><div class="what" id="alarmWhat"></div>
+        <div class="btns"><button class="primary" id="alarmUp">I'm up</button><button id="alarmSnooze">Snooze 9 min</button></div></div>
+      <div id="tapStart"><div><span data-ic="sparkle"></span>Tap to wake Stella</div><div class="sub">Browsers need one tap before a page can talk</div></div>
+    </div>
+    <div id="msgs"><div class="wrap" id="wrap"></div></div>
+    <div id="composer">
+      <div id="notice"></div>
+      <div id="atts"></div>
+      <div class="row">
+        <button class="ghost" id="attach" title="Add a photo"><span data-ic="camera" data-solo></span></button>
+        <input type="file" id="file" accept="image/*" multiple hidden>
+        <textarea id="input" rows="1" placeholder="Message Stella… (Enter to send, Shift+Enter for a new line)"></textarea>
+        <button class="ghost" id="mic" title="Talk (Space on the avatar screen)"><span data-ic="mic" data-solo></span></button>
+        <button class="primary" id="send">Send</button>
+      </div>
+    </div>
+  </main>
+  <aside id="docs">
+    <div class="dh"><select id="docSel"></select><button class="ghost" id="docNew" title="New document">＋</button><button class="ghost" id="docClose" title="Close"><span data-ic="close" data-solo></span></button></div>
+    <div class="outline" id="docOutline"></div>
+    <div class="dbody" id="docBody"><p class="sub">No documents in this chat yet.</p></div>
+    <div class="dfoot"><span class="sub" id="docInfo" style="flex:1"></span><button class="ghost" id="docCopy">Copy</button><button class="ghost" id="docDl">Download</button>
+      <select id="docVer" title="Earlier versions"></select><button id="docEdit">Edit</button></div>
+  </aside>
+</div>
+<script>
+// @include scripts
+</script>
+</body>
+</html>

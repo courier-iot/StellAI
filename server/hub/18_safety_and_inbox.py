@@ -33,6 +33,10 @@ FEATURES_DEFAULT = {
     "cameras": True,
     "people": True,          # 0.42: voice ID and profiles (owner, adults, kids, guests)
     "mail": True,            # email (IMAP/SMTP) and calendars (CalDAV), no Google
+    "training": True,        # 0.43: training her personality (LoRA)
+    "model_guard": True,     # testing a new model before keeping it
+    "offsite": True,         # encrypted copies of backups somewhere else
+    "problems": True,        # the problems page and the monthly "what's outdated" check
 }
 FEATURE_LABELS = {
     "mcp": "MCP servers", "agent_reach": "Agent Reach (YouTube, Reddit, X…)", "reverse_engineer": "Reverse Engineer mode",
@@ -45,6 +49,8 @@ FEATURE_LABELS = {
     "trace_learning": "Learning from history", "home": "Home (Home Assistant, presence, routines, rooms)",
     "cameras": "Cameras and doorbell",
     "people": "Voice ID and profiles", "mail": "Email and calendars (IMAP, CalDAV)",
+    "training": "Personality training", "model_guard": "Test a new model before keeping it",
+    "offsite": "Off-site backup copies", "problems": "Problems page and update check",
 }
 EXT = {"ready": False, "lock": threading.Lock()}
 def _ext_path(name):
@@ -53,22 +59,36 @@ def _ext_path(name):
 
 def _read_json(name, default):
     try:
-        with open(_ext_path(name), encoding="utf-8") as f:
-            v = json.load(f)
-            return v if isinstance(v, type(default)) else default
-    except (OSError, ValueError):
+        with open(_ext_path(name), "rb") as f:
+            raw = f.read()
+    except OSError:
+        return default
+    try:
+        if raw.startswith(SECRET_MAGIC):          # an encrypted secrets file (54_security.py)
+            try:
+                raw = secret_decrypt(raw)
+            except (ValueError, OSError) as e:
+                SECRETS["error"] = f"{name} can't be read with this server's key ({e})"
+                log(f"security: {SECRETS['error']}")
+                return default
+        v = json.loads(raw.decode("utf-8"))
+        return v if isinstance(v, type(default)) else default
+    except ValueError:
         return default
 
 
 def _write_json(name, data, private=False):
     path = _ext_path(name)
+    text = json.dumps(data, indent=1).encode("utf-8")
+    if name in SECRET_FILES:
+        text, private = secret_encrypt(text), True
     if private:
         fd = os.open(path + ".tmp", os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-        f = os.fdopen(fd, "w", encoding="utf-8")
+        f = os.fdopen(fd, "wb")
     else:
-        f = open(path + ".tmp", "w", encoding="utf-8")
+        f = open(path + ".tmp", "wb")
     with f:
-        json.dump(data, f, indent=1)
+        f.write(text)
     os.replace(path + ".tmp", path)
 
 

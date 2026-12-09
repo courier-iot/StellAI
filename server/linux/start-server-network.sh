@@ -247,6 +247,11 @@ while true; do
   CRAM=""; [[ "${CACHE_RAM_MB:-}" =~ ^[0-9]+$ ]] && has_opt "--cache-ram" && CRAM="--cache-ram $CACHE_RAM_MB"
   # Saved chat memory: the hub saves the chat being left and restores the one you go back to
   SLOTS=""; has_opt "--slot-save-path" && { mkdir -p "$LLM_DIR/slots"; SLOTS="--slot-save-path $LLM_DIR/slots"; }
+  # Her trained personality (0.43): a LoRA adapter made for exactly this model file, loaded switched on
+  LORA=""
+  if [[ -n "${LORA_FILE:-}" && -s "${LORA_FILE:-}" && "${LORA_FOR:-}" == "$(basename "$MODEL_FILE")" ]] && has_opt "--lora"; then
+    LORA="--lora $LORA_FILE"
+  fi
   # Two or more graphics cards: LLAMA_GPUS="0" in model.conf keeps Stella on card 0, leaving the others free
   # for 3D shape jobs and other tools. Empty = llama.cpp spreads her over every card.
   if [[ -n "${LLAMA_GPUS:-}" ]]; then export CUDA_VISIBLE_DEVICES="$LLAMA_GPUS"; else unset CUDA_VISIBLE_DEVICES; fi
@@ -259,7 +264,7 @@ while true; do
   echo "Loading Stella's model: ${MODEL_LABEL:-$(basename "$MODEL_FILE")}, conversation $((CTX / 1024))K, port $LLAMA_PORT"
   STARTED=$(date +%s)
   nice -n 2 "$LLM_DIR/llama.cpp/build/bin/llama-server" -m "$MODEL_FILE" -c "$CTX" \
-    -t "$THREADS" -tb $LOGICAL_CPUS $GPU_ARGS $FIT $VIS $IDLE $SPEC $CRAM $SLOTS -fa on \
+    -t "$THREADS" -tb $LOGICAL_CPUS $GPU_ARGS $FIT $VIS $IDLE $SPEC $CRAM $SLOTS $LORA -fa on \
     --reasoning-budget $TB --reasoning-budget-message "I have thought enough; time to answer." \
     --cache-type-k q8_0 --cache-type-v q8_0 --jinja --api-key "$KEY" --host 0.0.0.0 --port $LLAMA_PORT &
   LLAMA_PID=$!

@@ -2,6 +2,27 @@
 
 Newest first. What's still open is in [TODO.md](TODO.md).
 
+## 0.43.0
+
+**Added**
+- **Device keys**: a revocable key per phone, tablet or screen; a device tied to a person (a kid's tablet) only chats, only sees that person's chats, and can't change settings.
+- **Encrypted stored secrets** (ChaCha20-Poly1305, key outside the data folder; Windows: protected by the Windows account), with existing plain files encrypted at start-up.
+- **HTTPS over Tailscale** (one button; the app accepts `https://` addresses without a port).
+- **Signed releases**: Ed25519 release key made by the server; GitHub signs each release's checksum list (`RELEASE_SIGNING_KEY`, `tools/sign_release.py`); the hub and the StellAI window refuse unsigned or changed releases once a key is pinned.
+- **Personality training**: examples from thumbs up and corrected answers, a LoRA adapter trained on the server's NVIDIA card, converted with llama.cpp and kept only if her test set says it helps.
+- **Checked model switches**: the test set runs on the new model; a clearly worse one is switched back.
+- **Restore test** (weekly), **encrypted off-site copies** (folder or another StellAI server; `tools/decrypt_backup.py`), **numbered database steps**.
+- **Problems page** (app crashes, failed tools, health warnings, backup failures) and a monthly **what's outdated** check.
+- CI: Android lint report on every build; weekly real-model check with Qwen2.5-1.5B (`.github/workflows/e2e.yml`).
+
+**Removed**
+- The apps' old in-app reply loops (phone and web chat); replies have run on the server since 0.29.
+
+**Changed**
+- The web chat's source is split into `server/webchat/` (page, style, eight scripts), joined into one page by `build_hub.py`.
+- Setup checklist: new entries for the personality trainer and the encryption library.
+- The phone app saves a crash and sends it to the Problems page on its next start.
+
 ## 0.42.1
 
 **Changed**

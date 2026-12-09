@@ -1,0 +1,141 @@
+:root{--void:#04060d;--top:#070b1a;--panel:#0c1326;--panel2:#141d38;--line:#26335c;--text:#e6ecff;--muted:#8a96bf;
+--accent:#5ce1e6;--glow:#9b7bff;--gold:#ffd166;--red:#ff6b7a;--mono:ui-monospace,SFMono-Regular,Consolas,"Liberation Mono",monospace}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%;background:var(--void);color:var(--text);font:15px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+*{-webkit-tap-highlight-color:transparent}
+body{background:radial-gradient(ellipse at 20% 0%,#0b1430 0%,var(--top) 45%,#0b0620 100%) fixed}
+button{font:inherit;color:inherit;background:var(--panel2);border:1px solid var(--line);border-radius:10px;padding:6px 12px;cursor:pointer}
+button:hover{border-color:var(--accent)}button:disabled{opacity:.45;cursor:default}
+button.primary{background:var(--accent);color:#0a0a14;border-color:var(--accent);font-weight:600}
+button.ghost{background:none;border-color:transparent}button.ghost:hover{border-color:var(--line)}
+input,textarea,select{font:inherit;color:var(--text);background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:8px 10px;width:100%}
+textarea{resize:vertical}input:focus,textarea:focus{outline:none;border-color:var(--accent)}
+a{color:var(--accent)}
+.hud{font-family:var(--mono);letter-spacing:2px;text-transform:uppercase;font-size:11px;color:var(--muted)}
+#app{display:flex;height:100vh}
+#side{width:290px;flex:none;background:rgba(12,19,38,.92);border-right:1px solid var(--line);display:flex;flex-direction:column}
+#side header{padding:18px 18px 10px;color:var(--accent);font-family:var(--mono);letter-spacing:3px;font-weight:700}
+#side .scroll{flex:1;overflow:auto;padding:0 10px 10px}
+.item{display:flex;align-items:center;gap:8px;padding:7px 10px;border-radius:10px;cursor:pointer;color:var(--text)}
+.item:hover{background:rgba(255,255,255,.04)}.item.sel{background:rgba(92,225,230,.12);color:var(--accent)}
+.item .t{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.item .x{opacity:0;border:none;background:none;padding:0 4px;color:var(--muted)}.item:hover .x{opacity:1}
+.sec{display:flex;align-items:center;justify-content:space-between;padding:12px 10px 4px}
+.sub{font-size:11px;color:var(--muted)}
+#side footer{border-top:1px solid var(--line);padding:8px 12px;display:flex;gap:6px;flex-wrap:wrap}
+#main{flex:1;display:flex;flex-direction:column;min-width:0}
+#docs{width:min(40vw,640px);flex:none;display:none;flex-direction:column;background:rgba(12,19,38,.95);border-left:1px solid var(--line);min-width:0}
+body.docs #docs{display:flex}
+#docs .dh{display:flex;align-items:center;gap:6px;padding:10px 12px;border-bottom:1px solid var(--line)}
+#docs .dh select{flex:1;min-width:0}
+#docs .dbody{flex:1;overflow:auto;padding:12px 16px}
+#docs textarea{width:100%;height:100%;min-height:60vh;font-family:var(--mono);font-size:13px;resize:none}
+#docs pre.code{white-space:pre;overflow:auto;font-family:var(--mono);font-size:12.5px;margin:0}
+#docs .dfoot{display:flex;gap:6px;flex-wrap:wrap;align-items:center;padding:8px 12px;border-top:1px solid var(--line)}#docs .dfoot select{width:auto;max-width:190px;flex:none}
+#docs .outline{display:flex;gap:4px;flex-wrap:wrap;padding:6px 12px 0}
+#docs .outline button{font-size:11px;padding:2px 8px}
+.docref{border:1px solid rgba(92,225,230,.45);border-radius:8px;padding:1px 8px;color:var(--accent);cursor:pointer;background:none;font:inherit}
+@media (max-width:1000px){#docs{position:fixed;right:0;top:0;bottom:0;z-index:6;width:100%}}
+#bar{display:flex;align-items:center;gap:10px;padding:10px 16px;background:rgba(4,6,13,.55);border-bottom:1px solid rgba(92,225,230,.15)}
+#bar .title{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.chip{border:1px solid rgba(92,225,230,.45);border-radius:999px;padding:3px 10px;font-family:var(--mono);font-size:11px;letter-spacing:1px;color:var(--accent);cursor:pointer;background:none;white-space:nowrap}
+#meter{display:flex;align-items:center;gap:6px;cursor:pointer}
+#meter .track{width:70px;height:4px;background:var(--line);border-radius:2px;overflow:hidden}#meter .fill{height:100%;background:var(--accent)}
+#msgs{flex:1;overflow:auto;padding:18px 16px 30px}
+.wrap{max-width:860px;margin:0 auto;display:flex;flex-direction:column;gap:12px}
+.msg{position:relative;max-width:85%;padding:10px 14px;border-radius:18px}
+.msg.user{align-self:flex-end;background:linear-gradient(135deg,rgba(92,225,230,.28),rgba(155,123,255,.28));border:1px solid rgba(92,225,230,.45);border-bottom-right-radius:4px;white-space:pre-wrap}
+.msg.assistant{align-self:flex-start;background:rgba(12,19,38,.85);border:1px solid rgba(92,225,230,.22);border-bottom-left-radius:4px}
+.msg.assistant.wide{max-width:100%;width:100%}
+.msg .who{font-family:var(--mono);font-size:10px;letter-spacing:2px;color:var(--accent);opacity:.8;margin-bottom:4px}
+.msg .acts{position:absolute;top:-12px;right:8px;display:none;gap:4px}.msg:hover .acts{display:flex}
+.msg .acts button{padding:1px 8px;font-size:12px;border-radius:8px}.msg .acts button.on{color:var(--accent);border-color:var(--accent)}
+.tool{font-family:var(--mono);font-size:13px;color:var(--gold);padding:0 10px}
+.err{background:rgba(255,107,122,.12);border:1px solid rgba(255,107,122,.5);border-radius:12px;padding:10px 12px;color:#ffc7cd}
+.summary{border:1px solid rgba(155,123,255,.4);background:rgba(155,123,255,.08);border-radius:12px;padding:10px 14px;cursor:pointer}
+.summary .hud{color:var(--glow)}
+.think{font-family:var(--mono);font-size:12px;color:var(--glow);font-style:italic;white-space:pre-wrap;cursor:pointer;margin-bottom:6px}
+.md p{margin:.35em 0}.md h1,.md h2,.md h3{margin:.6em 0 .3em;font-size:1.05em}.md ul,.md ol{margin:.3em 0;padding-left:1.4em}
+.md code{font-family:var(--mono);background:rgba(255,255,255,.07);padding:1px 5px;border-radius:5px;font-size:.92em}
+.md pre{background:#060a16;border:1px solid var(--line);border-radius:10px;padding:10px 12px;overflow:auto;position:relative}
+.md pre code{background:none;padding:0;font-size:13px;line-height:1.45}
+.md pre .cp{position:absolute;top:6px;right:6px;font-size:11px;padding:1px 8px}
+.md img{max-width:100%;background:#fff;border-radius:8px;margin:6px 0;cursor:zoom-in}
+.md blockquote{border-left:3px solid var(--line);margin:.4em 0;padding-left:10px;color:var(--muted)}
+.md table{border-collapse:collapse}.md td,.md th{border:1px solid var(--line);padding:3px 8px}
+#composer{border-top:1px solid rgba(92,225,230,.18);background:rgba(4,6,13,.7);padding:10px 16px}
+#composer .row{max-width:860px;margin:0 auto;display:flex;gap:8px;align-items:flex-end}
+#input{min-height:46px;max-height:240px;border-radius:22px;padding:11px 16px}
+#atts{max-width:860px;margin:0 auto 6px;display:flex;gap:8px;flex-wrap:wrap}
+#atts .a{position:relative}#atts img{height:60px;border-radius:8px;border:1px solid var(--line)}
+#atts .a button{position:absolute;top:-6px;right:-6px;padding:0 6px;border-radius:50%;font-size:11px}
+#notice{max-width:860px;margin:0 auto 6px;font-size:13px;color:var(--gold);display:none;cursor:pointer}
+.empty{margin:auto;text-align:center;color:var(--muted);padding:60px 20px}.empty .star{font-size:44px;color:var(--accent)}
+.overlay{position:fixed;inset:0;background:rgba(0,0,0,.6);display:flex;align-items:center;justify-content:center;z-index:10;padding:16px}
+.dialog{background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:18px 20px;width:min(640px,100%);max-height:88vh;overflow:auto}
+.dialog h2{margin:0 0 10px;font-size:18px}.dialog .btns{display:flex;justify-content:flex-end;gap:8px;margin-top:14px}
+.list .row{display:flex;align-items:center;gap:8px;padding:6px 0;border-bottom:1px solid rgba(38,51,92,.6)}
+.list .row .t{flex:1;min-width:0}
+/* nothing in a dialog may be wider than it (long dropdown labels pushed the avatar settings sideways on phones) */
+.dialog{overflow-x:hidden}.dialog select,.dialog input:not([type=checkbox]):not([type=radio]),.dialog textarea{max-width:100%;min-width:0}
+@media (max-width:640px){
+  .list .row{flex-wrap:wrap}
+  #animList .row .t{flex:1 1 100%}                       /* the animation's name on its own line… */
+  #animList .row select{flex:1 1 0;width:100%!important}  /* …and its moment below it, full width */
+  .dialog div[style*="display:flex"]{flex-wrap:wrap}
+  .dialog{padding:14px 14px}}
+.pick{display:flex;gap:10px;align-items:center;padding:9px 8px;border-radius:10px;cursor:pointer}.pick:hover{background:rgba(255,255,255,.04)}
+.li{width:1.2em;height:1.2em;vertical-align:-.22em;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round;flex:none;margin-right:.4em}
+.li.solo{margin-right:0}.li.ok{color:var(--accent)}.li.bad{color:var(--red)}.pick .ic .li,.check .ic .li{margin:0}
+#search{padding-left:34px;background:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%238a96bf' stroke-width='1.6' stroke-linecap='round'%3E%3Cpath d='M10.5 4a6.5 6.5 0 1 0 0 13a6.5 6.5 0 1 0 0-13Z M15.3 15.3L20 20'/%3E%3C/svg%3E") no-repeat 10px 50%/17px}
+.pick .ic{font-size:20px;width:30px;text-align:center}.pick.sel{color:var(--accent)}
+.status{display:inline-block;width:8px;height:8px;border-radius:50%;background:var(--muted)}.status.on{background:var(--accent);box-shadow:0 0 8px var(--accent)}
+.hit .ex{font-size:12px;color:var(--muted);display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
+.check{display:flex;gap:10px;padding:5px 0}.check .ic{width:18px;flex:none;font-weight:700}
+.bar2{height:4px;background:var(--line);border-radius:2px;overflow:hidden;margin-top:6px}.bar2 div{height:100%;background:var(--accent)}
+.zoom{position:fixed;inset:0;background:rgba(0,0,0,.85);display:flex;align-items:center;justify-content:center;z-index:20;cursor:zoom-out}
+.zoom img{max-width:95vw;max-height:95vh;background:#fff;border-radius:8px}
+#stage{display:none;position:relative;flex:1;min-height:0;overflow:hidden}
+#avatarHost{position:absolute;inset:0}
+/* subtitles: a small window below or beside her (per screen), or the classic film-style line over her */
+#caption{position:absolute;z-index:2;box-sizing:border-box;padding:10px 14px;border:1px solid var(--line);border-radius:12px;background:rgba(8,12,24,.82);
+  font-size:15px;line-height:1.45;color:var(--text);text-align:left;overflow-y:auto;overscroll-behavior:contain;scrollbar-width:thin;transition:opacity .5s;opacity:0}
+#caption .who{display:block;font-family:var(--mono);font-size:10px;letter-spacing:3px;color:var(--accent);margin-bottom:3px}
+body:not([data-cap=over]) #caption{opacity:.45}
+#caption.on,body[data-cap] #caption.on{opacity:1}
+#caption:empty::before{content:"Subtitles appear here when she talks";color:var(--muted);font-size:13px}
+body[data-cap=below] #caption{left:50%;transform:translateX(-50%);bottom:14px;width:min(620px,calc(100% - 28px));height:clamp(78px,17vh,132px)}
+body[data-cap=below] #avatarHost{bottom:calc(clamp(78px,17vh,132px) + 24px)}
+body[data-cap=side] #caption{right:14px;top:50%;transform:translateY(-50%);width:min(340px,34%);max-height:62%;min-height:90px}
+body[data-cap=side] #avatarHost{right:calc(min(340px,34%) + 24px)}
+@media (orientation:portrait) and (max-width:760px){
+  body[data-cap=side] #caption{right:auto;top:auto;left:50%;transform:translateX(-50%);bottom:14px;width:calc(100% - 28px);max-height:none;min-height:0;height:clamp(78px,17vh,132px)}
+  body[data-cap=side] #avatarHost{right:0;bottom:calc(clamp(78px,17vh,132px) + 24px)}}
+body[data-cap=over] #caption{left:50%;bottom:22px;transform:translateX(-50%);width:min(900px,92%);text-align:center;font-size:clamp(17px,2.4vw,27px);line-height:1.35;
+  background:none;border:none;padding:0;overflow:hidden;text-shadow:0 2px 14px #000,0 0 3px #000;pointer-events:none}
+body[data-cap=over] #caption:empty::before{content:none}
+body:not([data-cap=over]) #caption .who{position:sticky;top:-10px;margin:-10px -14px 3px;padding:8px 14px 3px;background:rgb(10,14,27)}
+body[data-cap=off] #caption{display:none}
+#avName{position:absolute;top:14px;left:18px;font-family:var(--mono);letter-spacing:6px;color:var(--accent);font-weight:700}
+#avState{position:absolute;top:36px;left:18px;font-family:var(--mono);font-size:12px;letter-spacing:2px;color:var(--muted)}
+#avStatus{position:absolute;top:58px;left:18px;right:18px;font-size:12px;color:var(--gold);display:none}
+#stageBar{position:absolute;top:10px;right:12px;display:flex;gap:6px;opacity:.4;transition:opacity .2s;z-index:2}#stageBar:hover{opacity:1}
+#alarm{position:absolute;left:50%;bottom:12%;transform:translateX(-50%);display:none;flex-direction:column;align-items:center;gap:10px;
+  padding:18px 26px;border-radius:18px;background:rgba(7,11,26,.88);border:1px solid var(--red);box-shadow:0 0 28px rgba(255,107,122,.45);z-index:4;text-align:center}
+#alarm.on{display:flex}#alarm .time{font-size:46px;font-weight:700;letter-spacing:2px;color:var(--red);text-shadow:0 0 16px rgba(255,107,122,.7)}
+#alarm .what{font-size:17px;max-width:70vw}#alarm .btns{display:flex;gap:10px}#alarm button{font-size:17px;padding:10px 18px}
+#tapStart{position:absolute;inset:0;display:none;align-items:center;justify-content:center;flex-direction:column;gap:8px;background:rgba(4,6,13,.6);font-size:22px;cursor:pointer;z-index:3}
+#mic.on{background:var(--red);border-color:var(--red);color:#fff}
+body.avatar #side,body.avatar #bar,body.avatar #docs{display:none}
+body.avatar{height:100dvh;overflow:hidden;overscroll-behavior:none;touch-action:manipulation}
+body.avatar #stage{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
+body.avatar #stage{display:block}
+body.avatar #msgs{display:none}
+body.avatar.showchat #msgs{display:block;flex:0 0 40%;border-top:1px solid var(--line);background:rgba(4,6,13,.6)}
+body.avatar #composer{background:rgba(4,6,13,.35);border-top:none}
+body.inapp #composer,body.inapp #avChat,body.inapp #avFull{display:none}
+body.inapp #avName{top:56px;left:60px}body.inapp #avState{top:78px;left:60px}body.inapp #avStatus{top:100px}body.inapp #stageBar{top:48px}
+body.inapp #caption{bottom:110px!important}
+body.inapp[data-cap=below] #avatarHost,body.inapp[data-cap=side] #avatarHost{bottom:calc(clamp(78px,17vh,132px) + 120px)}
+@media (orientation:landscape){body.inapp[data-cap=side] #caption{bottom:auto!important}body.inapp[data-cap=side] #avatarHost{bottom:0}}
+@media (max-width:760px){#side{position:fixed;z-index:5;height:100%;transform:translateX(-100%);transition:transform .2s}#side.open{transform:none}}

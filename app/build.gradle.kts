@@ -12,8 +12,8 @@ android {
         applicationId = "com.stellai.app"
         minSdk = 26
         targetSdk = 35
-        versionCode = 68
-        versionName = "0.42.1"
+        versionCode = 69
+        versionName = "0.43.0"
 
         // ONNX Runtime (wake word) ships native code; phones only need ARM.
         ndk {

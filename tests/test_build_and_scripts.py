@@ -91,7 +91,11 @@ if bash:
 # the web chat's script parses (needs Node; skipped without it)
 node = shutil.which("node")
 if node:
-    html = open(os.path.join(SERVER, "webchat.html"), encoding="utf-8").read()
+    import importlib.util
+    spec = importlib.util.spec_from_file_location("build_hub", os.path.join(SERVER, "build_hub.py"))
+    bh = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(bh)
+    html = bh.assemble_webchat()          # server/webchat/ joined into the one page the hub serves
     js = re.search(r"<script>([\s\S]*)</script>", html).group(1)
     f = os.path.join(tempfile.mkdtemp(), "wc.js")
     open(f, "w", encoding="utf-8").write(js)

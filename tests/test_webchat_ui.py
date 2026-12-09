@@ -71,7 +71,9 @@ with sync_playwright() as p:
                        ("#tlBtn", "Activity timeline"), ("#gameBtn", "Game detect mode"), ("#foBtn", "Backup servers"),
                        ("#homeBtn", "Home Assistant"), ("#briefBtn", "Morning briefing"), ("#monBtn", "Monitors"),
                        ("#enBtn", "Energy"), ("#learnBtn", "Learning from history"), ("#keepBtn", "Keep records"),
-                       ("#peopleBtn", "People and voice ID"), ("#mailBtn", "Email and calendar")):
+                       ("#peopleBtn", "People and voice ID"), ("#mailBtn", "Email and calendar"),
+                       ("#secBtn", "Security and devices"), ("#trainBtn", "Personality training"),
+                       ("#dataBtn", "Backups off-site"), ("#probBtn", "Problems")):
         pg.keyboard.press("Escape")
         pg.evaluate("document.querySelectorAll('.overlay').forEach(o => o.remove())")
         pg.click("#openSettings")

@@ -33,7 +33,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
-VERSION = "0.42.1"
+VERSION = "0.43.0"
 HUB_PORT = 8092
 LAUNCHER = "start-server-network.sh"
 SERVICE_FILE = "/etc/systemd/system/stellai.service"
@@ -535,12 +535,31 @@ def latest_release():
     url = next((a.get("browser_download_url") for a in info.get("assets") or [] if a.get("name") == MANIFEST_NAME), "")
     if not url:
         raise RuntimeError(f"release {tag} has no checksum list yet")
+    manifest = _get(url)
+    pub = str(read_json(path("release-key.json"), {}).get("public") or "")
+    if pub:                     # this server only takes signed releases (Settings → Security in the web chat)
+        sig = next((a.get("browser_download_url") for a in info.get("assets") or []
+                    if a.get("name") == MANIFEST_NAME + ".sig"), "")
+        if not sig:
+            raise RuntimeError(f"release {tag} isn't signed, and this server only takes signed releases")
+        if not _release_verifier()(pub, manifest, _get(sig).decode("ascii", "replace")):
+            raise RuntimeError(f"release {tag}'s signature doesn't match this server's release key; not updating")
     sums = {}
-    for line in _get(url).decode("utf-8", "replace").splitlines():
+    for line in manifest.decode("utf-8", "replace").splitlines():
         parts = line.split()
         if len(parts) == 2 and re.fullmatch(r"[0-9a-f]{64}", parts[0]):
             sums[parts[1].lstrip("*")] = parts[0]
     return tag, sums
+
+
+def _release_verifier():
+    """release_signature_ok from the installed hub (one copy of the signature code, in server/hub/02_crypto.py)."""
+    text = open(path("stellai_hub.py"), encoding="utf-8").read()
+    start = text.index("# ---- release signatures")
+    end = text.index("# ---- end release signatures", start)
+    ns = {}
+    exec(compile(text[start:end], "release-signatures", "exec"), ns)   # noqa: S102 - Stella's own, checked code
+    return ns["release_signature_ok"]
 
 
 def _sha256(f):

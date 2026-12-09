@@ -5,6 +5,8 @@ Effort is a rough guide: **S** about an hour, **M** an afternoon, **L** a day or
 
 ## Check on real hardware
 
+- [ ] **0.43** (S): a kid's tablet with its own key; HTTPS over Tailscale with the phone app; a release key with the GitHub secret (the first signed release); personality training on the NVIDIA card (Linux); a model switch with a real test set; an off-site copy to the NAS and to a second server; the first real-model check run in Actions.
+
 - [ ] **People, email, MCP sign-in** (0.42, S): enrol three voices and try voice ID from the CM5 screen and the phone; a real IMAP account (Fastmail/Proton Bridge) and Nextcloud calendar; OAuth sign-in with a real MCP server; the helper model answering during a Steam game.
 - [ ] **Home** (0.41, S): Home Assistant's MCP server with a real token; a smart plug's power reading; Frigate events; two avatar screens hearing one wake word; the widget and tile on the Pixel; find my phone on silent.
 - [ ] **Tools and PC features** (0.40, S): REA + Ghidra on the Windows PC; game detection with a Steam game; phone notifications' Approve with the phone locked; failover to a second server.
@@ -16,10 +18,7 @@ Effort is a rough guide: **S** about an hour, **M** an afternoon, **L** a day or
 
 - [ ] **Own apps** (M each): add the `.action.ASSIST` handler ([docs/app-intents.md](docs/app-intents.md)) to Twin Star S, AutoHub, Simulcast, Gallery, Terminal and File Space S; confirm each app's real package name.
 - [ ] **Find the Linux server crash** from the owner's log (the reason the StellAI window was built).
-- [ ] **Remove the apps' old reply loops** (S): the server has run replies since 0.29.0; delete the fallback code in ChatEngine.kt and webchat.html.
 - [ ] **Linux setup refresh** (S): re-running the setup adds saved chat memory to the launcher; the draft-model trial isn't in stellai-tune.sh yet.
-- [ ] **HTTPS over Tailscale** (`tailscale serve`, M): the phone app needs to accept https addresses.
-- [ ] **Signed releases** (M): a signing key kept on the owner's PC, checked by the servers before an update.
 - [ ] **"Hey Stella" wake word**: the app support is done; train the model in the Colab notebook (see the app README) and drop `hey_stella.onnx` into `~/llm/wakewords/` on the server.
 - [ ] **Windows installer, full release**: code signing (no SmartScreen warning), a fixed APK signing key, and testing on real Windows PCs.
 - [ ] **Tray icon** for the Linux window (S).
@@ -28,6 +27,8 @@ Effort is a rough guide: **S** about an hour, **M** an afternoon, **L** a day or
 ## Later
 
 - [ ] **Offline extras on the phone** (M): a download notification, photos with a small vision model, chats learned into memory once the server is back, other languages for speech, her own voice offline (a small Piper voice), the avatar_gesture tool offline.
+- [ ] **Personality training on Windows** (M): the Windows app can't load an adapter yet (its launcher needs `--lora`), and the trainer needs CUDA there.
+- [ ] **Signed Windows updates** (M): the Windows app's own updater doesn't check the release signature yet (the Linux hub and window do).
 - [ ] **Energy in Auto mode**: weigh energy and speed when choosing the small or big model (today only the "Save energy" switch).
 - [ ] **Adults' own learning**: adults' chats are kept private for now; their memory only grows through "remember".
 - [ ] **Pairing computers** (explained, not started): (1) a helper machine for voice, search and embeddings; (2) two brains: a fast small model on one machine, the big one on another; (3) one model split across machines with llama.cpp RPC (wired network only). Two graphics cards in one PC beats all three.

@@ -93,6 +93,7 @@ class App : Application() {
     override fun onCreate() {
         super.onCreate()
         instance = this
+        CrashReports.install(this)          // a crash is saved, and sent to the server's Problems page next time
         settings = AppSettings(this)
         memory = MemoryManager(this)
         projects = ProjectManager(this)
@@ -123,6 +124,7 @@ class App : Application() {
                 }
             }
         }
+        CrashReports.sendPending(this)
     }
 
     /** The server's model moved to another port (another program took the old one): say so once. */

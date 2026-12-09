@@ -143,8 +143,13 @@ def latest_release(repo, token=""):
     url = next((a.get("browser_download_url") for a in info.get("assets") or [] if a.get("name") == MANIFEST_NAME), "")
     if not url:
         raise RuntimeError(f"release {tag} has no {MANIFEST_NAME} (made before 0.39.0); waiting for a newer release")
+    manifest = _fetch(url, token)
+    if release_public_key():            # signed releases (0.43): the checksum list must carry our key's signature
+        sig_url = next((a.get("browser_download_url") for a in info.get("assets") or []
+                        if a.get("name") == SIGNATURE_NAME), "")
+        check_release_signature(tag, manifest, _fetch(sig_url, token).decode("ascii", "replace") if sig_url else "")
     sums = {}
-    for line in _fetch(url, token).decode("utf-8", "replace").splitlines():
+    for line in manifest.decode("utf-8", "replace").splitlines():
         parts = line.split()
         if len(parts) == 2 and re.fullmatch(r"[0-9a-f]{64}", parts[0]):
             sums[parts[1].lstrip("*")] = parts[0]

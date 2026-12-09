@@ -1158,7 +1158,7 @@ NODE_PATH_PREFIX="/usr/local/bin:/usr/bin:/bin"
 if [[ ! -x "$LLM_DIR/venv/bin/python" ]]; then
   as_stella python3 -m venv "$LLM_DIR/venv"
 fi
-as_stella "$LLM_DIR/venv/bin/python" -m pip install --upgrade --quiet schemdraw matplotlib ||
+as_stella "$LLM_DIR/venv/bin/python" -m pip install --upgrade --quiet schemdraw matplotlib cryptography ||
   warn "Couldn't install schemdraw/matplotlib; schematics and timing diagrams won't work"
 # Project files: PDF datasheets
 as_stella "$LLM_DIR/venv/bin/python" -m pip install --upgrade --quiet pypdf || pkg_install poppler ||

@@ -449,16 +449,44 @@ All tools live in `app/src/main/java/com/stellai/app/PhoneTools.kt`: add a defin
 - **Go back to the previous version** (app: Inbox & activity; web chat: Server): undoes the last update; that version is skipped until a newer one comes out. Linux also goes back by itself when a new version won't start.
 - **Report a problem**: bundles the health check, recent log and last build error (keys and tokens removed) into a Programmer chat where Stella looks for the cause.
 
+## Security and devices
+
+- **A key per device** (web chat: Settings → Security and devices): each phone, tablet or screen can have its own key, so a lost one is turned off on its own. Tie a device to a person (a kid's tablet) and it's always them: it only sees and makes their own chats (private, never learned from) and can't change settings. Only a hash of each key is kept. The main key keeps working.
+- **Stored passwords are encrypted** (email, MCP servers and their sign-ins, voiceprints) with ChaCha20-Poly1305. The key is kept outside the data folder (`~/.config/stellai/secrets.key`; on Windows protected by your Windows account), so a copy of the data folder or a backup doesn't carry readable passwords.
+- **HTTPS over Tailscale**: one button puts the server behind `https://<computer>.<tailnet>.ts.net` with a real certificate; in the phone app use that address (no port). On Linux, let Stella's account use Tailscale once: `sudo tailscale set --operator=stellai`.
+- **Signed updates**: "Make a release key" pins its public half on the server and shows the secret once; add it to the repo's GitHub secrets as `RELEASE_SIGNING_KEY` (Stellar AutoHub's secrets editor). GitHub then signs each release's checksum list, and the server and the StellAI window only install releases signed with it.
+
+## Personality training
+
+- Replies you gave a thumbs up, and her answers after you corrected her, become examples (Settings → Personality training shows how many, and lets you look at them). Private chats and chats with other people are never used.
+- **Train** pauses her model, trains a small LoRA adapter on the graphics card (Linux servers with an NVIDIA card; the trainer installs from the Setup checklist, about 5 GB, and downloads the original model from Hugging Face once), converts it with the server's own llama.cpp scripts and loads it. With a test set, it's checked with the adapter off and on and **kept only if it does at least as well**. "Turn it off" goes back to her plain model.
+
+## Model switches are checked
+
+- With a test set (3+ cases from thumbs up/down and corrections), switching models runs the test set on the new model and **switches back by itself** if it scores clearly worse (more than 10 points); an alert says what happened either way.
+
+## Backups that last
+
+- **Restore test**: once a week the newest backup is restored into a scratch folder and checked (database integrity, the number of chats). A backup that can't be restored is an alert and a problem, not a surprise.
+- **Off-site copies** (Settings → Backups off-site): after each backup, an AES-256-GCM encrypted copy goes to a folder (a NAS or USB drive) or to another StellAI server on your tailnet. Only your passphrase opens it: `python3 tools/decrypt_backup.py stellai-backup-….zip.enc` on any computer.
+- **Database steps**: changes to the database are numbered steps (`MIGRATIONS` in `server/hub/57_durability.py`), run once each, after a backup.
+
+## Problems and what's outdated
+
+- **Problems** (Settings → Problems): app crashes (sent by the app on its next start), failed tools, health-check warnings as they come and go, failed backups. "Ask Stella about these" starts a chat with the list (keys removed).
+- **What's outdated**: once a month the server compares its llama.cpp, whisper.cpp, StellAI and Python packages with the newest releases, changes nothing, and alerts you when something is well behind.
+
 ## How the code is organized (for changing it)
 
-- **The server** is edited as sections in `server/hub/`: `00_core.py`, `01_chat_store.py`, … `60_http.py`, `70_main.py`, plus `server/webchat.html` (the desktop chat) and `server/avatar.js`. After editing any of them, run `python3 server/build_hub.py`: it joins them into `server/stellai_hub.py`, the one file installed servers download when they update. Upload that file together with the sections you changed. The sections share one namespace, as if they were one file, so they don't import each other.
-- **Replies run on the server** (`server/hub/32_server_replies.py`): the phone and the desktop chat send the message to `/chats/<id>/reply`, and the server does the rest — instant answers, Auto mode, making room in a long chat, the model, its tools, continuing a long reply — streaming events back. When Stella wants a phone action or your OK for a GitHub commit, the server asks the app and waits for its answer. So a change to how she replies is made once, on the server, and every app gets it. (An older server without this makes the apps use their own reply code, which is still there as a fallback.)
+- **The server** is edited as sections in `server/hub/`: `00_core.py`, `01_chat_store.py`, … `60_http.py`, `70_main.py`, plus the desktop chat in `server/webchat/` (`page.html`, `style.css` and its scripts `01_basics.js` … `08_avatar.js`, joined into one page in name order) and `server/avatar.js`. After editing any of them, run `python3 server/build_hub.py`: it joins them into `server/stellai_hub.py`, the one file installed servers download when they update. Upload that file together with the sections you changed. The sections share one namespace, as if they were one file, so they don't import each other.
+- **Replies run on the server** (`server/hub/32_server_replies.py`): the phone and the desktop chat send the message to `/chats/<id>/reply`, and the server does the rest — instant answers, Auto mode, making room in a long chat, the model, its tools, continuing a long reply — streaming events back. When Stella wants a phone action or your OK for a GitHub commit, the server asks the app and waits for its answer. So a change to how she replies is made once, on the server, and every app gets it. (The apps' old reply code was removed in 0.43; servers older than 0.29 need updating.)
 - **Stella's instructions and the built-in modes** have one copy, in `server/hub/16_instructions_and_modes.py`. The phone and the desktop chat fetch them from the server (`/prompts`) and keep a copy for when it's briefly unreachable, so changing a line there changes it everywhere.
 - **Newer features plug in through hooks** listed in `server/hub/00_hooks.py` (web addresses, start-up, health checks, approvals, alerts, who a reply is for, which tools it gets, the briefing's sections…). A feature's part appends to those lists when it loads, so the core doesn't change for it. Request bodies are read with `json_body(self)`.
 - **The web addresses** the server answers are in `server/hub/60_http.py` (each right below its `@routes.add(...)` line) and in each feature's own part (its `EXTRA_ROUTES` function). `docs/api.md` lists them all.
 - **The Linux setup** (`server/stellai-setup.sh`) installs `stellai_hub.py` and `stellai_tune.py` from the same folder, or downloads them from GitHub when it's run on its own. The Proxmox script copies all three into the container.
 - **App tests:** `app/src/test` holds the phone app's own tests (`gradle testDebugUnitTest`). GitHub runs them before building the APK, and a failure stops the release, so a broken app never reaches your store.
 - **Build output stays out of the repo**: the app's copy of the avatar (`app/src/main/assets/avatar/`, except `offline.html`) is made from `server/avatar_defaults/` by `tools/make_offline_avatar.py` when GitHub builds the APK.
+- **CI extras**: Android lint runs on every build and reports (it doesn't block); a weekly **real-model check** (`.github/workflows/e2e.yml`, `tests/e2e/real_model.py`) runs the hub against a small real model (Qwen2.5-1.5B) on the llama.cpp version the phone uses.
 - **Tests:** `python3 tests/run_tests.py` runs them all (or `python3 tests/run_tests.py documents` for some). Stand-in programs in `tests/fakes` play Blender, FreeCAD, KiCad, the model server and the graphics card, so they run on any Linux PC. GitHub runs them on every upload (the **Tests** workflow): a red cross on the commit means something broke, and the run shows which check.
 
 ## Limits worth knowing

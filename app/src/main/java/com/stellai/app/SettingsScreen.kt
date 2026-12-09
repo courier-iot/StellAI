@@ -197,7 +197,7 @@ fun SettingsScreen(onDone: () -> Unit, onOpenMemory: () -> Unit, onScan: () -> U
                     testResult = "Connecting…"
                     scope.launch {
                         val server = AppSettings.normalizeUrl(url)
-                        val ai = try {
+                        val ai = if (server.startsWith("https://")) "✓ AI is reached through the server (HTTPS)" else try {
                             val model = withContext(Dispatchers.IO) { LlamaClient().testConnection(server, key) }
                             "✓ AI connected — model: $model"
                         } catch (e: Exception) {

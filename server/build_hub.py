@@ -1,7 +1,7 @@
 """Builds server/stellai_hub.py from its parts.
 
-The hub is edited as sections in server/hub/*.py (00_core.py, 01_chat_store.py, … 70_main.py) plus
-server/webchat.html and server/avatar.js. Installed servers update by downloading the one built file, so it
+The hub is edited as sections in server/hub/*.py (00_core.py, 01_chat_store.py, … 70_main.py) plus the web chat
+(server/webchat/: page.html, style.css and the scripts NN_*.js, joined into one page) and server/avatar.js. Installed servers update by downloading the one built file, so it
 stays a single file: this script joins the parts in name order (they share one namespace, as if they were one
 file) and puts the web chat page and avatar script where a part says EMBED("file").
 
@@ -15,9 +15,20 @@ import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 PART_HEAD = "# Part of stellai_hub.py:"
-NOTICE = ("# Built by server/build_hub.py from server/hub/*.py, webchat.html and avatar.js: edit those, then run\n"
+NOTICE = ("# Built by server/build_hub.py from server/hub/*.py, server/webchat/ and avatar.js: edit those, then run\n"
           "# `python3 server/build_hub.py`. (Kept as one file because installed servers update by downloading it.)\n")
 EMBED = re.compile(r'^(\w+) = EMBED\("([\w.-]+)"\)  (# end of [^(]*?)  \(build_hub\.py puts [\w.-]+ here\)$', re.M)
+
+
+def assemble_webchat():
+    """The web chat as one page: server/webchat/page.html with style.css and the scripts (in name order) put in."""
+    d = os.path.join(HERE, "webchat")
+    page = open(os.path.join(d, "page.html"), encoding="utf-8").read()
+    css = open(os.path.join(d, "style.css"), encoding="utf-8").read()
+    js = "".join(open(f, encoding="utf-8").read() for f in sorted(glob.glob(os.path.join(d, "[0-9][0-9]_*.js"))))
+    if page.count("/* @include style.css */") != 1 or page.count("// @include scripts") != 1:
+        raise SystemExit("server/webchat/page.html needs one '/* @include style.css */' and one '// @include scripts' line")
+    return page.replace("/* @include style.css */\n", css, 1).replace("// @include scripts\n", js, 1)
 
 
 def build():
@@ -34,7 +45,7 @@ def build():
 
     def embed(m):
         name, file, marker = m.groups()
-        content = open(os.path.join(HERE, file), encoding="utf-8").read()
+        content = assemble_webchat() if file == "webchat.html" else open(os.path.join(HERE, file), encoding="utf-8").read()
         if '"""' in content or "\\N" in content:
             raise SystemExit(f'{file} can\'t contain """ or \\N (it goes inside a Python r-string)')
         return f'{name} = r"""' + content + '"""  ' + marker

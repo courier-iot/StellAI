@@ -1,0 +1,47 @@
+name: Real-model check
+
+# A small real model (not the stand-in) runs through the hub once a week and on request: does Stella still answer
+# and use her tools with the llama.cpp version the phone app ships? It never blocks a release; a red run here means
+# "look before the next model or llama.cpp update".
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "17 9 * * 1"
+
+jobs:
+  real-model:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Cache llama.cpp
+        id: cache
+        uses: actions/cache@v4
+        with:
+          path: .e2e/llama.cpp/build/bin
+          key: e2e-llama-${{ hashFiles('app/llama/LLAMA_VERSION') }}
+      - name: Build llama-server (CPU)
+        if: steps.cache.outputs.cache-hit != 'true'
+        run: |
+          TAG=$(cat app/llama/LLAMA_VERSION)
+          git clone --depth 1 --branch "$TAG" https://github.com/ggml-org/llama.cpp .e2e/llama.cpp
+          cmake -S .e2e/llama.cpp -B .e2e/llama.cpp/build -DGGML_NATIVE=OFF -DLLAMA_CURL=OFF -DCMAKE_BUILD_TYPE=Release
+          cmake --build .e2e/llama.cpp/build --target llama-server -j 4
+      - name: Download the model (Qwen2.5-1.5B-Instruct, ~1 GB)
+        run: |
+          mkdir -p .e2e/models
+          curl -sSL -o .e2e/models/model.gguf \
+            https://huggingface.co/Qwen/Qwen2.5-1.5B-Instruct-GGUF/resolve/main/qwen2.5-1.5b-instruct-q4_k_m.gguf
+      - name: Start the model
+        run: |
+          .e2e/llama.cpp/build/bin/llama-server -m .e2e/models/model.gguf -c 8192 --jinja --api-key s \
+            --host 127.0.0.1 --port 8080 > llama.log 2>&1 &
+          for i in $(seq 1 120); do curl -sf -H "Authorization: Bearer s" http://127.0.0.1:8080/health && break; sleep 2; done
+      - name: Run the check
+        run: STELLAI_E2E_LLAMA=http://127.0.0.1:8080 python tests/e2e/real_model.py
+      - name: Model log (if it failed)
+        if: failure()
+        run: tail -100 llama.log

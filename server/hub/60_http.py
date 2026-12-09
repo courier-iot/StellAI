@@ -164,8 +164,10 @@ def make_http_handler(cfg, chats):
         body = self.read_body(20_000_000)
         try:
             req = json.loads(body or b"{}")
-            result = chats.sync(int(req.get("since", 0)),
-                                req.get("conversations") or [], req.get("messages") or [])
+            dev = getattr(self, "device", None)
+            result = (device_sync(dev, int(req.get("since", 0)), req.get("conversations") or [], req.get("messages") or [])
+                      if device_restricted(dev) else
+                      chats.sync(int(req.get("since", 0)), req.get("conversations") or [], req.get("messages") or []))
         except (ValueError, TypeError, AttributeError) as e:
             return self.send_json(400, {"error": f"bad sync request: {e}"})
         return self.send_json(200, result)
@@ -324,7 +326,7 @@ def make_http_handler(cfg, chats):
             if not SERVER_CONTROL:
                 return self.send_json(400, {"error": "this server can't switch models from the app"})
             if path == "/server/model":
-                return self.send_json(200, {"message": SERVER_CONTROL.switch(str(data.get("key")))})
+                return self.send_json(200, {"message": guarded_switch(str(data.get("key")))})   # checked (0.43)
             return self.send_json(200, {"message": SERVER_CONTROL.start_download(str(data.get("key")))})
         except (ValueError, RuntimeError, OSError, TypeError) as e:
             return self.send_json(400, {"error": str(e)})
@@ -669,6 +671,12 @@ def make_http_handler(cfg, chats):
             data = json_body(self, 2_000_000)
         except ValueError as e:
             return self.send_json(400, {"error": f"bad request: {e}"})
+        dev = getattr(self, "device", None)
+        if device_restricted(dev):             # a device tied to a person: always that person, only their chats
+            if not device_owns_chat(dev, m.group(1)):
+                return self.send_json(403, {"error": "that chat belongs to someone else"})
+            data["profile"] = dev["profile"]
+            data.pop("client_tools", None)
         self.send_response(200)
         self.send_header("Content-Type", "application/x-ndjson; charset=utf-8")
         self.send_header("Cache-Control", "no-cache")
@@ -943,6 +951,7 @@ def make_http_handler(cfg, chats):
             return False
 
         def authorized(self):
+            self.device = None
             auth = self.headers.get("Authorization", "")
             given = auth[7:].strip() if auth.startswith("Bearer ") else ""
             if given and key_ok(given, cfg.key):
@@ -950,6 +959,11 @@ def make_http_handler(cfg, chats):
             qs = parse_qs(urlparse(self.path).query)
             given = given or qs.get("key", [""])[0]
             if key_ok(given, cfg.key):
+                return True
+            dev = device_for_key(given) if given else None      # a device's own key (0.43)
+            if dev:
+                self.device = dev
+                device_seen(dev, self.client_address[0])
                 return True
             if given:
                 note_wrong_key(self.client_address[0])
@@ -1002,6 +1016,8 @@ def make_http_handler(cfg, chats):
                 return fn(self, path, m)
             if not self.authorized():
                 return self.send_json(401, {"error": "wrong API key"})
+            if not device_allows(self.device, path):      # a kid's tablet, a guest screen: chatting only
+                return self.send_json(403, {"error": f"this device is {self.device['name']}'s; it can't change settings"})
             fn, m = routes.find(method, path, "key")
             if fn:
                 return fn(self, path, m)

@@ -27,6 +27,9 @@ object HubApi {
         val scheme = uri.scheme ?: "http"
         val host = uri.host ?: throw IOException("Bad server address")
         val hostPart = if (host.contains(':')) "[$host]" else host
+        // HTTPS over Tailscale (0.43): https://<computer>.<tailnet>.ts.net is the server itself (port 443, or the
+        // one given); plain addresses keep the server's own port 8092
+        if (scheme == "https") return if (uri.port > 0) "https://$hostPart:${uri.port}" else "https://$hostPart"
         return "$scheme://$hostPart:$PORT"
     }
 
@@ -597,6 +600,11 @@ object HubApi {
 
     fun setFeature(serverUrl: String, apiKey: String, id: String, on: Boolean) {
         postJson(serverUrl, apiKey, "/features", JSONObject().put(id, on))
+    }
+
+    // ---- 0.43: crash reports, devices -----------------------------------------------------------------------
+    fun reportCrash(serverUrl: String, apiKey: String, crash: JSONObject) {
+        postJson(serverUrl, apiKey, "/problems/crash", crash)
     }
 
     /**

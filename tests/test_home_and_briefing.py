@@ -207,7 +207,8 @@ check("-12°C" in h.weather_today() and "snow" in h.weather_today(), "the weathe
 st, r = call(port, "POST", "/briefing/calendar", {"date": time.strftime("%Y-%m-%d"),
                                                   "events": [{"title": "Dentist", "start": "10:30"}]})
 check(st == 200 and r["events"] == 1, "the phone can share today's calendar")
-h.CHATS.add_reminder("Take out recycling", int(time.time() * 1000) + 3600_000)
+end_of_day = time.mktime(time.localtime()[:3] + (23, 59, 0, 0, 0, -1)) * 1000      # due later today, whatever the hour
+h.CHATS.add_reminder("Take out recycling", int(min(time.time() * 1000 + 3600_000, max(time.time() * 1000 + 20_000, end_of_day))))
 st, b = call(port, "POST", "/briefing", {"enabled": True, "time": "06:45", "off": ["news"]})
 check(st == 200 and b["enabled"] and "news" in b["off"], "the briefing can be set up", b)
 check(h.briefing_next_run() and time.localtime(h.briefing_next_run()).tm_hour == 6,
