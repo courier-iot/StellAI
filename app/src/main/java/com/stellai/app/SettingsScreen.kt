@@ -176,8 +176,8 @@ fun SettingsScreen(onDone: () -> Unit, onOpenMemory: () -> Unit, onScan: () -> U
                 OutlinedTextField(
                     value = url,
                     onValueChange = { url = it },
-                    label = { Text("Server address") },
-                    placeholder = { Text("http://100.101.102.103:8080") },
+                    label = { Text(tr("Server address")) },
+                    placeholder = { Text(tr("http://100.101.102.103:8080")) },
                     singleLine = true,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
                     modifier = Modifier.fillMaxWidth(),
@@ -185,7 +185,7 @@ fun SettingsScreen(onDone: () -> Unit, onOpenMemory: () -> Unit, onScan: () -> U
                 OutlinedTextField(
                     value = key,
                     onValueChange = { key = it },
-                    label = { Text("API key") },
+                    label = { Text(tr("API key")) },
                     singleLine = true,
                     visualTransformation = if (showKey) VisualTransformation.None else PasswordVisualTransformation(),
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
@@ -211,19 +211,19 @@ fun SettingsScreen(onDone: () -> Unit, onOpenMemory: () -> Unit, onScan: () -> U
                         }
                         testResult = "$ai\n$hub"
                     }
-                }) { Text("Test connection") }
+                }) { Text(tr("Test connection")) }
                 testResult?.let { r -> Column { r.lines().forEach { StatusLine(it, okColor = Space.Accent, badColor = Space.Red) } } }
             }
             SettingsSection("Stella", LineIcons.Sparkle, name.ifBlank { "Stella" }, startOpen = false) {
                 OutlinedTextField(
                     value = name,
                     onValueChange = { name = it.take(24) },
-                    label = { Text("Assistant name") },
+                    label = { Text(tr("Assistant name")) },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth(),
                 )
                 PersonalitySettings()
-                Text("Theme color", style = MaterialTheme.typography.labelLarge)
+                Text(tr("Theme color"), style = MaterialTheme.typography.labelLarge)
                 FlowRow(
                     horizontalArrangement = Arrangement.spacedBy(14.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp),
@@ -232,7 +232,7 @@ fun SettingsScreen(onDone: () -> Unit, onOpenMemory: () -> Unit, onScan: () -> U
                         ColorSwatch(a, selected = s.accentColor == a.id) { s.accentColor = a.id }
                     }
                 }
-                Text("Thinking before answering", style = MaterialTheme.typography.labelLarge)
+                Text(tr("Thinking before answering"), style = MaterialTheme.typography.labelLarge)
                 Hint("Auto: thinks only when a question looks hard (debugging, maths, design) and answers simple things " +
                     "straight away. Modes like Programmer or Writer can override this.")
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -240,7 +240,7 @@ fun SettingsScreen(onDone: () -> Unit, onOpenMemory: () -> Unit, onScan: () -> U
                         FilterChip(selected = thinking == v, onClick = { thinking = v }, label = { Text(label) })
                     }
                 }
-                Text("Switching modes by herself", style = MaterialTheme.typography.labelLarge)
+                Text(tr("Switching modes by herself"), style = MaterialTheme.typography.labelLarge)
                 Hint("In General chats Stella picks the mode that fits each message (CAD for a bracket, PCB for a board) " +
                     "and shows a chip you can tap to change it. Ask: she only suggests. Off: modes are only what you pick. " +
                     "Picking a mode for a chat keeps it there.")
@@ -277,7 +277,7 @@ fun SettingsScreen(onDone: () -> Unit, onOpenMemory: () -> Unit, onScan: () -> U
                     }
                 }
                 if (wake) {
-                    Text("Wake word", style = MaterialTheme.typography.labelLarge)
+                    Text(tr("Wake word"), style = MaterialTheme.typography.labelLarge)
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         AppSettings.WAKE_WORDS.forEach { (id, label) ->
                             FilterChip(selected = wakeWord == id, onClick = { wakeWord = id }, label = { Text(label) })
@@ -289,7 +289,7 @@ fun SettingsScreen(onDone: () -> Unit, onOpenMemory: () -> Unit, onScan: () -> U
                         }
                     }
                     Hint("Trained your own (like \"Hey Stella\")? Put the .onnx file in the server's wake word folder and it appears here, marked with a star.")
-                    Text("Sensitivity", style = MaterialTheme.typography.labelLarge)
+                    Text(tr("Sensitivity"), style = MaterialTheme.typography.labelLarge)
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         listOf("Low" to 0, "Normal" to 1, "High" to 2).forEach { (label, v) ->
                             FilterChip(selected = sensitivity == v, onClick = { sensitivity = v }, label = { Text(label) })
@@ -315,7 +315,7 @@ fun SettingsScreen(onDone: () -> Unit, onOpenMemory: () -> Unit, onScan: () -> U
                     "${app.memory.items.size} thing${if (app.memory.items.size == 1) "" else "s"} remembered",
                     style = MaterialTheme.typography.bodyMedium,
                 )
-                OutlinedButton(onClick = onOpenMemory) { Text("View and edit memories") }
+                OutlinedButton(onClick = onOpenMemory) { Text(tr("View and edit memories")) }
             }
             SettingsSection("Skills", LineIcons.Skills, "How-to guides and lessons", startOpen = false) {
                 SkillsSettings()
@@ -351,10 +351,10 @@ fun SettingsScreen(onDone: () -> Unit, onOpenMemory: () -> Unit, onScan: () -> U
                         } catch (_: Exception) {
                             try { context.startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)) } catch (_: Exception) {}
                         }
-                    }) { Text("Allow running without battery limits") }
+                    }) { Text(tr("Allow running without battery limits")) }
                 }
 
-                Text("Default assistant", style = MaterialTheme.typography.labelLarge)
+                Text(tr("Default assistant"), style = MaterialTheme.typography.labelLarge)
                 Hint("Make StellAI your phone's assistant, so long-pressing the power or home button starts listening. Choose \"StellAI\" under Digital assistant app.")
                 OutlinedButton(onClick = {
                     val intents = listOf(
@@ -369,9 +369,9 @@ fun SettingsScreen(onDone: () -> Unit, onOpenMemory: () -> Unit, onScan: () -> U
                         } catch (_: Exception) {
                         }
                     }
-                }) { Text("Open assistant settings") }
+                }) { Text(tr("Open assistant settings")) }
 
-                Text("Background actions", style = MaterialTheme.typography.labelLarge)
+                Text(tr("Background actions"), style = MaterialTheme.typography.labelLarge)
                 if (overlayAllowed) {
                     Hint("Allowed: voice commands can open apps, maps and the dialer even when the app isn't on screen.")
                 } else {
@@ -381,7 +381,7 @@ fun SettingsScreen(onDone: () -> Unit, onOpenMemory: () -> Unit, onScan: () -> U
                             context.startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:${context.packageName}")))
                         } catch (_: Exception) {
                         }
-                    }) { Text("Allow background actions") }
+                    }) { Text(tr("Allow background actions")) }
                 }
             }
             SettingsSection("Home", LineIcons.Phone, "Presence and the morning briefing", startOpen = false) {
@@ -396,10 +396,16 @@ fun SettingsScreen(onDone: () -> Unit, onOpenMemory: () -> Unit, onScan: () -> U
             SettingsSection("Sync", LineIcons.Sync, app.sync.status, startOpen = false) {
                 Hint("Chats are stored on the server and shared by every phone or tablet set up with the same server and key.")
                 Text(app.sync.status, style = MaterialTheme.typography.bodyMedium)
-                OutlinedButton(onClick = { app.sync.request() }) { Text("Sync now") }
+                OutlinedButton(onClick = { app.sync.request() }) { Text(tr("Sync now")) }
             }
             SettingsSection("Advanced", LineIcons.Code, "GitHub", startOpen = false) {
                 GitHubSettings()
+            }
+            SettingsSection("Hardware", LineIcons.Code, "Robot arms, devices, the STOP button", startOpen = false) {
+                HardwareSettings()
+            }
+            SettingsSection("Screens", LineIcons.Sparkle, "TVs, projectors, displays", startOpen = false) {
+                ScreensSettings()
             }
             SettingsSection("Language", LineIcons.Sparkle, I18n.SUPPORTED[I18n.lang] ?: "English", startOpen = false) {
                 LanguageSettings()
@@ -570,16 +576,16 @@ private fun SettingsSection(
 
 @Composable
 private fun Hint(text: String) {
-    Text(text, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    Text(tr(text), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
 }
 
 @Composable
 private fun SettingSwitch(title: String, detail: String, checked: Boolean, onChange: (Boolean) -> Unit) {
     Row(verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f).padding(end = 12.dp)) {
-            Text(title)
+            Text(tr(title))
             Text(
-                detail,
+                tr(detail),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -651,7 +657,7 @@ private fun GitHubSettings() {
         }
     }
 
-    Text("GitHub", style = MaterialTheme.typography.labelLarge)
+    Text(tr("GitHub"), style = MaterialTheme.typography.labelLarge)
     Hint(
         "Lets ${app.settings.assistantName.ifBlank { "Stella" }} read your repositories, check failed builds and commit fixes " +
             "to a new branch (you approve every commit). Create a fine-grained token on github.com → Settings → Developer settings " +
@@ -666,7 +672,7 @@ private fun GitHubSettings() {
     )
     OutlinedTextField(
         value = repo, onValueChange = { repo = it.trim() }, singleLine = true,
-        label = { Text("Default repository") }, placeholder = { Text("owner/name, e.g. octocat/hello-world") },
+        label = { Text(tr("Default repository")) }, placeholder = { Text(tr("owner/name, e.g. octocat/hello-world")) },
         modifier = Modifier.fillMaxWidth(),
     )
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -674,8 +680,8 @@ private fun GitHubSettings() {
             val body = org.json.JSONObject().put("default_repo", repo)
             if (token.isNotBlank()) body.put("token", token)
             save(body)
-        }) { Text("Save GitHub settings") }
-        if (tokenSet) TextButton(enabled = !busy, onClick = { save(org.json.JSONObject().put("token", "")) }) { Text("Remove token") }
+        }) { Text(tr("Save GitHub settings")) }
+        if (tokenSet) TextButton(enabled = !busy, onClick = { save(org.json.JSONObject().put("token", "")) }) { Text(tr("Remove token")) }
     }
 }
 
@@ -718,7 +724,7 @@ private fun PhoneAccessSettings() {
         notif) { open("notifications") }
     if (!notif && Build.VERSION.SDK_INT >= 33) {
         Hint("Greyed out or \"restricted setting\"? Android limits this for apps installed from a file: open App info → ⋮ (top right) → Allow restricted settings, then try again.")
-        OutlinedButton(onClick = { open("app") }) { Text("Open App info") }
+        OutlinedButton(onClick = { open("app") }) { Text(tr("Open App info")) }
     }
     AccessRow("Do Not Disturb", "Turn Do Not Disturb on or off and set the phone to silent.", dnd) { open("dnd") }
     AccessRow("Brightness", "Change the screen brightness (Android calls this \"Modify system settings\").", write) { open("write") }
@@ -734,7 +740,7 @@ private fun AccessRow(title: String, detail: String, allowed: Boolean, onAllow: 
             Text(title)
             Text(detail, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
-        if (allowed) Text("On", color = Space.Accent, style = MaterialTheme.typography.labelLarge)
-        else OutlinedButton(onClick = onAllow) { Text("Allow") }
+        if (allowed) Text(tr("On"), color = Space.Accent, style = MaterialTheme.typography.labelLarge)
+        else OutlinedButton(onClick = onAllow) { Text(tr("Allow")) }
     }
 }

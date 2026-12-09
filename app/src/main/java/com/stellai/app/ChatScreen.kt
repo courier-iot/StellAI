@@ -302,7 +302,7 @@ fun ChatScreen(
                                         onClick = { overflow = false; docsDialog = true },
                                     )
                                     DropdownMenuItem(
-                                        text = { Text("Continue in a new chat") },
+                                        text = { Text(tr("Continue in a new chat")) },
                                         enabled = engine.currentId != null && !engine.busy,
                                         onClick = { overflow = false; engine.continueInNewChat() },
                                     )
@@ -327,7 +327,7 @@ fun ChatScreen(
                                         },
                                     )
                                     DropdownMenuItem(
-                                        text = { Text("Refresh context") },
+                                        text = { Text(tr("Refresh context")) },
                                         enabled = engine.currentId != null && !engine.busy,
                                         onClick = { overflow = false; engine.refreshContext() },
                                     )
@@ -337,7 +337,7 @@ fun ChatScreen(
                                     )
                                     if (project != null) {
                                         DropdownMenuItem(
-                                            text = { Text("Project details") },
+                                            text = { Text(tr("Project details")) },
                                             onClick = { overflow = false; onOpenProject(project.id) },
                                         )
                                     }
@@ -406,7 +406,7 @@ fun ChatScreen(
                                     color = Space.Gold,
                                     modifier = Modifier.weight(1f),
                                 )
-                                TextButton(onClick = { engine.cancelEdit() }) { Text("Cancel") }
+                                TextButton(onClick = { engine.cancelEdit() }) { Text(tr("Cancel")) }
                             }
                         }
                         if (engine.attachments.isNotEmpty() || preparingPhoto) {
@@ -454,7 +454,7 @@ fun ChatScreen(
                                     Icon(Icons.Outlined.PhotoCamera, contentDescription = "Add a photo", tint = Space.Accent)
                                 }
                                 DropdownMenu(expanded = attachMenu, onDismissRequest = { attachMenu = false }) {
-                                    DropdownMenuItem(text = { Text("Take photo") }, onClick = {
+                                    DropdownMenuItem(text = { Text(tr("Take photo")) }, onClick = {
                                         attachMenu = false
                                         try {
                                             val uri = Photos.cameraUri(context)
@@ -464,7 +464,7 @@ fun ChatScreen(
                                             notice = "Couldn't open the camera: ${e.message}"
                                         }
                                     })
-                                    DropdownMenuItem(text = { Text("Choose photo") }, onClick = {
+                                    DropdownMenuItem(text = { Text(tr("Choose photo")) }, onClick = {
                                         attachMenu = false
                                         pickPhoto.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
                                     })

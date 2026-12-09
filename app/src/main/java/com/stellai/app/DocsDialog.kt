@@ -176,9 +176,9 @@ fun DocsDialog(app: App, convId: String, name: String, focus: String?, changed: 
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text("v${d.version} · ${d.text.lines().size} lines", color = Space.Muted,
                             style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
-                        TextButton(onClick = { clipboard.setText(AnnotatedString(if (editing) draft else d.text)) }) { Text("Copy") }
+                        TextButton(onClick = { clipboard.setText(AnnotatedString(if (editing) draft else d.text)) }) { Text(tr("Copy")) }
                         Box {
-                            TextButton(enabled = !editing && d.versions.size > 1, onClick = { versionsMenu = true }) { Text("Versions") }
+                            TextButton(enabled = !editing && d.versions.size > 1, onClick = { versionsMenu = true }) { Text(tr("Versions")) }
                             DropdownMenu(expanded = versionsMenu, onDismissRequest = { versionsMenu = false }) {
                                 d.versions.filter { it.first != d.version }.forEach { (v, by, note) ->
                                     DropdownMenuItem(
@@ -189,10 +189,10 @@ fun DocsDialog(app: App, convId: String, name: String, focus: String?, changed: 
                             }
                         }
                         if (editing) {
-                            TextButton(onClick = { editing = false }) { Text("Cancel") }
-                            TextButton(onClick = { act { HubApi.saveDoc(url, key, d.id, draft, d.version) } }) { Text("Save") }
+                            TextButton(onClick = { editing = false }) { Text(tr("Cancel")) }
+                            TextButton(onClick = { act { HubApi.saveDoc(url, key, d.id, draft, d.version) } }) { Text(tr("Save")) }
                         } else {
-                            TextButton(onClick = { draft = d.text; editing = true; error = "" }) { Text("Edit") }
+                            TextButton(onClick = { draft = d.text; editing = true; error = "" }) { Text(tr("Edit")) }
                         }
                     }
                 }
@@ -206,14 +206,14 @@ fun DocsDialog(app: App, convId: String, name: String, focus: String?, changed: 
             onDismissRequest = { confirmRevert = null },
             containerColor = Space.Panel,
             title = { Text("Go back to version $v?") },
-            text = { Text("The current text stays in the version list.") },
+            text = { Text(tr("The current text stays in the version list.")) },
             confirmButton = {
                 TextButton(onClick = {
                     confirmRevert = null
                     if (d != null) act { HubApi.revertDoc(url, key, d.id, v) }
-                }) { Text("Go back") }
+                }) { Text(tr("Go back")) }
             },
-            dismissButton = { TextButton(onClick = { confirmRevert = null }) { Text("Cancel") } },
+            dismissButton = { TextButton(onClick = { confirmRevert = null }) { Text(tr("Cancel")) } },
         )
     }
 
@@ -222,10 +222,10 @@ fun DocsDialog(app: App, convId: String, name: String, focus: String?, changed: 
         AlertDialog(
             onDismissRequest = { newDialog = false },
             containerColor = Space.Panel,
-            title = { Text("New document") },
+            title = { Text(tr("New document")) },
             text = {
                 OutlinedTextField(value = title, onValueChange = { title = it }, singleLine = true,
-                    label = { Text("Title (end it in .py, .kt, … for code)") })
+                    label = { Text(tr("Title (end it in .py, .kt, … for code)")) })
             },
             confirmButton = {
                 TextButton(enabled = title.isNotBlank(), onClick = {
@@ -242,9 +242,9 @@ fun DocsDialog(app: App, convId: String, name: String, focus: String?, changed: 
                             error = e.message.orEmpty().ifBlank { "Couldn't create it" }
                         }
                     }
-                }) { Text("Create") }
+                }) { Text(tr("Create")) }
             },
-            dismissButton = { TextButton(onClick = { newDialog = false }) { Text("Cancel") } },
+            dismissButton = { TextButton(onClick = { newDialog = false }) { Text(tr("Cancel")) } },
         )
     }
 }

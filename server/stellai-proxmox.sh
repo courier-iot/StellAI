@@ -191,6 +191,8 @@ for d in /dev/nvidiactl /dev/nvidia-uvm /dev/nvidia-uvm-tools /dev/nvidia-modese
   [[ -e $d ]] && DEVS+=("$d")
 done
 [[ -e /dev/net/tun ]] && DEVS+=(/dev/net/tun)
+# robot arms and other USB boards plugged in now (0.45); plug a new one in later, then run this script again
+for d in /dev/ttyUSB[0-9]* /dev/ttyACM[0-9]*; do [[ -e $d ]] && DEVS+=("$d"); done
 if (( ${#DEVS[@]} )); then
   # newer Proxmox (8.1+) has managed device entries; older needs raw LXC lines
   if dpkg --compare-versions "${PVE_VER:-0}" ge 8.1; then

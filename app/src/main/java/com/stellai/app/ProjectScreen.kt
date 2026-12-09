@@ -170,8 +170,8 @@ fun ProjectScreen(
                 OutlinedTextField(
                     value = title,
                     onValueChange = { title = it.take(60) },
-                    label = { Text("Name") },
-                    placeholder = { Text("e.g. Power supply PCB") },
+                    label = { Text(tr("Name")) },
+                    placeholder = { Text(tr("e.g. Power supply PCB")) },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth(),
                 )
@@ -197,7 +197,7 @@ fun ProjectScreen(
                     value = instructions,
                     onValueChange = { instructions = it.take(6000) },
                     label = { Text("Instructions for $name") },
-                    placeholder = { Text("e.g. 3.3 V logic, KiCad 9, 0805 parts. Prefer MicroPython.") },
+                    placeholder = { Text(tr("e.g. 3.3 V logic, KiCad 9, 0805 parts. Prefer MicroPython.")) },
                     minLines = 3,
                     maxLines = 10,
                     modifier = Modifier.fillMaxWidth(),
@@ -225,7 +225,7 @@ fun ProjectScreen(
                 OutlinedButton(onClick = { onNewChat(project.id) }) {
                     Icon(Icons.Filled.Add, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(Modifier.size(6.dp))
-                    Text("New chat in this project")
+                    Text(tr("New chat in this project"))
                 }
             }
             val chats = app.engine.conversations.filter { it.projectId == project.id }
@@ -249,7 +249,7 @@ fun ProjectScreen(
                     OutlinedTextField(
                         value = newNote,
                         onValueChange = { newNote = it.take(1000) },
-                        placeholder = { Text("e.g. Input is 12–24 V, output 5 V 3 A") },
+                        placeholder = { Text(tr("e.g. Input is 12–24 V, output 5 V 3 A")) },
                         modifier = Modifier.weight(1f),
                         maxLines = 4,
                     )
@@ -257,7 +257,7 @@ fun ProjectScreen(
                     Button(
                         onClick = { val t = newNote; newNote = ""; scope.launch { pm.addNote(project.id, t) } },
                         enabled = newNote.isNotBlank(),
-                    ) { Text("Add") }
+                    ) { Text(tr("Add")) }
                 }
             }
             items(project.notes, key = { "n-" + it.id }) { n ->
@@ -288,7 +288,7 @@ fun ProjectScreen(
                     OutlinedButton(onClick = { pickFiles.launch(arrayOf("*/*")) }, enabled = pm.uploading == null) {
                         Icon(Icons.Filled.Add, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(Modifier.size(6.dp))
-                        Text("Add files")
+                        Text(tr("Add files"))
                     }
                     pm.uploading?.let {
                         Spacer(Modifier.size(12.dp))
@@ -321,7 +321,7 @@ fun ProjectScreen(
             // ---- Danger zone --------------------------------------------------------------
             item { Spacer(Modifier.size(12.dp)) }
             item {
-                TextButton(onClick = { confirmDelete = true }) { Text("Delete project", color = Space.Red) }
+                TextButton(onClick = { confirmDelete = true }) { Text(tr("Delete project"), color = Space.Red) }
             }
         }
     }
@@ -331,14 +331,14 @@ fun ProjectScreen(
             onDismissRequest = { confirmDelete = false },
             containerColor = Space.Panel,
             title = { Text("Delete “${project.name}”?") },
-            text = { Text("Its notes and files are deleted on the server. Its chats are kept and move out of the project.") },
+            text = { Text(tr("Its notes and files are deleted on the server. Its chats are kept and move out of the project.")) },
             confirmButton = {
                 TextButton(onClick = {
                     confirmDelete = false
                     scope.launch { pm.delete(project.id); onDone() }
-                }) { Text("Delete", color = Space.Red) }
+                }) { Text(tr("Delete"), color = Space.Red) }
             },
-            dismissButton = { TextButton(onClick = { confirmDelete = false }) { Text("Cancel") } },
+            dismissButton = { TextButton(onClick = { confirmDelete = false }) { Text(tr("Cancel")) } },
         )
     }
 
@@ -369,7 +369,7 @@ fun ProjectScreen(
                     }
                 }
             },
-            confirmButton = { TextButton(onClick = { viewing = null }) { Text("Close") } },
+            confirmButton = { TextButton(onClick = { viewing = null }) { Text(tr("Close")) } },
         )
     }
 }
@@ -386,7 +386,7 @@ private fun Section(text: String) {
 
 @Composable
 private fun Hint(text: String) {
-    Text(text, style = MaterialTheme.typography.bodySmall, color = Space.Muted)
+    Text(tr(text), style = MaterialTheme.typography.bodySmall, color = Space.Muted)
 }
 
 @Composable
@@ -421,7 +421,7 @@ private fun androidx.compose.foundation.lazy.LazyListScope.libraryFiles(
             OutlinedButton(onClick = onAdd, enabled = pm.uploading == null) {
                 Icon(Icons.Filled.Add, contentDescription = null, modifier = Modifier.size(18.dp))
                 Spacer(Modifier.size(6.dp))
-                Text("Add files")
+                Text(tr("Add files"))
             }
             pm.uploading?.let {
                 Spacer(Modifier.size(12.dp))

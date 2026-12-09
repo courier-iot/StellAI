@@ -112,7 +112,7 @@ DEVICE_KEY_PREFIX = "sk-dev-"
 DEVICE_ROUTES = re.compile(r"^(/health|/prompts|/modes|/sync|/chats/[^/]+/reply|/replies/[0-9a-f]{12}/(answer|stop)|"
                            r"/transcribe|/tts|/avatar(/.*)?|/wakewords(/.*)?|/images/[0-9a-f]{16}\.jpg|"
                            r"/diagrams/[0-9a-f]{16}\.png|/reminders(/.*)?|/lists(/.*)?|/people/identify|/messages/[^/]+/rate|"
-                           r"/devices/me)$")
+                           r"/devices/me|/peripherals/stop)$")   # the emergency stop works from every phone and screen
 
 
 def _key_hash(key):

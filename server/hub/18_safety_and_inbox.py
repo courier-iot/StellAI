@@ -37,6 +37,8 @@ FEATURES_DEFAULT = {
     "model_guard": True,     # testing a new model before keeping it
     "offsite": True,         # encrypted copies of backups somewhere else
     "problems": True,        # the problems page and the monthly "what's outdated" check
+    "screens": True,         # 0.45: showing pictures, charts, pages, cameras and the dashboard on the avatar screens
+    "hardware": True,        # robot arms and other devices plugged into the server (USB) or on the network
 }
 FEATURE_LABELS = {
     "mcp": "MCP servers", "agent_reach": "Agent Reach (YouTube, Reddit, X…)", "reverse_engineer": "Reverse Engineer mode",
@@ -51,6 +53,7 @@ FEATURE_LABELS = {
     "people": "Voice ID and profiles", "mail": "Email and calendars (IMAP, CalDAV)",
     "training": "Personality training", "model_guard": "Test a new model before keeping it",
     "offsite": "Off-site backup copies", "problems": "Problems page and update check",
+    "screens": "Show things on the avatar screens", "hardware": "Robot arms and other hardware",
 }
 EXT = {"ready": False, "lock": threading.Lock()}
 def _ext_path(name):

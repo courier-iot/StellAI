@@ -165,7 +165,7 @@ class MainActivity : ComponentActivity() {
                     AlertDialog(
                         onDismissRequest = { scanMessage = null },
                         text = { Text(m) },
-                        confirmButton = { TextButton(onClick = { scanMessage = null }) { Text("OK") } },
+                        confirmButton = { TextButton(onClick = { scanMessage = null }) { Text(tr("OK")) } },
                     )
                 }
                 pendingPair?.let { (url, key) ->
@@ -325,7 +325,7 @@ class MainActivity : ComponentActivity() {
 private fun PairDialog(url: String, replacing: Boolean, onConfirm: () -> Unit, onDismiss: () -> Unit) {
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Connect to this server?") },
+        title = { Text(tr("Connect to this server?")) },
         text = {
             Column {
                 Text(url, color = Space.Accent)
@@ -339,7 +339,7 @@ private fun PairDialog(url: String, replacing: Boolean, onConfirm: () -> Unit, o
                 )
             }
         },
-        confirmButton = { TextButton(onClick = onConfirm) { Text("Connect") } },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+        confirmButton = { TextButton(onClick = onConfirm) { Text(tr("Connect")) } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text(tr("Cancel")) } },
     )
 }

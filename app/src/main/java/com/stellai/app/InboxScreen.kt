@@ -92,7 +92,7 @@ fun InboxScreen(onDone: () -> Unit, onOpenChat: (String) -> Unit) {
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text("Inbox & activity") },
+                title = { Text(tr("Inbox & activity")) },
                 navigationIcon = { IconButton(onClick = onDone) { Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back") } },
                 actions = {
                     IconButton(onClick = { scope.launch { inbox.refresh(); loadTimeline() } }) {
@@ -115,7 +115,7 @@ fun InboxScreen(onDone: () -> Unit, onOpenChat: (String) -> Unit) {
             }
 
             item { SectionLabel("Waiting for your OK") }
-            if (inbox.pending.isEmpty()) item { Text("Nothing waiting.", color = Space.Muted) }
+            if (inbox.pending.isEmpty()) item { Text(tr("Nothing waiting."), color = Space.Muted) }
             items(inbox.pending, key = { "a-" + it.id }) { a ->
                 Column(Modifier.fillMaxWidth().border(1.dp, if (a.highRisk) Space.Gold else Space.Line, RoundedCornerShape(12.dp)).padding(12.dp)) {
                     Text(a.title, color = Space.Text)
@@ -123,8 +123,8 @@ fun InboxScreen(onDone: () -> Unit, onOpenChat: (String) -> Unit) {
                     if (a.detail.isNotBlank()) Text(a.detail.take(1200), fontFamily = FontFamily.Monospace, fontSize = 12.sp,
                         color = Space.Text, modifier = Modifier.padding(top = 6.dp))
                     Row(Modifier.fillMaxWidth().padding(top = 8.dp), horizontalArrangement = Arrangement.End) {
-                        TextButton(onClick = { scope.launch { inbox.decide(a, false); loadTimeline() } }) { Text("Decline", color = Space.Red) }
-                        Button(onClick = { scope.launch { inbox.decide(a, true); loadTimeline() } }) { Text("Approve") }
+                        TextButton(onClick = { scope.launch { inbox.decide(a, false); loadTimeline() } }) { Text(tr("Decline"), color = Space.Red) }
+                        Button(onClick = { scope.launch { inbox.decide(a, true); loadTimeline() } }) { Text(tr("Approve")) }
                     }
                 }
             }
@@ -138,13 +138,13 @@ fun InboxScreen(onDone: () -> Unit, onOpenChat: (String) -> Unit) {
                             Text(t.status + (t.progress?.let { " · ${(it * 100).toInt()}%" } ?: ""), color = Space.Muted,
                                 style = MaterialTheme.typography.bodySmall)
                         }
-                        TextButton(onClick = { scope.launch { inbox.cancelTask(t) } }) { Text("Cancel") }
+                        TextButton(onClick = { scope.launch { inbox.cancelTask(t) } }) { Text(tr("Cancel")) }
                     }
                 }
             }
 
             item { SectionLabel("What ${app.settings.assistantName.ifBlank { "Stella" }} did") }
-            if (timeline.isEmpty()) item { Text("Nothing yet.", color = Space.Muted) }
+            if (timeline.isEmpty()) item { Text(tr("Nothing yet."), color = Space.Muted) }
             items(timeline, key = { "l-" + it.id }) { x ->
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
@@ -162,23 +162,23 @@ fun InboxScreen(onDone: () -> Unit, onOpenChat: (String) -> Unit) {
                                 message = app.engine.friendlyError(e)
                             }
                         }
-                    }) { Text("Undo") }
-                    else if (x.undone) Text("undone", color = Space.Muted, style = MaterialTheme.typography.bodySmall)
-                    if (x.convId.isNotBlank()) TextButton(onClick = { onOpenChat(x.convId) }) { Text("Chat") }
+                    }) { Text(tr("Undo")) }
+                    else if (x.undone) Text(tr("undone"), color = Space.Muted, style = MaterialTheme.typography.bodySmall)
+                    if (x.convId.isNotBlank()) TextButton(onClick = { onOpenChat(x.convId) }) { Text(tr("Chat")) }
                 }
             }
 
             item { SectionLabel("Something wrong?") }
             item {
-                Text("Report a problem bundles the health check, recent log and last build error (keys removed) into a " +
+                Text(tr("Report a problem bundles the health check, recent log and last build error (keys removed) into a ") +
                     "Programmer chat where ${app.settings.assistantName.ifBlank { "Stella" }} looks for the cause.",
                     color = Space.Muted, style = MaterialTheme.typography.bodySmall)
             }
             item {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedButton(onClick = { reportOpen = true }) { Text("Report a problem") }
+                    OutlinedButton(onClick = { reportOpen = true }) { Text(tr("Report a problem")) }
                     OutlinedButton(onClick = { confirmRollback = true }, enabled = rollback?.optBoolean("possible") == true) {
-                        Text("Previous version")
+                        Text(tr("Previous version"))
                     }
                 }
             }
@@ -193,8 +193,8 @@ fun InboxScreen(onDone: () -> Unit, onOpenChat: (String) -> Unit) {
         AlertDialog(
             onDismissRequest = { reportOpen = false },
             containerColor = Space.Panel,
-            title = { Text("Report a problem") },
-            text = { OutlinedTextField(note, { note = it }, label = { Text("What went wrong? (optional)") }) },
+            title = { Text(tr("Report a problem")) },
+            text = { OutlinedTextField(note, { note = it }, label = { Text(tr("What went wrong? (optional)")) }) },
             confirmButton = {
                 TextButton(onClick = {
                     reportOpen = false
@@ -209,16 +209,16 @@ fun InboxScreen(onDone: () -> Unit, onOpenChat: (String) -> Unit) {
                             message = app.engine.friendlyError(e)
                         }
                     }
-                }) { Text("Send") }
+                }) { Text(tr("Send")) }
             },
-            dismissButton = { TextButton(onClick = { reportOpen = false }) { Text("Cancel") } },
+            dismissButton = { TextButton(onClick = { reportOpen = false }) { Text(tr("Cancel")) } },
         )
     }
     if (confirmRollback) {
         AlertDialog(
             onDismissRequest = { confirmRollback = false },
             containerColor = Space.Panel,
-            title = { Text("Go back to the previous version?") },
+            title = { Text(tr("Go back to the previous version?")) },
             text = { Text(rollback?.optString("note").orEmpty().ifBlank { "The server goes back to the version it ran before its last update." }) },
             confirmButton = {
                 TextButton(onClick = {
@@ -231,9 +231,9 @@ fun InboxScreen(onDone: () -> Unit, onOpenChat: (String) -> Unit) {
                             app.engine.friendlyError(e)
                         }
                     }
-                }) { Text("Go back") }
+                }) { Text(tr("Go back")) }
             },
-            dismissButton = { TextButton(onClick = { confirmRollback = false }) { Text("Cancel") } },
+            dismissButton = { TextButton(onClick = { confirmRollback = false }) { Text(tr("Cancel")) } },
         )
     }
 }

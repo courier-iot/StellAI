@@ -88,13 +88,13 @@ fun OnPhoneOfferDialog() {
                 if (mobile) TextButton(onClick = {
                     brain.acceptOffer(confirmedMobile = false)
                     if (offerSpeech && withSpeech) speech.startDownload(confirmedMobile = false)
-                }) { Text("Wait for Wi-Fi") }
+                }) { Text(tr("Wait for Wi-Fi")) }
             }
         },
         dismissButton = {
             Column(horizontalAlignment = Alignment.End) {
-                TextButton(onClick = { brain.dismissOffer(forever = false) }) { Text("Not now") }
-                if (brain.offerIsUpgrade) TextButton(onClick = { brain.dismissOffer(forever = true) }) { Text("Don't suggest this one") }
+                TextButton(onClick = { brain.dismissOffer(forever = false) }) { Text(tr("Not now")) }
+                if (brain.offerIsUpgrade) TextButton(onClick = { brain.dismissOffer(forever = true) }) { Text(tr("Don't suggest this one")) }
             }
         },
     )
@@ -118,7 +118,7 @@ fun OnPhoneSettings() {
     }
 
     // Who answers
-    Text("Who answers")
+    Text(tr("Who answers"))
     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         listOf("server" to "Server", "auto" to "Auto", "phone" to "This phone").forEach { (id, label) ->
             FilterChip(selected = s.brainSource == id, onClick = { s.brainSource = id }, label = { Text(label) })
@@ -154,11 +154,11 @@ fun OnPhoneSettings() {
             if (brain.engineState != "ready" && brain.engineState != "starting") {
                 OutlinedButton(onClick = {
                     scope.launch { try { brain.ensureRunning() } catch (_: Exception) { } }
-                }) { Text("Test load") }
+                }) { Text(tr("Test load")) }
             }
             if (brain.engineState == "failed") {
                 OutlinedButton(onClick = { brain.searchSmaller() }, enabled = !brain.searching && budget != null) {
-                    Text("Find a smaller model")
+                    Text(tr("Find a smaller model"))
                 }
             }
             if (brain.engineState == "failed" || brain.safeMode) {
@@ -170,7 +170,7 @@ fun OnPhoneSettings() {
             }
         }
     } else {
-        Text("No model on this phone yet.", color = Space.Muted)
+        Text(tr("No model on this phone yet."), color = Space.Muted)
     }
 
     // The phone
@@ -189,14 +189,14 @@ fun OnPhoneSettings() {
                 style = MaterialTheme.typography.bodySmall, color = Space.Muted, badColor = Space.Red)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (d.running) {
-                    OutlinedButton(onClick = { brain.cancelDownload(discard = false) }) { Text("Pause") }
+                    OutlinedButton(onClick = { brain.cancelDownload(discard = false) }) { Text(tr("Pause")) }
                 } else {
                     val mobile = brain.onMobileData && !s.onPhoneMobileData
                     Button(onClick = { brain.resumeDownload(confirmedMobile = mobile) }) {
                         Text(if (mobile) "Resume on mobile data" else "Resume")
                     }
                 }
-                TextButton(onClick = { brain.cancelDownload(discard = true) }) { Text("Cancel") }
+                TextButton(onClick = { brain.cancelDownload(discard = true) }) { Text(tr("Cancel")) }
             }
         }
     }
@@ -221,8 +221,8 @@ fun OnPhoneSettings() {
         OutlinedTextField(
             value = link,
             onValueChange = { link = it; linkStatus = "" },
-            label = { Text("Or paste a Hugging Face link") },
-            placeholder = { Text("owner/model-GGUF or a .gguf file link") },
+            label = { Text(tr("Or paste a Hugging Face link")) },
+            placeholder = { Text(tr("owner/model-GGUF or a .gguf file link")) },
             singleLine = true,
             modifier = Modifier.fillMaxWidth(),
             trailingIcon = {
@@ -237,7 +237,7 @@ fun OnPhoneSettings() {
                             linkStatus = "✗ " + (e.message ?: "Couldn't use that link")
                         }
                     }
-                }) { Text("Get") }
+                }) { Text(tr("Get")) }
             },
         )
         if (linkStatus.isNotEmpty()) {
@@ -257,14 +257,14 @@ fun OnPhoneSettings() {
         s.onPhoneAutoFind) { s.onPhoneAutoFind = it }
 
     if (m != null) {
-        TextButton(onClick = { confirmRemove = true }) { Text("Remove the model from this phone", color = Space.Red) }
+        TextButton(onClick = { confirmRemove = true }) { Text(tr("Remove the model from this phone"), color = Space.Red) }
     }
     if (confirmRemove) {
         AlertDialog(
             onDismissRequest = { confirmRemove = false },
             text = { Text("Delete ${m?.name ?: "the model"} from this phone? You can download one again later.") },
-            confirmButton = { TextButton(onClick = { brain.remove(); confirmRemove = false }) { Text("Delete") } },
-            dismissButton = { TextButton(onClick = { confirmRemove = false }) { Text("Keep") } },
+            confirmButton = { TextButton(onClick = { brain.remove(); confirmRemove = false }) { Text(tr("Delete")) } },
+            dismissButton = { TextButton(onClick = { confirmRemove = false }) { Text(tr("Keep")) } },
         )
     }
 }
@@ -295,7 +295,7 @@ private fun OnPhoneSpeechSettings() {
     val sp = app.speech
     var chosen by remember { mutableStateOf(sp.installed?.id ?: sp.recommended().id) }
 
-    Text("Speech (English)")
+    Text(tr("Speech (English)"))
     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         listOf("server" to "Server", "auto" to "Auto", "phone" to "This phone").forEach { (id, label) ->
             FilterChip(selected = s.speechSource == id, onClick = { s.speechSource = id }, label = { Text(label) })
@@ -330,14 +330,14 @@ private fun OnPhoneSpeechSettings() {
                 style = MaterialTheme.typography.bodySmall, color = Space.Muted, badColor = Space.Red)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (d.running) {
-                    OutlinedButton(onClick = { sp.cancelDownload(discard = false) }) { Text("Pause") }
+                    OutlinedButton(onClick = { sp.cancelDownload(discard = false) }) { Text(tr("Pause")) }
                 } else {
                     val mobile = app.onPhone.onMobileData && !s.onPhoneMobileData
                     Button(onClick = { sp.resumeDownload(confirmedMobile = mobile) }) {
                         Text(if (mobile) "Resume on mobile data" else "Resume")
                     }
                 }
-                TextButton(onClick = { sp.cancelDownload(discard = true) }) { Text("Cancel") }
+                TextButton(onClick = { sp.cancelDownload(discard = true) }) { Text(tr("Cancel")) }
             }
         }
     } else if (inst?.id != chosen) {
@@ -349,6 +349,6 @@ private fun OnPhoneSpeechSettings() {
         }
     }
     if (inst != null && d == null) {
-        TextButton(onClick = { sp.remove() }) { Text("Remove the speech model", color = Space.Red) }
+        TextButton(onClick = { sp.remove() }) { Text(tr("Remove the speech model"), color = Space.Red) }
     }
 }

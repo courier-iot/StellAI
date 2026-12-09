@@ -101,7 +101,7 @@ fun TasksScreen(onDone: () -> Unit) {
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text("Reminders & lists") },
+                title = { Text(tr("Reminders & lists")) },
                 navigationIcon = { IconButton(onClick = onDone) { Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back") } },
                 actions = {
                     IconButton(onClick = { scope.launch { rm.refresh(); rm.refreshLists() } }) {
@@ -119,8 +119,8 @@ fun TasksScreen(onDone: () -> Unit) {
             if (!notifAllowed) {
                 item {
                     Column(Modifier.fillMaxWidth().border(1.dp, Space.Gold, RoundedCornerShape(12.dp)).padding(12.dp)) {
-                        Text("Notifications are off, so reminders can't ring on this phone.", color = Space.Gold)
-                        TextButton(onClick = { askNotif.launch(Manifest.permission.POST_NOTIFICATIONS) }) { Text("Allow notifications") }
+                        Text(tr("Notifications are off, so reminders can't ring on this phone."), color = Space.Gold)
+                        TextButton(onClick = { askNotif.launch(Manifest.permission.POST_NOTIFICATIONS) }) { Text(tr("Allow notifications")) }
                     }
                 }
             }
@@ -132,7 +132,7 @@ fun TasksScreen(onDone: () -> Unit) {
                     style = MaterialTheme.typography.bodySmall, color = Space.Muted)
             }
             val upcoming = rm.items.filter { !it.done }
-            if (upcoming.isEmpty()) item { Text("No upcoming reminders.", color = Space.Muted) }
+            if (upcoming.isEmpty()) item { Text(tr("No upcoming reminders."), color = Space.Muted) }
             items(upcoming, key = { "r-" + it.id }) { r ->
                 TaskRow {
                     Column(Modifier.weight(1f).padding(vertical = 6.dp)) {
@@ -150,7 +150,7 @@ fun TasksScreen(onDone: () -> Unit) {
             }
             item {
                 OutlinedTextField(value = newText, onValueChange = { newText = it.take(300) }, singleLine = true,
-                    placeholder = { Text("New reminder") }, modifier = Modifier.fillMaxWidth())
+                    placeholder = { Text(tr("New reminder")) }, modifier = Modifier.fillMaxWidth())
             }
             item {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -169,20 +169,20 @@ fun TasksScreen(onDone: () -> Unit) {
                         val t = newText
                         newText = ""
                         scope.launch { rm.add(t, due, repeat) }
-                    }) { Text("Add") }
+                    }) { Text(tr("Add")) }
                 }
             }
 
             item { TasksHeader("Lists") }
             if (rm.lists.isEmpty()) item {
-                Text("No lists yet. Say “add flux and solder wick to my parts list”, or start one below.", color = Space.Muted,
+                Text(tr("No lists yet. Say “add flux and solder wick to my parts list”, or start one below."), color = Space.Muted,
                     style = MaterialTheme.typography.bodySmall)
             }
             rm.lists.forEach { (list, entries) ->
                 item(key = "l-$list") {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(list.replaceFirstChar { it.uppercase() }, color = Space.Text, modifier = Modifier.weight(1f).padding(top = 8.dp))
-                        if (entries.any { it.done }) TextButton(onClick = { scope.launch { rm.clearTicked(list) } }) { Text("Clear ticked") }
+                        if (entries.any { it.done }) TextButton(onClick = { scope.launch { rm.clearTicked(list) } }) { Text(tr("Clear ticked")) }
                     }
                 }
                 items(entries, key = { "i-" + it.id }) { it2 ->
@@ -204,23 +204,23 @@ fun TasksScreen(onDone: () -> Unit) {
                         TextButton(enabled = draft.isNotBlank(), onClick = {
                             itemDrafts.value = itemDrafts.value - list
                             scope.launch { rm.addItem(list, draft) }
-                        }) { Text("Add") }
+                        }) { Text(tr("Add")) }
                     }
                 }
             }
             item {
                 Row(Modifier.padding(top = 12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedTextField(value = newList, onValueChange = { newList = it.take(40) }, singleLine = true,
-                        placeholder = { Text("New list") }, modifier = Modifier.weight(1f))
+                        placeholder = { Text(tr("New list")) }, modifier = Modifier.weight(1f))
                     OutlinedTextField(value = newListItem, onValueChange = { newListItem = it.take(200) }, singleLine = true,
-                        placeholder = { Text("First item") }, modifier = Modifier.weight(1f))
+                        placeholder = { Text(tr("First item")) }, modifier = Modifier.weight(1f))
                     TextButton(enabled = newList.isNotBlank() && newListItem.isNotBlank(), onClick = {
                         val l = newList
                         val i = newListItem
                         newList = ""
                         newListItem = ""
                         scope.launch { rm.addItem(l, i) }
-                    }) { Text("Add") }
+                    }) { Text(tr("Add")) }
                 }
             }
         }

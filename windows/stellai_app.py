@@ -71,6 +71,34 @@ import winsetup as ws
 
 BG, PANEL, LINE, TEXT, MUTED = "#070B1A", "#0E1530", "#1E2A55", "#E6ECFF", "#8A96C0"
 ACCENT, GREEN, AMBER, RED = "#5CE1FF", "#4ADE80", "#FBBF24", "#F87171"
+
+
+# The window's language (0.45): the choice saved in the app's settings, else the server's, else Windows' own if
+# StellAI has it, else English. The texts come from the translations inside stellai_hub (server/i18n/).
+def window_language(cfg):
+    lang = str((cfg or {}).get("lang") or "").lower()
+    if lang not in getattr(stellai_hub, "LANGUAGES", {}):
+        try:
+            lang = stellai_hub.hub_language() if stellai_hub._read_json("language.json", {}).get("lang") else ""
+        except Exception:   # noqa: BLE001 - the hub isn't set up yet
+            lang = ""
+    if lang not in getattr(stellai_hub, "LANGUAGES", {}):
+        import locale
+        lang = (locale.getlocale()[0] or "en")[:2].lower()
+    return lang if lang in getattr(stellai_hub, "LANGUAGES", {}) else "en"
+
+
+I18N_TEXTS = {}
+
+
+def T(text):
+    """A text in the window's language (English when there's no translation)."""
+    return I18N_TEXTS.get(text, text)
+
+
+def set_window_language(cfg):
+    I18N_TEXTS.clear()
+    I18N_TEXTS.update(getattr(stellai_hub, "I18N", {}).get(window_language(cfg), {}))
 SHOW_PORT = 48092   # a second launch asks the running app to show its window
 
 
@@ -78,6 +106,7 @@ class App:
     def __init__(self, minimized=False, after_update=False):
         self.cfg = ws.Config()
         os.makedirs(self.cfg.root, exist_ok=True)
+        set_window_language(self.cfg)
         self.q = queue.Queue()
         self.servers = ws.Servers(self.cfg, stellai_hub, lambda m: self.q.put(("log", m)))
         self.hw = None
@@ -173,22 +202,22 @@ class App:
         mark.create_polygon(13, 2, 15, 11, 24, 13, 15, 15, 13, 24, 11, 15, 2, 13, 11, 11, outline=ACCENT, fill="",
                             width=1.6, joinstyle="round", smooth=False)
         mark.pack(side="left", padx=(0, 6))
-        tk.Label(h, text="STELLAI", bg=BG, fg=ACCENT, font=("Segoe UI Semibold", 18)).pack(side="left")
-        tk.Label(h, text="  server for Windows · preview " + ws.APP_VERSION, bg=BG, fg=MUTED,
+        tk.Label(h, text=T("STELLAI"), bg=BG, fg=ACCENT, font=("Segoe UI Semibold", 18)).pack(side="left")
+        tk.Label(h, text=T("  server for Windows · preview ") + ws.APP_VERSION, bg=BG, fg=MUTED,
                  font=("Segoe UI", 10)).pack(side="left", pady=(6, 0))
 
     def panel(self, parent, title=None):
         f = tk.Frame(parent, bg=PANEL, highlightbackground=LINE, highlightthickness=1)
         f.pack(fill="x", pady=6)
         if title:
-            tk.Label(f, text=title.upper(), bg=PANEL, fg=ACCENT, font=("Consolas", 9, "bold")).pack(
+            tk.Label(f, text=T(title).upper(), bg=PANEL, fg=ACCENT, font=("Consolas", 9, "bold")).pack(
                 anchor="w", padx=12, pady=(8, 2))
         inner = tk.Frame(f, bg=PANEL)
         inner.pack(fill="x", padx=12, pady=(2, 10))
         return inner
 
     def label(self, parent, text, fg=TEXT, size=10, bold=False, **kw):
-        return tk.Label(parent, text=text, bg=parent["bg"], fg=fg, justify="left", anchor="w",
+        return tk.Label(parent, text=T(text), bg=parent["bg"], fg=fg, justify="left", anchor="w",
                         font=("Segoe UI Semibold" if bold else "Segoe UI", size), **kw)
 
     def clear(self):
@@ -303,7 +332,7 @@ class App:
 
         opts = self.panel(self.setup_page, "Extras")
         self.vision_var = tk.BooleanVar(value=prev.get("vision", hw["ram_gb"] >= 12))
-        ttk.Checkbutton(opts, text="Vision: let Stella see photos you send (≈ 0.7–0.9 GB more)",
+        ttk.Checkbutton(opts, text=T("Vision: let Stella see photos you send (≈ 0.7–0.9 GB more)"),
                         variable=self.vision_var, style="Panel.TCheckbutton").pack(anchor="w")
         row = tk.Frame(opts, bg=PANEL)
         row.pack(anchor="w", pady=(6, 0))
@@ -317,11 +346,11 @@ class App:
         self.mtp_var = tk.BooleanVar(value=True)
         self.test_var = tk.BooleanVar(value=True)
         if ws.tune:
-            ttk.Checkbutton(opts, text="Speed-up test: get the Multi-Token Prediction version where there is one, and keep "
-                                       "the speed-up only if it's faster here", variable=self.mtp_var,
+            ttk.Checkbutton(opts, text=T("Speed-up test: get the Multi-Token Prediction version where there is one, and keep "
+                                       "the speed-up only if it's faster here"), variable=self.mtp_var,
                             style="Panel.TCheckbutton").pack(anchor="w", pady=(6, 0))
-            ttk.Checkbutton(opts, text="Test run after installing: measure the speed and check the conversation length "
-                                       "fits (a few minutes)", variable=self.test_var,
+            ttk.Checkbutton(opts, text=T("Test run after installing: measure the speed and check the conversation length "
+                                       "fits (a few minutes)"), variable=self.test_var,
                             style="Panel.TCheckbutton").pack(anchor="w")
 
         self.summary_label = self.label(self.setup_page, "", fg=MUTED, size=9, wraplength=700)
@@ -330,11 +359,11 @@ class App:
 
         act = tk.Frame(self.setup_page, bg=BG)
         act.pack(fill="x", pady=(10, 4))
-        self.install_btn = ttk.Button(act, text="Install", style="Accent.TButton", command=self.do_install)
+        self.install_btn = ttk.Button(act, text=T("Install"), style="Accent.TButton", command=self.do_install)
         self.install_btn.pack(side="left")
         if ws.is_installed(self.cfg):
-            ttk.Button(act, text="Back", command=self.show_dashboard).pack(side="left", padx=8)
-        self.cancel_btn = ttk.Button(act, text="Cancel", command=self.cancel.set, state="disabled")
+            ttk.Button(act, text=T("Back"), command=self.show_dashboard).pack(side="left", padx=8)
+        self.cancel_btn = ttk.Button(act, text=T("Cancel"), command=self.cancel.set, state="disabled")
         self.cancel_btn.pack(side="left", padx=8)
         self.prog = ttk.Progressbar(self.setup_page, mode="determinate", maximum=1.0)
         self.prog.pack(fill="x", pady=(8, 2))
@@ -367,7 +396,7 @@ class App:
         cb.pack(side="left", padx=8)
         cb.bind("<<ComboboxSelected>>", lambda e: self._refresh_models())
         self.show_all = tk.BooleanVar(value=False)
-        ttk.Checkbutton(mp, text="Show every model and size that fits", variable=self.show_all,
+        ttk.Checkbutton(mp, text=T("Show every model and size that fits"), variable=self.show_all,
                         style="Panel.TCheckbutton", command=self._refresh_models).pack(anchor="w")
         self.model_list = tk.Frame(mp, bg=PANEL)
         self.model_list.pack(fill="x", pady=(4, 0))
@@ -546,7 +575,7 @@ class App:
 
     def _install_failed(self, msg):
         self.installing = False
-        self.install_btn.config(state="normal", text="Try again")
+        self.install_btn.config(state="normal", text=T("Try again"))
         self.cancel_btn.config(state="disabled")
         self.prog_label.config(text=msg, fg=RED)
 
@@ -561,7 +590,7 @@ class App:
                 pass
         if getattr(self, "test_after", False):
             self.test_after = False
-            self.prog_label.config(text="Test run: measuring Stella's model on this PC (a few minutes)…", fg=TEXT)
+            self.prog_label.config(text=T("Test run: measuring Stella's model on this PC (a few minutes)…"), fg=TEXT)
             self.prog.config(mode="indeterminate")
             self.prog.start(15)
 
@@ -599,9 +628,9 @@ class App:
             if not found_lbl.winfo_exists():
                 return
             if not found:
-                found_lbl.config(text="No StellAI server found on Tailscale; type its address below.")
+                found_lbl.config(text=T("No StellAI server found on Tailscale; type its address below."))
                 return
-            found_lbl.config(text="Found on your Tailscale devices (click to use):", fg=TEXT)
+            found_lbl.config(text=T("Found on your Tailscale devices (click to use):"), fg=TEXT)
             for ip, name in found:
                 ttk.Button(found_row, text=f"{name}  ({ip})",
                            command=lambda ip=ip: (srv.delete(0, "end"), srv.insert(0, ip))).pack(anchor="w", pady=1)
@@ -616,9 +645,9 @@ class App:
         def save():
             server = srv.get().strip().replace("http://", "").replace("https://", "").split("/")[0].split(":")[0]
             if not server or not key.get().strip():
-                msg.config(text="Enter both.", fg=RED)
+                msg.config(text=T("Enter both."), fg=RED)
                 return
-            msg.config(text="Checking…", fg=MUTED)
+            msg.config(text=T("Checking…"), fg=MUTED)
             d.update()
             ok = ws.check_server(server)
             if self.servers.wanted:
@@ -626,7 +655,7 @@ class App:
             self.cfg.set(client={"server": server, "key": key.get().strip()})
             d.destroy()
             self.show_client(None if ok else f"Couldn't reach {server} right now; make sure StellAI Server is running there.")
-        ttk.Button(d, text="Use this server", style="Accent.TButton", command=save).pack(anchor="e", padx=14, pady=(0, 14))
+        ttk.Button(d, text=T("Use this server"), style="Accent.TButton", command=save).pack(anchor="e", padx=14, pady=(0, 14))
 
     def show_client(self, warning=None):
         self.clear()
@@ -638,7 +667,7 @@ class App:
             self.label(p, warning, fg=AMBER, size=9, wraplength=680).pack(anchor="w", pady=(6, 0))
         row = tk.Frame(p, bg=PANEL)
         row.pack(anchor="w", pady=(10, 0))
-        ttk.Button(row, text="Open chat", style="Accent.TButton",
+        ttk.Button(row, text=T("Open chat"), style="Accent.TButton",
                    command=lambda: webbrowser.open(ws.client_url(self.cfg))).pack(side="left")
 
         def run_here():
@@ -650,7 +679,7 @@ class App:
                     pass
             self.cfg.set(client=None, moved=None)
             self.show_dashboard() if ws.is_installed(self.cfg) else self.show_setup()
-        ttk.Button(row, text="Run Stella on this PC instead", command=run_here).pack(side="left", padx=8)
+        ttk.Button(row, text=T("Run Stella on this PC instead"), command=run_here).pack(side="left", padx=8)
 
     # ------------------------------------------------------------------ dashboard
     def show_dashboard(self):
@@ -670,13 +699,13 @@ class App:
             self.status_dots[name] = (dot, txt, label)
         btns = tk.Frame(top, bg=PANEL)
         btns.pack(fill="x", pady=(10, 0))
-        self.start_btn = ttk.Button(btns, text="Start", style="Accent.TButton", command=self.toggle_servers)
+        self.start_btn = ttk.Button(btns, text=T("Start"), style="Accent.TButton", command=self.toggle_servers)
         self.start_btn.pack(side="left")
         if self.cfg.get("role") != "server":
-            ttk.Button(btns, text="Open chat in browser",
+            ttk.Button(btns, text=T("Open chat in browser"),
                        command=lambda: webbrowser.open(ws.web_chat_url(self.cfg))).pack(side="left", padx=8)
-            ttk.Button(btns, text="Avatar screen", command=lambda: ws.open_avatar(self.cfg)).pack(side="left")
-        ttk.Button(btns, text="Avatar files", command=self.open_avatar_bin).pack(side="left", padx=(8, 0))
+            ttk.Button(btns, text=T("Avatar screen"), command=lambda: ws.open_avatar(self.cfg)).pack(side="left")
+        ttk.Button(btns, text=T("Avatar files"), command=self.open_avatar_bin).pack(side="left", padx=(8, 0))
         backend = {"cuda": "NVIDIA CUDA", "vulkan": "Vulkan GPU", "cpu": "CPU"}.get(pl["backend"], pl["backend"])
         self.label(btns, f"running on {backend}", fg=MUTED, size=9).pack(side="left", padx=6)
 
@@ -709,43 +738,43 @@ class App:
         def toggle():
             self.show_key = not self.show_key
             self.key_var.set(key if self.show_key else "•" * 12)
-        ttk.Button(krow, text="Show", command=toggle).pack(side="left")
-        ttk.Button(krow, text="Copy", command=lambda: self.copy(key)).pack(side="left", padx=4)
+        ttk.Button(krow, text=T("Show"), command=toggle).pack(side="left")
+        ttk.Button(krow, text=T("Copy"), command=lambda: self.copy(key)).pack(side="left", padx=4)
         trow = tk.Frame(left, bg=PANEL)
         trow.pack(anchor="w", pady=(10, 0))
-        ttk.Button(trow, text="Get Tailscale (use away from home)",
+        ttk.Button(trow, text=T("Get Tailscale (use away from home)"),
                    command=lambda: webbrowser.open("https://tailscale.com/download/windows")).pack(side="left")
         self.refresh_addresses()
 
         opts = self.panel(self.page, "Options")
         self.auto_var = tk.BooleanVar(value=ws.autostart())
-        ttk.Checkbutton(opts, text="Start with Windows (in the tray)", variable=self.auto_var, style="Panel.TCheckbutton",
+        ttk.Checkbutton(opts, text=T("Start with Windows (in the tray)"), variable=self.auto_var, style="Panel.TCheckbutton",
                         command=lambda: ws.autostart(self.auto_var.get())).pack(anchor="w")
         self.open_var = tk.BooleanVar(value=self.cfg.get("start_on_open", True))
-        ttk.Checkbutton(opts, text="Start the server when this app opens", variable=self.open_var,
+        ttk.Checkbutton(opts, text=T("Start the server when this app opens"), variable=self.open_var,
                         style="Panel.TCheckbutton",
                         command=lambda: self.cfg.set(start_on_open=self.open_var.get())).pack(anchor="w")
         orow = tk.Frame(opts, bg=PANEL)
         orow.pack(anchor="w", pady=(8, 0))
-        ttk.Button(orow, text="Change model", command=self.show_setup).pack(side="left")
-        ttk.Button(orow, text="Open data folder", command=lambda: os.startfile(self.cfg.root)
+        ttk.Button(orow, text=T("Change model"), command=self.show_setup).pack(side="left")
+        ttk.Button(orow, text=T("Open data folder"), command=lambda: os.startfile(self.cfg.root)
                    if os.name == "nt" else None).pack(side="left", padx=6)
-        ttk.Button(orow, text="Wake words folder", command=lambda: os.startfile(self.cfg.p("wakewords"))
+        ttk.Button(orow, text=T("Wake words folder"), command=lambda: os.startfile(self.cfg.p("wakewords"))
                    if os.name == "nt" else None).pack(side="left")
         crow = tk.Frame(opts, bg=PANEL)
         crow.pack(anchor="w", pady=(8, 0))
-        ttk.Button(crow, text="Check everything", command=self.run_doctor).pack(side="left")
-        ttk.Button(crow, text="Back up now", command=self.backup_now).pack(side="left", padx=6)
-        ttk.Button(crow, text="Restore a backup…", command=self.restore_backup).pack(side="left")
+        ttk.Button(crow, text=T("Check everything"), command=self.run_doctor).pack(side="left")
+        ttk.Button(crow, text=T("Back up now"), command=self.backup_now).pack(side="left", padx=6)
+        ttk.Button(crow, text=T("Restore a backup…"), command=self.restore_backup).pack(side="left")
 
-        ttk.Button(crow, text="Speed test", command=self.speed_test).pack(side="left", padx=6)
+        ttk.Button(crow, text=T("Speed test"), command=self.speed_test).pack(side="left", padx=6)
         if ws.tune:
-            ttk.Button(crow, text="Test & tune", command=self.tune_model).pack(side="left")
+            ttk.Button(crow, text=T("Test & tune"), command=self.tune_model).pack(side="left")
 
         srow = tk.Frame(opts, bg=PANEL)
         srow.pack(fill="x", pady=(10, 0))
-        ttk.Button(srow, text="New API key…", command=self.new_key).pack(side="left")
-        self.fw_btn = ttk.Button(srow, text="Limit firewall", command=self.limit_firewall)
+        ttk.Button(srow, text=T("New API key…"), command=self.new_key).pack(side="left")
+        self.fw_btn = ttk.Button(srow, text=T("Limit firewall"), command=self.limit_firewall)
         self.fw_label = self.label(srow, "", fg=MUTED, size=9)
         self.fw_label.pack(side="left", padx=8)
         self._show_firewall_state()
@@ -754,7 +783,7 @@ class App:
         wrow.pack(fill="x", pady=(10, 0))
         self.searx_label = self.label(wrow, "", fg=MUTED, size=9)
         self.searx_label.pack(side="left")
-        self.searx_btn = ttk.Button(wrow, text="Set up private web search", command=self.setup_search)
+        self.searx_btn = ttk.Button(wrow, text=T("Set up private web search"), command=self.setup_search)
         self.searx_btn.pack(side="right")
         self._show_search_state()
 
@@ -762,11 +791,11 @@ class App:
         urow.pack(fill="x", pady=(10, 0))
         self.update_label = self.label(urow, "", fg=MUTED, size=9)
         self.update_label.pack(side="left")
-        self.update_btn = ttk.Button(urow, text="Check now", command=self.update_button)
+        self.update_btn = ttk.Button(urow, text=T("Check now"), command=self.update_button)
         self.update_btn.pack(side="right")
         self.autoupd_var = tk.BooleanVar(value=self.cfg.get("auto_update", True))
-        ttk.Checkbutton(opts, text="Install updates automatically (checks GitHub every 12 hours, "
-                                   "installs when Stella is idle)", variable=self.autoupd_var,
+        ttk.Checkbutton(opts, text=T("Install updates automatically (checks GitHub every 12 hours, "
+                                   "installs when Stella is idle)"), variable=self.autoupd_var,
                         style="Panel.TCheckbutton",
                         command=lambda: self.cfg.set(auto_update=self.autoupd_var.get())).pack(anchor="w", pady=(4, 0))
         self._show_update_state()
@@ -833,7 +862,7 @@ class App:
 
     def _update_buttons(self):
         if hasattr(self, "start_btn") and self.start_btn.winfo_exists():
-            self.start_btn.config(state="normal", text="Stop" if self.servers.wanted else "Start")
+            self.start_btn.config(state="normal", text=T("Stop") if self.servers.wanted else "Start")
         self._update_tray()
 
     def _tick(self):
@@ -1031,13 +1060,13 @@ class App:
         if text:
             self.searx_label.config(text=text)
         elif self.cfg.get("searxng"):
-            self.searx_label.config(text="Web search: private (SearXNG in Docker)")
-            self.searx_btn.config(text="Reinstall web search")
+            self.searx_label.config(text=T("Web search: private (SearXNG in Docker)"))
+            self.searx_btn.config(text=T("Reinstall web search"))
         elif ws.docker_exe():
-            self.searx_label.config(text="Web search: DuckDuckGo. Docker is installed, so private search is available.")
+            self.searx_label.config(text=T("Web search: DuckDuckGo. Docker is installed, so private search is available."))
         else:
-            self.searx_label.config(text="Web search: DuckDuckGo. Install Docker Desktop for private search (SearXNG).")
-            self.searx_btn.config(text="Get Docker Desktop",
+            self.searx_label.config(text=T("Web search: DuckDuckGo. Install Docker Desktop for private search (SearXNG)."))
+            self.searx_btn.config(text=T("Get Docker Desktop"),
                                   command=lambda: webbrowser.open("https://www.docker.com/products/docker-desktop/"))
 
     def setup_search(self):
@@ -1071,11 +1100,11 @@ class App:
             return
         self.update_label.config(text=f"Version {ws.APP_VERSION} · {self.update_state}")
         if not ws.can_self_update():
-            self.update_btn.config(state="disabled", text="Check now")
+            self.update_btn.config(state="disabled", text=T("Check now"))
         elif self.update_info:
             self.update_btn.config(state="normal", text=f"Install {self.update_info['version']} now")
         else:
-            self.update_btn.config(state="normal", text="Check now")
+            self.update_btn.config(state="normal", text=T("Check now"))
 
     def update_button(self):
         if self.update_info:
@@ -1256,16 +1285,17 @@ class App:
             return
         M = pystray.MenuItem
         menu = pystray.Menu(
-            M("Show StellAI", lambda: self.q.put(("call", self.show_window)), default=True),
+            M(T("Show StellAI"), lambda: self.q.put(("call", self.show_window)), default=True),
             M(lambda item: "Stop server" if self.servers.wanted else "Start server",
               lambda: self.q.put(("call", self.toggle_servers))),
-            M("Open chat in browser", lambda: webbrowser.open(ws.client_url(self.cfg) if self.cfg.get("client")
+            M(T("Open chat in browser"), lambda: webbrowser.open(ws.client_url(self.cfg) if self.cfg.get("client")
                                                               else ws.web_chat_url(self.cfg))),
             M(lambda item: self._game_label(), lambda: self._game_toggle()),
-            M("Report a bug", lambda: webbrowser.open((ws.client_url(self.cfg) if self.cfg.get("client")
+            M(T("STOP all hardware"), lambda: stellai_hub.estop("Windows tray")),
+            M(T("Report a bug"), lambda: webbrowser.open((ws.client_url(self.cfg) if self.cfg.get("client")
                                                        else ws.web_chat_url(self.cfg)) + "&open=report")),
             pystray.Menu.SEPARATOR,
-            M("Quit", lambda: self.q.put(("call", self.quit))),
+            M(T("Quit"), lambda: self.q.put(("call", self.quit))),
         )
         try:
             self.tray = pystray.Icon("StellAI", self._tray_image(), "StellAI Server", menu)

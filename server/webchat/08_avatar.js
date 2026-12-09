@@ -143,7 +143,7 @@ async function pollAvatarEvents() {
     // something changed in the shared bin or the settings (on any screen, or files dropped on the server): reload
     if (r.avatar_rev && AV.rev && r.avatar_rev !== AV.rev && AV.avatar && !document.querySelector(".overlay")) { AV.rev = r.avatar_rev; loadAvatarConfig(); }
     gamePause(!!r.game);
-    if (first) return;      // don't replay what happened before this screen opened
+    if (first) { screenCatchUp(); hwStopPoll(); return; }      // don't replay what happened before this screen opened (but show what's on)
     for (const ev of r.events) {
       if (ev.source === CLIENT_ID) continue;
       if (ev.state === "reply") {
@@ -156,7 +156,9 @@ async function pollAvatarEvents() {
         if (!AVATAR_MODE || !(!r.now || !ev.ts || r.now - ev.ts < 60)) continue;
         if (ev.state === "announce") { avatarCaption(ev.text, "stella"); SPEAK.enabled = true; SPEAK.cancel(); SPEAK.say(ev.text); }
         else briefingStart(ev.sections || []);
-      } else if (ev.state === "idle") { AV.remote = null; }
+      } else if (ev.state === "show" || ev.state === "show_end") { screenShowEvent(ev, r.now); }
+      else if (ev.state === "estop") { hwStopShow(ev.text === "on"); }
+      else if (ev.state === "idle") { AV.remote = null; }
       else if (ev.state === "gesture") { AV.avatar && AV.avatar.queue && AV.avatar.queue(ev.text); }
       else { if (ev.state === "listening" || ev.state === "thinking") morningCheck();
         AV.remote = ev.state; AV.remoteUntil = Date.now() + (ev.state === "thinking" ? 120000 : 15000);

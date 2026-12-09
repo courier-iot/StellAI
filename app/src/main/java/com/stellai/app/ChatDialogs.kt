@@ -149,12 +149,12 @@ internal fun ApprovalDialog(a: Approval, name: String) {
                         Text(a.detail.take(4000), fontFamily = FontFamily.Monospace, fontSize = 12.sp, color = Space.Text)
                     }
                     if (a.risk == "high") item {
-                        Text("Look closely: this may not be undoable.", color = Space.Gold, style = MaterialTheme.typography.bodySmall)
+                        Text(tr("Look closely: this may not be undoable."), color = Space.Gold, style = MaterialTheme.typography.bodySmall)
                     }
                 }
             },
-            confirmButton = { TextButton(onClick = { a.approve() }) { Text("Approve") } },
-            dismissButton = { TextButton(onClick = { a.decline() }) { Text("Decline", color = Space.Red) } },
+            confirmButton = { TextButton(onClick = { a.approve() }) { Text(tr("Approve")) } },
+            dismissButton = { TextButton(onClick = { a.decline() }) { Text(tr("Decline"), color = Space.Red) } },
         )
         return
     }
@@ -183,10 +183,10 @@ internal fun ApprovalDialog(a: Approval, name: String) {
                     }
                     val deletes = args.optJSONArray("delete")
                     if (deletes != null && deletes.length() > 0) item {
-                        Text("Delete: " + (0 until deletes.length()).joinToString { deletes.optString(it) }, color = Space.Red)
+                        Text(tr("Delete: ") + (0 until deletes.length()).joinToString { deletes.optString(it) }, color = Space.Red)
                     }
                     item {
-                        Text("Nothing goes to your main branch; review it on GitHub and merge with a pull request.",
+                        Text(tr("Nothing goes to your main branch; review it on GitHub and merge with a pull request."),
                             style = MaterialTheme.typography.bodySmall, color = Space.Muted)
                     }
                 } else {
@@ -198,8 +198,8 @@ internal fun ApprovalDialog(a: Approval, name: String) {
                 }
             }
         },
-        confirmButton = { TextButton(onClick = { a.approve() }) { Text("Approve") } },
-        dismissButton = { TextButton(onClick = { a.decline() }) { Text("Decline", color = Space.Red) } },
+        confirmButton = { TextButton(onClick = { a.approve() }) { Text(tr("Approve")) } },
+        dismissButton = { TextButton(onClick = { a.decline() }) { Text(tr("Decline"), color = Space.Red) } },
     )
 }
 
@@ -255,7 +255,7 @@ internal fun ContextStrip(
                 Modifier.clickable(onClick = onMeter).padding(vertical = 4.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Text("CONTEXT", style = HudLabel.copy(fontSize = 10.sp, letterSpacing = 1.5.sp), color = Space.Muted)
+                Text(tr("CONTEXT"), style = HudLabel.copy(fontSize = 10.sp, letterSpacing = 1.5.sp), color = Space.Muted)
                 Spacer(Modifier.size(6.dp))
                 LinearProgressIndicator(
                     progress = { f },
@@ -299,7 +299,7 @@ internal fun MoveChatDialog(app: App, project: Project?, onOpenProject: (String)
                 }
             }
         },
-        confirmButton = { TextButton(onClick = { onDismiss() }) { Text("Close") } },
+        confirmButton = { TextButton(onClick = { onDismiss() }) { Text(tr("Close")) } },
     )
 }
 
@@ -340,8 +340,8 @@ internal fun ModePickerDialog(app: App, name: String, mode: Mode, onOpenModes: (
                 }
             }
         },
-        confirmButton = { TextButton(onClick = { onDismiss(); onOpenModes() }) { Text("Manage modes") } },
-        dismissButton = { TextButton(onClick = { onDismiss() }) { Text("Close") } },
+        confirmButton = { TextButton(onClick = { onDismiss(); onOpenModes() }) { Text(tr("Manage modes")) } },
+        dismissButton = { TextButton(onClick = { onDismiss() }) { Text(tr("Close")) } },
     )
 }
 
@@ -375,15 +375,15 @@ internal fun ContextDialog(app: App, name: String, onDismiss: () -> Unit) {
             TextButton(
                 enabled = engine.currentId != null && !engine.busy,
                 onClick = { onDismiss(); engine.refreshContext() },
-            ) { Text("Refresh now") }
+            ) { Text(tr("Refresh now")) }
         },
         dismissButton = {
             Row {
                 TextButton(
                     enabled = engine.currentId != null && !engine.busy,
                     onClick = { onDismiss(); engine.continueInNewChat() },
-                ) { Text("New chat from here") }
-                TextButton(onClick = { onDismiss() }) { Text("Close") }
+                ) { Text(tr("New chat from here")) }
+                TextButton(onClick = { onDismiss() }) { Text(tr("Close")) }
             }
         },
     )
@@ -396,13 +396,13 @@ internal fun DeleteChatDialog(app: App, c: Conversation, onDismiss: () -> Unit) 
     AlertDialog(
         onDismissRequest = { onDismiss() },
         containerColor = Space.Panel,
-        title = { Text("Delete chat?") },
+        title = { Text(tr("Delete chat?")) },
         text = { Text("“${c.title}” will be deleted on all your devices.") },
         confirmButton = {
-            TextButton(onClick = { engine.delete(c.id); onDismiss() }) { Text("Delete", color = Space.Red) }
+            TextButton(onClick = { engine.delete(c.id); onDismiss() }) { Text(tr("Delete"), color = Space.Red) }
         },
         dismissButton = {
-            TextButton(onClick = { onDismiss() }) { Text("Cancel") }
+            TextButton(onClick = { onDismiss() }) { Text(tr("Cancel")) }
         },
     )
 }

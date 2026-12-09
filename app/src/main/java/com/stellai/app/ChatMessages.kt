@@ -140,33 +140,33 @@ internal fun MessageRow(msg: UiMessage, name: String, canRetry: Boolean) {
     @Composable
     fun Actions() {
         DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
-            DropdownMenuItem(text = { Text("Copy") }, onClick = {
+            DropdownMenuItem(text = { Text(tr("Copy")) }, onClick = {
                 clipboard.setText(AnnotatedString(plain))
                 menu = false
             })
-            DropdownMenuItem(text = { Text("Share") }, onClick = {
+            DropdownMenuItem(text = { Text(tr("Share")) }, onClick = {
                 menu = false
                 val send = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, plain)
                 context.startActivity(Intent.createChooser(send, "Share message"))
             })
             if (msg.role == Role.ASSISTANT && msg.text.isNotEmpty()) {
-                DropdownMenuItem(text = { Text("Good answer") }, onClick = {
+                DropdownMenuItem(text = { Text(tr("Good answer")) }, onClick = {
                     menu = false
                     rateScope.launch { android.widget.Toast.makeText(context, Ratings.rate(msg.id, 1, ""), android.widget.Toast.LENGTH_SHORT).show() }
                 })
-                DropdownMenuItem(text = { Text("Bad answer…") }, onClick = {
+                DropdownMenuItem(text = { Text(tr("Bad answer…")) }, onClick = {
                     menu = false
                     rating = true
                 })
             }
             if (msg.role == Role.ASSISTANT && canRetry) {
-                DropdownMenuItem(text = { Text("Retry") }, onClick = {
+                DropdownMenuItem(text = { Text(tr("Retry")) }, onClick = {
                     menu = false
                     engine.retry()
                 })
             }
             if (msg.role == Role.USER && !engine.busy) {
-                DropdownMenuItem(text = { Text("Edit & resend") }, onClick = {
+                DropdownMenuItem(text = { Text(tr("Edit & resend")) }, onClick = {
                     menu = false
                     engine.startEdit(msg)
                 })

@@ -33,6 +33,10 @@ web = "".join(open(os.path.join(ROOT, "server", "webchat", f), encoding="utf-8")
 app = "".join(open(os.path.join(dp, f), encoding="utf-8").read() for dp, _, fs in
               os.walk(os.path.join(ROOT, "app", "src", "main", "java")) for f in fs if f.endswith(".kt"))
 panel = open(os.path.join(ROOT, "server", "stellai_panel.py"), encoding="utf-8").read()
+panel += open(os.path.join(ROOT, "windows", "stellai_app.py"), encoding="utf-8").read()
+panel += open(os.path.join(ROOT, "server", "stellai-setup.sh"), encoding="utf-8").read()
+app = app.replace('\\"', '"')
+panel = re.sub(r'"\s*\n\s*"', "", panel).replace('\\"', '"')      # joined "…" "…" literals
 tiers = " ".join(t[2] + " " + t[3] for t in tune.TIERS)
 missing = [k for k in keys if not k.startswith("_") and k not in web and k not in app and k not in panel and k not in tiers]
 check(not missing, "every translated text is used somewhere", missing[:10])

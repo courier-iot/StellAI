@@ -157,7 +157,7 @@ fun AvatarScreen(onDone: () -> Unit) {
 
     Box(Modifier.fillMaxSize().background(Color(0xFF04060D))) {
         if (s.serverUrl.isBlank() && !offlineAvailable) {
-            Text("Connect to your StellAI server first (Settings).", Modifier.align(Alignment.Center).padding(24.dp))
+            Text(tr("Connect to your StellAI server first (Settings)."), Modifier.align(Alignment.Center).padding(24.dp))
         } else if (serverOk || offline) key(offline) {
             val loader = if (offline) WebViewAssetLoader.Builder()
                 .addPathHandler("/assets/", WebViewAssetLoader.AssetsPathHandler(context)).build() else null

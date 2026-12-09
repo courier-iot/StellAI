@@ -62,7 +62,7 @@ fun MemoryScreen(onDone: () -> Unit) {
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text("Memory") },
+                title = { Text(tr("Memory")) },
                 navigationIcon = {
                     IconButton(onClick = onDone) { Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back") }
                 },
@@ -86,7 +86,7 @@ fun MemoryScreen(onDone: () -> Unit) {
                     OutlinedTextField(
                         value = newFact,
                         onValueChange = { newFact = it.take(300) },
-                        placeholder = { Text("e.g. I use KiCad for PCB design") },
+                        placeholder = { Text(tr("e.g. I use KiCad for PCB design")) },
                         singleLine = true,
                         modifier = Modifier.weight(1f),
                     )
@@ -98,7 +98,7 @@ fun MemoryScreen(onDone: () -> Unit) {
                             scope.launch { memory.add(fact) }
                         },
                         enabled = newFact.isNotBlank(),
-                    ) { Text("Add") }
+                    ) { Text(tr("Add")) }
                 }
                 if (memory.status.isNotEmpty()) Text(memory.status, color = Space.Red, style = MaterialTheme.typography.bodySmall)
                 // Learning from quiet chats (done by the server, for every device)
@@ -121,16 +121,16 @@ fun MemoryScreen(onDone: () -> Unit) {
                                 if (sug.replaces.isNotBlank()) Text("Replaces: ${sug.replaces}",
                                     style = HudLabel.copy(fontSize = 10.sp, letterSpacing = 0.5.sp), color = Space.Muted)
                             }
-                            TextButton(onClick = { scope.launch { memory.resolve(sug.id, true) } }) { Text("Keep") }
+                            TextButton(onClick = { scope.launch { memory.resolve(sug.id, true) } }) { Text(tr("Keep")) }
                             TextButton(onClick = { scope.launch { memory.resolve(sug.id, false) } }) {
-                                Text("Drop", color = Space.Muted)
+                                Text(tr("Drop"), color = Space.Muted)
                             }
                         }
                     }
                 }
             }
             when {
-                loading && memory.items.isEmpty() -> Text("Loading…", color = Space.Muted, modifier = Modifier.padding(16.dp))
+                loading && memory.items.isEmpty() -> Text(tr("Loading…"), color = Space.Muted, modifier = Modifier.padding(16.dp))
                 memory.items.isEmpty() -> Text(
                     "Nothing yet. Tell $name things like \"remember that I prefer metric units\". She also suggests " +
                         "facts from chats that have gone quiet, for you to keep or drop here.",

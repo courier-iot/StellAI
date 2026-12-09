@@ -118,7 +118,7 @@ fun ServerScreen(onDone: () -> Unit) {
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text("Server") },
+                title = { Text(tr("Server")) },
                 navigationIcon = { IconButton(onClick = onDone) { Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back") } },
                 actions = {
                     IconButton(onClick = { scope.launch { load() } }) {
@@ -167,7 +167,7 @@ fun ServerScreen(onDone: () -> Unit) {
             if (models.length() > 0) {
                 item { ServerHeader("Model") }
                 item {
-                    Text("Switching takes about a minute while the new model loads. Downloads continue on the server " +
+                    Text(tr("Switching takes about a minute while the new model loads. Downloads continue on the server ") +
                         "even if you close the app.", style = MaterialTheme.typography.bodySmall, color = Space.Muted)
                 }
                 items((0 until models.length()).mapNotNull { models.optJSONObject(it) }, key = { it.optString("key") }) { m ->
@@ -179,7 +179,7 @@ fun ServerScreen(onDone: () -> Unit) {
                 }
             } else if (server != null) {
                 item {
-                    Text("This server can't switch models from the app yet. It gets this with its next update (Check for updates below).",
+                    Text(tr("This server can't switch models from the app yet. It gets this with its next update (Check for updates below)."),
                         style = MaterialTheme.typography.bodySmall, color = Space.Muted)
                 }
             }
@@ -199,11 +199,11 @@ fun ServerScreen(onDone: () -> Unit) {
                             }
                             checking = false
                         }
-                    }) { Text("Check everything") }
+                    }) { Text(tr("Check everything")) }
                     Spacer(Modifier.size(8.dp))
                     OutlinedButton(onClick = {
                         act { withContext(Dispatchers.IO) { HubApi.checkForUpdate(s.serverUrl, s.apiKey) }.optString("message") }
-                    }) { Text("Check for updates") }
+                    }) { Text(tr("Check for updates")) }
                     if (checking) {
                         Spacer(Modifier.size(12.dp))
                         CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp, color = Space.Accent)
@@ -231,13 +231,13 @@ fun ServerScreen(onDone: () -> Unit) {
                                 }
                                 timing = false
                             }
-                        }) { Text("Speed test") }
+                        }) { Text(tr("Speed test")) }
                         if (timing) {
                             Spacer(Modifier.size(12.dp))
                             CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp, color = Space.Accent)
                         }
                     }
-                    Text("Measures how fast Stella reads, writes, hears and speaks on this server (up to a minute; she can't chat meanwhile).",
+                    Text(tr("Measures how fast Stella reads, writes, hears and speaks on this server (up to a minute; she can't chat meanwhile)."),
                         style = MaterialTheme.typography.bodySmall, color = Space.Muted)
                     speed?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
                 }
@@ -249,7 +249,7 @@ fun ServerScreen(onDone: () -> Unit) {
                 val b = backups
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Text(
-                        "Every night the server saves your chats, memories, projects, photos and wake words. " +
+                        tr("Every night the server saves your chats, memories, projects, photos and wake words. ") +
                             "It keeps the last ${b?.optInt("keep") ?: 14}.",
                         style = MaterialTheme.typography.bodySmall, color = Space.Muted,
                     )
@@ -268,7 +268,7 @@ fun ServerScreen(onDone: () -> Unit) {
                                     busyBackup = false
                                 }
                             }
-                        }) { Text("Back up now") }
+                        }) { Text(tr("Back up now")) }
                         if (busyBackup) {
                             Spacer(Modifier.size(12.dp))
                             CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp, color = Space.Accent)
@@ -276,17 +276,17 @@ fun ServerScreen(onDone: () -> Unit) {
                     }
                     OutlinedTextField(
                         value = copyTo, onValueChange = { copyTo = it }, singleLine = true,
-                        label = { Text("Also copy to (folder on the server, e.g. a USB drive)") },
-                        placeholder = { Text("/media/you/USB/stellai") }, modifier = Modifier.fillMaxWidth(),
+                        label = { Text(tr("Also copy to (folder on the server, e.g. a USB drive)")) },
+                        placeholder = { Text(tr("/media/you/USB/stellai")) }, modifier = Modifier.fillMaxWidth(),
                     )
                     TextButton(onClick = {
                         act {
                             withContext(Dispatchers.IO) { HubApi.backupConfig(s.serverUrl, s.apiKey, copyTo.trim(), b?.optInt("keep") ?: 14) }
                             if (copyTo.isBlank()) "Backups stay on the server only" else "Backups will also be copied to $copyTo"
                         }
-                    }) { Text("Save backup folder") }
+                    }) { Text(tr("Save backup folder")) }
                     Text(
-                        "To restore: Linux: run stellai-restore.sh on the server. Windows: StellAI app → Options → Restore a backup.",
+                        tr("To restore: Linux: run stellai-restore.sh on the server. Windows: StellAI app → Options → Restore a backup."),
                         style = MaterialTheme.typography.bodySmall, color = Space.Muted,
                     )
                 }
@@ -304,14 +304,14 @@ fun ServerScreen(onDone: () -> Unit) {
             onDismissRequest = { confirmSwitch = null },
             containerColor = Space.Panel,
             title = { Text("Switch to ${m.optString("label")}?") },
-            text = { Text("Stella is unavailable for about a minute while it loads. Chats, memories and settings stay the same.") },
+            text = { Text(tr("Stella is unavailable for about a minute while it loads. Chats, memories and settings stay the same.")) },
             confirmButton = {
                 TextButton(onClick = {
                     confirmSwitch = null
                     act { withContext(Dispatchers.IO) { HubApi.switchModel(s.serverUrl, s.apiKey, m.optString("key")) } }
-                }) { Text("Switch") }
+                }) { Text(tr("Switch")) }
             },
-            dismissButton = { TextButton(onClick = { confirmSwitch = null }) { Text("Cancel") } },
+            dismissButton = { TextButton(onClick = { confirmSwitch = null }) { Text(tr("Cancel")) } },
         )
     }
 }
@@ -347,9 +347,9 @@ private fun ModelRow(m: JSONObject, onSwitch: () -> Unit, onDownload: () -> Unit
             }
             when {
                 current -> {}
-                m.optBoolean("installed") -> TextButton(onClick = onSwitch) { Text("Switch") }
+                m.optBoolean("installed") -> TextButton(onClick = onSwitch) { Text(tr("Switch")) }
                 dl?.optString("state") == "downloading" -> {}
-                else -> TextButton(onClick = onDownload) { Text("Download") }
+                else -> TextButton(onClick = onDownload) { Text(tr("Download")) }
             }
         }
         if (dl != null) {
@@ -362,7 +362,7 @@ private fun ModelRow(m: JSONObject, onSwitch: () -> Unit, onDownload: () -> Unit
                     Text("Downloading… ${(f * 100).toInt()}%", style = MaterialTheme.typography.bodySmall, color = Space.Muted)
                 }
                 "failed" -> Text("Download failed: ${dl.optString("error")}", color = Space.Red, style = MaterialTheme.typography.bodySmall)
-                "ready" -> if (!m.optBoolean("current")) Text("Downloaded; tap Switch to use it.", color = Space.Gold,
+                "ready" -> if (!m.optBoolean("current")) Text(tr("Downloaded; tap Switch to use it."), color = Space.Gold,
                     style = MaterialTheme.typography.bodySmall)
             }
         }

@@ -45,16 +45,16 @@ fun RateDialog(onDismiss: () -> Unit, onSave: (String) -> Unit) {
     val name = App.instance.settings.assistantName.ifBlank { "Stella" }
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("What was wrong?") },
+        title = { Text(tr("What was wrong?")) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text("Optional, but it's how $name learns: it becomes a lesson she reads next time, and a test her " +
                     "answers must pass.", style = MaterialTheme.typography.bodySmall)
-                OutlinedTextField(note, { note = it.take(600) }, placeholder = { Text("e.g. M3 clearance holes are 3.2 mm") },
+                OutlinedTextField(note, { note = it.take(600) }, placeholder = { Text(tr("e.g. M3 clearance holes are 3.2 mm")) },
                     minLines = 2, modifier = Modifier.fillMaxWidth())
             }
         },
-        confirmButton = { TextButton(onClick = { onSave(note) }) { Text("Save") } },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+        confirmButton = { TextButton(onClick = { onSave(note) }) { Text(tr("Save")) } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text(tr("Cancel")) } },
     )
 }

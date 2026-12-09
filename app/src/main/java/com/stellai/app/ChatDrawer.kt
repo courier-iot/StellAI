@@ -177,7 +177,7 @@ internal fun ColumnScope.ChatDrawerContent(
         val serverIds = searchHits.map { it.optString("conversation_id") }.toSet()
         LazyColumn(Modifier.weight(1f)) {
             if (searching) item(key = "s-busy") {
-                Text("Searching…", color = Space.Muted, style = MaterialTheme.typography.bodySmall,
+                Text(tr("Searching…"), color = Space.Muted, style = MaterialTheme.typography.bodySmall,
                     modifier = Modifier.padding(start = 28.dp, bottom = 6.dp))
             }
             searchError?.let { e -> item(key = "s-err") {
@@ -231,7 +231,7 @@ internal fun ColumnScope.ChatDrawerContent(
         if (app.projects.items.isEmpty()) {
             item(key = "projects-empty") {
                 Text(
-                    "Group chats with shared instructions, notes and files. Tap + to start one.",
+                    tr("Group chats with shared instructions, notes and files. Tap + to start one."),
                     style = MaterialTheme.typography.bodySmall,
                     color = Space.Muted,
                     modifier = Modifier.padding(start = 28.dp, end = 20.dp, bottom = 8.dp),

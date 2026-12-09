@@ -6,3 +6,4 @@ schemdraw>=0.18
 pypdf>=4
 certifi>=2024.2.2
 cryptography>=42
+pyserial>=3.5          # robot arms and other USB devices (0.45)

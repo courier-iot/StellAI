@@ -113,6 +113,11 @@ Both servers keep themselves up to date from this GitHub repo's releases (GitHub
 - **Linux**: the server (`stellai_hub.py`) downloads the newest release's files, checks each one against the release's checksum list (`stellai-server-files.sha256`), tests the new server, then restarts itself; the Linux scripts update with it. If a new version fails to start, it goes back to the previous one automatically and skips that version. The StellAI window also has **Update now**, **Update engine** (builds the newest llama.cpp and whisper.cpp in the background and switches only to a build that works) and **Extras…**; none of them needs the full setup. To check right away, tap **Check for updates** on the phone's Server screen.
 - **Windows**: every build on the main branch is published as a release (`windows-v0.1.N`). The app downloads it, checks its checksum, and reinstalls itself silently, without an admin prompt. See *Options* in the app to check now or turn automatic installs off.
 
+## Screens and hardware
+
+- **Show on screen**: "show my calendar on the living room TV", "put that diagram on the projector", "show the front door camera", "back to you". Stella puts pictures, charts, documents, web pages, videos, cameras or the home dashboard full-screen on the avatar screens (any TV, projector or display showing `/avatar`), one room or all of them. Settings → Screens does it by hand.
+- **Hardware**: robot arms and other devices plug into the server (USB) or join over the network, and Stella can use them. They speak the StellAI device protocol, and a home-made ESP32 arm works like a commercial one. There are a STOP button on every screen, joint limits, a speed cap and a watchdog. See [docs/devices.md](docs/devices.md) for the firmware, wiring, safety and protocol, and `tools/stellai_device_sim.py` for an arm to try without hardware.
+
 ## Languages, help and legal
 
 - **Languages**: English (the default), Spanish, French, German, Portuguese, Japanese and Chinese. The web chat (Settings → Language), the phone app (Settings → Language) and the StellAI window (the picker next to *Show more*) translate their main screens, and Stella answers in the chosen language. Translations live in `server/i18n/` ([how to add one](server/i18n/README.md)).

@@ -602,6 +602,29 @@ object HubApi {
         postJson(serverUrl, apiKey, "/features", JSONObject().put(id, on))
     }
 
+    // ---- 0.45: hardware (robot arms and other devices) and the emergency stop --------------------------------------
+    fun peripherals(serverUrl: String, apiKey: String): JSONObject = getJson(serverUrl, apiKey, "/peripherals")
+
+    fun emergencyStop(serverUrl: String, apiKey: String) {
+        postJson(serverUrl, apiKey, "/peripherals/stop", JSONObject())
+    }
+
+    fun releaseStop(serverUrl: String, apiKey: String, by: String) {
+        postJson(serverUrl, apiKey, "/peripherals/release", JSONObject().put("by", by))
+    }
+
+    fun peripheralCommand(serverUrl: String, apiKey: String, id: String, cmd: String, body: JSONObject = JSONObject()) {
+        postJson(serverUrl, apiKey, "/peripherals/$id/$cmd", body)
+    }
+
+    fun showOnScreen(serverUrl: String, apiKey: String, body: JSONObject) {
+        postJson(serverUrl, apiKey, "/screens/show", body)
+    }
+
+    fun screensBack(serverUrl: String, apiKey: String, room: String) {
+        postJson(serverUrl, apiKey, "/screens/back", JSONObject().put("room", room))
+    }
+
     // ---- 0.44: bug reports, the server's language -------------------------------------------------------------
     /** The report as {zip (base64), subject, body, email}: description, screenshots and the server's diagnostics. */
     fun bugReport(serverUrl: String, apiKey: String, body: JSONObject): JSONObject =

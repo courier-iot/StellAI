@@ -2,6 +2,44 @@
 
 Newest first. What's still open is in [TODO.md](TODO.md).
 
+## 0.45.0
+
+**Added**
+- **Show on screen**: Stella puts things full-screen on the avatar screens (TVs, projectors, the CM5 display, any browser showing /avatar), on one room's screen or all of them, then goes back to her avatar. She can show:
+  - a picture or diagram from the chat;
+  - a chart she makes from numbers;
+  - text, or one of the chat's documents;
+  - a web page or a video (YouTube works);
+  - a camera's live view;
+  - the home dashboard: clock, weather, today's calendar and reminders, devices and problems.
+
+  Ask her ("show my calendar on the living room TV", "back to you"), or use Settings → Screens in the web chat and the phone app.
+- **Hardware (universal devices)**: anything that speaks the new StellAI device protocol works with Stella, by USB (found when it's plugged in) or over the network. When a device connects it says what it is: joints and their limits, gripper, poses, its own actions and sensors. Commercial arms connect through a small bridge program, so a home-made arm and a commercial one are driven the same way. Specification: `docs/devices.md`.
+- **Robot arm control**: Stella moves joints, nudges them, uses named and saved poses, sends the arm home, and opens or closes the gripper.
+  - She is free within limits: each joint's limits (narrowed further in Settings → Hardware) and a speed cap.
+  - Stella's `device` tool runs other devices' actions and reads their sensors.
+- **Emergency stop** on every screen:
+  - web chat and avatar screens;
+  - phone Settings → Hardware;
+  - the Windows tray;
+  - the board's own STOP button.
+
+  Only a person can release it, never Stella. A kid's or guest's phone can press STOP.
+- **Watchdog**: the server pings each device every second, and a device stops on its own if the pings stop.
+- **ESP32/Arduino arm firmware** (`firmware/stellai-arm/`): hobby servos on the board's pins or a PCA9685, optional Wi-Fi and STOP button, smooth moves, its own limits and watchdog.
+- **Simulated arm and bridge template** (`tools/stellai_device_sim.py`).
+- **Web chat Settings → Hardware**: sliders per joint, gripper, home, poses, limits, speed cap, Scan USB, Add by address.
+- **More languages coverage**: the rest of the phone app, the Windows app, and the Custom setup screens (any text or line that has a translation).
+- New addresses: `/screens`, `/screens/show`, `/screens/back`, `/screens/dashboard`, `/screens/camera/<name>.jpg`, `/peripherals` and its sub-paths.
+
+**Changed**
+- The Linux setup adds Stella's account to the `dialout` group (USB boards). The Proxmox script shares USB serial boards that are plugged in with Stella's container.
+- The Windows app needs `pyserial` (included in its build).
+- Backups now include the language, welcome and hardware settings.
+
+**Removed**
+- Nothing.
+
 ## 0.44.0
 
 **Added**

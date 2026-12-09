@@ -69,7 +69,7 @@ fun ModesScreen(onDone: () -> Unit) {
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text("Modes") },
+                title = { Text(tr("Modes")) },
                 navigationIcon = {
                     IconButton(onClick = onDone) { Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back") }
                 },
@@ -83,7 +83,7 @@ fun ModesScreen(onDone: () -> Unit) {
         ) {
             item {
                 Text(
-                    "A mode is a mindset for a chat: its own instructions, creativity, thinking and tools. " +
+                    tr("A mode is a mindset for a chat: its own instructions, creativity, thinking and tools. ") +
                         "Pick one from the chip under the top bar; each chat remembers its mode on all your devices.",
                     style = MaterialTheme.typography.bodySmall,
                     color = Space.Muted,
@@ -94,7 +94,7 @@ fun ModesScreen(onDone: () -> Unit) {
                 OutlinedButton(onClick = { editing = Mode("", "", "★", "", "", builtIn = false) }) {
                     Icon(Icons.Filled.Add, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(Modifier.size(6.dp))
-                    Text("New mode")
+                    Text(tr("New mode"))
                 }
             }
             if (modes.custom.isNotEmpty()) {
@@ -114,7 +114,7 @@ fun ModesScreen(onDone: () -> Unit) {
                     if (m.id != GENERAL_MODE.id) {
                         TextButton(onClick = {
                             editing = m.copy(id = "", name = "My ${m.name}", builtIn = false)
-                        }) { Text("Copy") }
+                        }) { Text(tr("Copy")) }
                     }
                 }
             }
@@ -139,14 +139,14 @@ fun ModesScreen(onDone: () -> Unit) {
             onDismissRequest = { confirmDelete = null },
             containerColor = Space.Panel,
             title = { Text("Delete “${m.name}”?") },
-            text = { Text("Chats using it switch back to General.") },
+            text = { Text(tr("Chats using it switch back to General.")) },
             confirmButton = {
                 TextButton(onClick = {
                     confirmDelete = null
                     scope.launch { error = modes.delete(m.id)?.let { "Couldn't delete: $it" } }
-                }) { Text("Delete", color = Space.Red) }
+                }) { Text(tr("Delete"), color = Space.Red) }
             },
-            dismissButton = { TextButton(onClick = { confirmDelete = null }) { Text("Cancel") } },
+            dismissButton = { TextButton(onClick = { confirmDelete = null }) { Text(tr("Cancel")) } },
         )
     }
 }
@@ -221,8 +221,8 @@ private fun ModeEditor(initial: Mode, onDismiss: () -> Unit, onSave: (Mode) -> U
         text = {
             Column(Modifier.heightIn(max = 520.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 OutlinedTextField(
-                    value = title, onValueChange = { title = it.take(40) }, label = { Text("Name") },
-                    placeholder = { Text("e.g. Game master") }, singleLine = true, modifier = Modifier.fillMaxWidth(),
+                    value = title, onValueChange = { title = it.take(40) }, label = { Text(tr("Name")) },
+                    placeholder = { Text(tr("e.g. Game master")) }, singleLine = true, modifier = Modifier.fillMaxWidth(),
                 )
                 Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                     ICONS.forEach { i ->
@@ -246,18 +246,18 @@ private fun ModeEditor(initial: Mode, onDismiss: () -> Unit, onSave: (Mode) -> U
                     maxLines = 12,
                     modifier = Modifier.fillMaxWidth(),
                 )
-                Text("Creativity: " + if (useDefaultTemp) "model default" else creativityLabel(temp.toDouble()) +
+                Text(tr("Creativity: ") + if (useDefaultTemp) "model default" else creativityLabel(temp.toDouble()) +
                     " (%.1f)".format(temp), color = Space.Text)
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Checkbox(checked = useDefaultTemp, onCheckedChange = { useDefaultTemp = it })
-                    Text("Use the default", style = MaterialTheme.typography.bodySmall)
+                    Text(tr("Use the default"), style = MaterialTheme.typography.bodySmall)
                 }
                 if (!useDefaultTemp) {
                     Slider(value = temp, onValueChange = { temp = (it * 10).toInt() / 10f }, valueRange = 0f..1.5f)
-                    Text("Low: precise and consistent (code, facts). High: varied and imaginative (stories, ideas).",
+                    Text(tr("Low: precise and consistent (code, facts). High: varied and imaginative (stories, ideas)."),
                         style = MaterialTheme.typography.bodySmall, color = Space.Muted)
                 }
-                Text("Thinking before answering", color = Space.Text)
+                Text(tr("Thinking before answering"), color = Space.Text)
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     listOf("default" to "Settings", "on" to "Always", "off" to "Never").forEach { (v, label) ->
                         FilterChip(selected = thinking == v, onClick = { thinking = v }, label = { Text(label) })
@@ -265,16 +265,16 @@ private fun ModeEditor(initial: Mode, onDismiss: () -> Unit, onSave: (Mode) -> U
                 }
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
-                        Text("Fewer tools", color = Space.Text)
-                        Text("No calculators or diagrams; keeps the focus on conversation.",
+                        Text(tr("Fewer tools"), color = Space.Text)
+                        Text(tr("No calculators or diagrams; keeps the focus on conversation."),
                             style = MaterialTheme.typography.bodySmall, color = Space.Muted)
                     }
                     Switch(checked = minimal, onCheckedChange = { minimal = it })
                 }
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
-                        Text("Story memory", color = Space.Text)
-                        Text("When the chat's context refreshes, keep characters, plot and style instead of tasks.",
+                        Text(tr("Story memory"), color = Space.Text)
+                        Text(tr("When the chat's context refreshes, keep characters, plot and style instead of tasks."),
                             style = MaterialTheme.typography.bodySmall, color = Space.Muted)
                     }
                     Switch(checked = story, onCheckedChange = { story = it })
@@ -294,8 +294,8 @@ private fun ModeEditor(initial: Mode, onDismiss: () -> Unit, onSave: (Mode) -> U
                         )
                     )
                 },
-            ) { Text("Save") }
+            ) { Text(tr("Save")) }
         },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text(tr("Cancel")) } },
     )
 }

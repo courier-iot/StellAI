@@ -1,0 +1,182 @@
+# Hardware: robot arms and other devices
+
+Since 0.45, anything that speaks the **StellAI device protocol** can be plugged into the StellAI server and used by
+Stella. That can be a robot arm and its gripper, a switch, a sensor, a pump or a display. When a device connects it
+says what it is and what it can do, so a home-made ESP32 arm and a commercial arm are driven the same way. It works
+over **USB** (found on its own) or the **network** (added by address).
+
+- [Build an arm with an ESP32 or an Arduino](#build-an-arm)
+- [Use it](#use-it)
+- [Safety](#safety)
+- [On Proxmox](#on-proxmox)
+- [A commercial arm](#a-commercial-arm)
+- [Try it without hardware](#try-it-without-hardware)
+- [The protocol](#the-protocol)
+
+## Build an arm
+
+**You need:**
+
+- an ESP32 dev board (USB and Wi-Fi), or an Arduino Uno, Nano or Mega (USB only);
+- hobby servos: one per joint, plus one for the gripper;
+- a **separate 5–6 V supply for the servos**, with enough current (about 1–2 A per servo under load);
+- optionally, a PCA9685 16-channel servo board, which is neater with many servos;
+- optionally, a big STOP button.
+
+Never power servos from the board's 5 V pin: they pull too much current and reset the board mid-move. Connect the
+servo supply's ground to the board's ground.
+
+**Wiring:**
+
+- Each servo's signal wire goes to a board pin (or a PCA9685 channel), as listed in the firmware's `JOINTS` table.
+- Servo + and − go to the servo supply.
+- The STOP button goes between a pin and GND.
+
+**Firmware:**
+
+1. Open `firmware/stellai-arm/stellai-arm.ino` in the Arduino IDE.
+2. In Library Manager, install **ArduinoJson** (version 7). Also install **ESP32Servo** for an ESP32, or **Adafruit
+   PWM Servo Driver Library** with a PCA9685.
+3. Edit the top of the file:
+   - `ARM_NAME`;
+   - the `JOINTS` table: pin, limits in degrees, home, top speed, which servo angle is the joint's 0°, and whether
+     the servo turns the other way;
+   - the gripper's open and closed angles;
+   - `USE_PCA9685`;
+   - the STOP button pin;
+   - Wi-Fi, if you want it.
+4. **Start with small limits.** Check each joint moves the right way and doesn't hit anything, then widen them.
+5. Upload.
+
+## Use it
+
+- **USB:** plug it into the StellAI server. Within a few seconds it shows up in **Settings → Hardware** (web chat),
+  and Stella gets a notification. If it doesn't, press **Scan USB**.
+- **Wi-Fi:** the board prints its address on the USB serial monitor (for example `192.168.1.60:7777`). Enter it in
+  **Settings → Hardware → Add by address**.
+- In **Settings → Hardware** you can:
+  - move each joint with its slider;
+  - open and close the gripper;
+  - send it home;
+  - **narrow the limits** further than the firmware's;
+  - save the current position as a **pose** ("pickup", "drop", "wave");
+  - set the **speed cap**.
+- **Ask Stella:**
+  - "lift the arm a bit"
+  - "turn the base 30 degrees left"
+  - "close the gripper"
+  - "go to the pickup pose"
+  - "save this as hand-off"
+  - "what can the arm do?"
+
+  She sees the joints, the limits and the poses, and moves in small steps.
+- Other devices declare their own **actions** and **sensors** in their hello, and Stella uses them through the
+  `device` tool: "turn on the pump for 5 seconds", "what does the soil sensor say?".
+
+## Safety
+
+Stella moves devices on her own, but only **within limits**:
+
+- **Joint limits.** The firmware's limits can be narrowed in Settings → Hardware, never widened. A move past a
+  limit is kept to the limit, and she's told.
+- **Speed cap.** By default she moves at most at 50 % of each joint's top speed. Change it in Settings → Hardware.
+- **Emergency stop.** It is on every screen while hardware is connected:
+  - the red **STOP** button in the web chat and on the avatar screens;
+  - phone **Settings → Hardware**;
+  - the Windows tray's **STOP all hardware**;
+  - the board's own STOP button.
+
+  It stops every device at once and keeps them stopped. **Only a person can release it**, never Stella. Phones and
+  screens tied to a kid or a guest can press STOP too.
+- **Watchdog.** The server pings each device every second. The firmware stops on its own if it hears nothing for
+  3 seconds while moving, for example if the server crashed or Wi-Fi dropped.
+- **Who can use it.** Kids and guests can't use devices. After outside content enters a chat (a web page, an email,
+  an MCP tool), moving anything needs your OK, like any other action that changes things.
+- Hobby servos don't report where they are. The firmware tracks where it sent them, so a joint that's blocked or
+  overloaded isn't noticed. Keep the arm's strength and reach small enough that it can't hurt anyone.
+
+## On Proxmox
+
+StellAI runs in a container, so the host has to share the USB port with it:
+
+1. Plug the arm into the server.
+2. Run the Proxmox script again on the host. It shares every `/dev/ttyUSB*` and `/dev/ttyACM*` it finds with
+   Stella's container and keeps everything else as it was.
+3. Restart the container.
+
+A board plugged in later needs the same steps.
+
+A Wi-Fi arm needs none of this: just add it by address.
+
+## A commercial arm
+
+Commercial arms (myCobot, uFactory xArm/Lite 6, a LeRobot SO-100/SO-101 with its Python tools) talk to their own
+SDK. A small **bridge** program turns that into the StellAI protocol:
+
+1. Copy `tools/stellai_device_sim.py`.
+2. Replace the four methods marked `BRIDGE` (move, set the gripper, stop, is it moving) with calls to the arm's SDK.
+3. Set the joints' names and limits.
+4. Run it on any computer next to the arm, and add `that-computer:7777` in Settings → Hardware.
+
+The arm then gets the same limits, speed cap, poses and emergency stop as any other.
+
+## Try it without hardware
+
+```
+python3 tools/stellai_device_sim.py
+```
+
+This starts a pretend four-joint arm with a gripper on port 7777. Add `127.0.0.1:7777` in Settings → Hardware and
+ask Stella to move it.
+
+## The protocol
+
+Version 1. Each message is one JSON object per line, in both directions. Over USB the speed is 115200 baud; over
+the network it's a TCP connection (port 7777 by default; the server connects to the device).
+
+### The device introduces itself
+
+The device sends its hello when it boots and whenever it's asked:
+
+```json
+{"hello": {"protocol": 1, "id": "arm-a1b2c3", "name": "Desk arm", "kind": "arm", "firmware": "stellai-arm 1.0",
+  "joints": [{"name": "base", "min": -90, "max": 90, "home": 0, "max_speed": 90, "unit": "deg"}],
+  "gripper": {"min": 0, "max": 100, "unit": "%", "open": 100, "closed": 0},
+  "poses": {"rest": {"base": 0}},
+  "actions": [{"name": "pump", "description": "run the pump", "params": {"seconds": "number"}}],
+  "sensors": [{"name": "soil", "unit": "%"}]}}
+```
+
+- `kind` is one of `arm`, `gripper`, `switch`, `sensor`, `display`, `motor` or `other`.
+- `joints`, `gripper`, `poses`, `actions` and `sensors` are all optional.
+- `id` should stay the same across restarts (the ESP32 firmware uses its MAC address).
+
+### The server sends commands
+
+Each command has an `id`, which the device copies into its answer:
+
+| Command | Meaning | Answer |
+|---|---|---|
+| `{"id":1,"cmd":"hello"}` | who are you? | `{"id":1,"ok":true,"hello":{…}}` |
+| `{"id":2,"cmd":"state"}` | where are you? | `{"id":2,"ok":true,"state":{"joints":{…},"gripper":40,"moving":false,"stopped":false,"sensors":{…}}}` |
+| `{"id":3,"cmd":"move","joints":{"base":30},"speed":50}` | go there (speed: % of top speed) | `{"id":3,"ok":true}`, then `{"event":"done","id":3}` on arrival |
+| `{"id":4,"cmd":"grip","value":0}` | set the gripper | `{"id":4,"ok":true}`, then `done` |
+| `{"id":5,"cmd":"home"}` | go home | `ok`, then `done` |
+| `{"id":6,"cmd":"action","name":"pump","params":{"seconds":5}}` | run one of its actions | `{"id":6,"ok":true,…}` |
+| `{"cmd":"stop"}` | stop now and stay stopped | (answer optional) |
+| `{"cmd":"release"}` | the stop is released | (answer optional) |
+| `{"cmd":"ping"}` | heartbeat, every second | none |
+
+A refusal looks like `{"id":3,"ok":false,"error":"stopped"}`.
+
+### The device can also send, at any time
+
+- `{"event":"stopped","why":"button"}`
+- `{"event":"log","text":"…"}`
+- `{"event":"state","state":{…}}`
+
+### Rules for a device
+
+- Clamp every move to its own limits.
+- Stop when it hears nothing for about 3 seconds while moving.
+- Refuse moves while stopped, until it receives `release`.

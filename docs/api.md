@@ -35,6 +35,14 @@ This list is made by `python3 server/stellai_hub.py --list-routes`; the tests fa
 | GET | `/failover` | API key |
 | POST | `/failover` | API key |
 | POST | `/report` | API key |
+| GET | `/peripherals` | API key |
+| POST | `/peripherals/stop` | API key |
+| POST | `/peripherals/release` | API key |
+| POST | `/peripherals/scan` | API key |
+| POST | `/peripherals/connect` | API key |
+| POST | `/peripherals/settings` | API key |
+| POST | `/peripherals/([a-z0-9-]{1,40})` | API key |
+| POST | `/peripherals/([a-z0-9-]{1,40})/(move|grip|home|state)` | API key |
 | GET | `/game` | API key |
 | POST | `/game` | API key |
 | GET | `/private` | API key |
@@ -42,6 +50,11 @@ This list is made by `python3 server/stellai_hub.py --list-routes`; the tests fa
 | GET | `/retention` | API key |
 | POST | `/retention` | API key |
 | GET | `/worklog` | API key |
+| GET | `/screens` | API key |
+| POST | `/screens/show` | API key |
+| POST | `/screens/back` | API key |
+| GET | `/screens/dashboard` | API key |
+| GET | `/screens/camera/([^/]{1,80})\.jpg` | API key |
 | GET | `/energy` | API key |
 | POST | `/energy` | API key |
 | GET | `/monitors` | API key |

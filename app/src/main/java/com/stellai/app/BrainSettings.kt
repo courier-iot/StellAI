@@ -58,7 +58,7 @@ fun PersonalitySettings() {
             status = "✗ Couldn't reach the server: the personality is kept there"
         }
     }
-    Text("Personality", style = MaterialTheme.typography.labelLarge)
+    Text(tr("Personality"), style = MaterialTheme.typography.labelLarge)
     BrainHint("Describe ${s.assistantName.ifBlank { "Stella" }} in your own words: her character, tone and manner. " +
         "It replaces her default character on every device. Leave it empty for the default.")
     OutlinedTextField(
@@ -81,8 +81,8 @@ fun PersonalitySettings() {
                     "✗ " + friendlyErrorText(e, s.serverUrl)
                 }
             }
-        }) { Text("Save personality") }
-        if (text.isNotBlank()) TextButton(onClick = { text = "" }) { Text("Use the default") }
+        }) { Text(tr("Save personality")) }
+        if (text.isNotBlank()) TextButton(onClick = { text = "" }) { Text(tr("Use the default")) }
     }
     status?.let { StatusLine(it, okColor = Space.Accent, badColor = Space.Red) }
 }
@@ -133,7 +133,7 @@ fun SkillsSettings() {
             }
         }
     }
-    OutlinedButton(onClick = { editing = JSONObject() }) { Text("Add a skill") }
+    OutlinedButton(onClick = { editing = JSONObject() }) { Text(tr("Add a skill")) }
     status?.let { StatusLine(it, okColor = Space.Accent, badColor = Space.Red) }
     LessonsList()
     editing?.let { sk ->
@@ -163,22 +163,22 @@ private fun SkillDialog(skill: JSONObject, onDismiss: () -> Unit, onSave: (JSONO
         title = { Text(if (isNew) "New skill" else if (skill.optString("source") == "built-in") "Replace ${skill.optString("name")}" else "Edit ${skill.optString("name")}") },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedTextField(name, { name = it.lowercase().replace(' ', '-').take(40) }, label = { Text("Name") },
-                    placeholder = { Text("e.g. solder-smd") }, singleLine = true, enabled = isNew, modifier = Modifier.fillMaxWidth())
-                OutlinedTextField(desc, { desc = it.take(160) }, label = { Text("When to use it (one line)") },
+                OutlinedTextField(name, { name = it.lowercase().replace(' ', '-').take(40) }, label = { Text(tr("Name")) },
+                    placeholder = { Text(tr("e.g. solder-smd")) }, singleLine = true, enabled = isNew, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(desc, { desc = it.take(160) }, label = { Text(tr("When to use it (one line)")) },
                     modifier = Modifier.fillMaxWidth())
-                OutlinedTextField(triggers, { triggers = it.take(200) }, label = { Text("Words that suggest it (optional)") },
-                    placeholder = { Text("solder, smd, reflow") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                OutlinedTextField(body, { body = it.take(6000) }, label = { Text("Steps") }, minLines = 6,
+                OutlinedTextField(triggers, { triggers = it.take(200) }, label = { Text(tr("Words that suggest it (optional)")) },
+                    placeholder = { Text(tr("solder, smd, reflow")) }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(body, { body = it.take(6000) }, label = { Text(tr("Steps")) }, minLines = 6,
                     modifier = Modifier.fillMaxWidth().heightIn(max = 360.dp).padding(bottom = 4.dp))
             }
         },
         confirmButton = {
             TextButton(enabled = name.length >= 2 && desc.isNotBlank() && body.isNotBlank(), onClick = {
                 onSave(JSONObject().put("name", name).put("description", desc).put("triggers", triggers).put("body", body))
-            }) { Text("Save") }
+            }) { Text(tr("Save")) }
         },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text(tr("Cancel")) } },
     )
 }
 
@@ -196,7 +196,7 @@ private fun LessonsList() {
     var items by remember { mutableStateOf<List<JSONObject>>(emptyList()) }
     fun show(a: JSONArray) { items = (0 until a.length()).map { a.getJSONObject(it) }.reversed() }
     LaunchedEffect(Unit) { try { show(withContext(Dispatchers.IO) { HubApi.lessons(s.serverUrl, s.apiKey) }) } catch (_: Exception) {} }
-    Text("Lessons from your corrections", style = MaterialTheme.typography.labelLarge)
+    Text(tr("Lessons from your corrections"), style = MaterialTheme.typography.labelLarge)
     if (items.isEmpty()) BrainHint("None yet. When you correct her (\"no, that's wrong…\") or give a reply a thumbs-down " +
         "with a note (long-press the reply), she writes a one-line lesson here.")
     items.forEach { l ->
@@ -209,7 +209,7 @@ private fun LessonsList() {
                 scope.launch {
                     try { show(withContext(Dispatchers.IO) { HubApi.deleteLesson(s.serverUrl, s.apiKey, l.optString("id")) }) } catch (_: Exception) {}
                 }
-            }) { Text("Forget") }
+            }) { Text(tr("Forget")) }
         }
     }
 }
@@ -252,7 +252,7 @@ fun DeepSettings() {
         Text(if (d.optBoolean("available")) "Find a better fit again" else "Find one that fits")
     }
     if (!d.optBoolean("exe_found")) BrainHint("This server can't start a second model by itself (set one up on another computer in the desktop chat's settings).")
-    Text("When to use it", style = MaterialTheme.typography.labelLarge)
+    Text(tr("When to use it"), style = MaterialTheme.typography.labelLarge)
     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         listOf("auto" to "Auto", "design" to "Design work", "always" to "Always", "off" to "Off").forEach { (v, label) ->
             FilterChip(selected = d.optString("lane") == v, label = { Text(label) }, onClick = {
@@ -266,8 +266,8 @@ fun DeepSettings() {
     BrainHint("Auto: design work, plans and hard problems. Design work: only CAD, Blender and PCB.")
     if (confirm) AlertDialog(
         onDismissRequest = { confirm = false },
-        title = { Text("Find a bigger model?") },
-        text = { Text("This checks the free memory, downloads the best model that fits (often 10–15 GB) and loads it " +
+        title = { Text(tr("Find a bigger model?")) },
+        text = { Text(tr("This checks the free memory, downloads the best model that fits (often 10–15 GB) and loads it ") +
             "to measure it. It can take a while; $name keeps working meanwhile.") },
         confirmButton = { TextButton(onClick = {
             confirm = false
@@ -275,8 +275,8 @@ fun DeepSettings() {
                 try { withContext(Dispatchers.IO) { HubApi.findDeep(s.serverUrl, s.apiKey) }; load() }
                 catch (e: Exception) { error = "✗ " + friendlyErrorText(e, s.serverUrl) }
             }
-        }) { Text("Go ahead") } },
-        dismissButton = { TextButton(onClick = { confirm = false }) { Text("Cancel") } },
+        }) { Text(tr("Go ahead")) } },
+        dismissButton = { TextButton(onClick = { confirm = false }) { Text(tr("Cancel")) } },
     )
 }
 
@@ -297,7 +297,7 @@ fun TestSetSettings() {
     }
     Row(verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f).padding(end = 12.dp)) {
-            Text("Check long answers")
+            Text(tr("Check long answers"))
             BrainHint("Before a long answer stands, it's checked once for missing parts, numbers that don't add up and code that can't run, and fixed in place. A few seconds longer.")
         }
         Switch(checked = check, onCheckedChange = { on ->
@@ -321,10 +321,10 @@ fun TestSetSettings() {
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         OutlinedButton(enabled = running == null && cases > 0, onClick = {
             scope.launch { try { withContext(Dispatchers.IO) { HubApi.runEvals(s.serverUrl, s.apiKey, "fast") } } catch (_: Exception) {}; tick++ }
-        }) { Text("Run now") }
+        }) { Text(tr("Run now")) }
         OutlinedButton(enabled = running == null && cases > 0, onClick = {
             scope.launch { try { withContext(Dispatchers.IO) { HubApi.runEvals(s.serverUrl, s.apiKey, "deep") } } catch (_: Exception) {}; tick++ }
-        }) { Text("On the bigger model") }
+        }) { Text(tr("On the bigger model")) }
     }
     last?.optJSONArray("details")?.let { det ->
         (0 until det.length()).map { det.getJSONObject(it) }.filter { !it.optBoolean("pass") }.take(5).forEach {
@@ -361,13 +361,13 @@ fun JobsSettings() {
                         status = try { withContext(Dispatchers.IO) { HubApi.runJob(s.serverUrl, s.apiKey, j.optString("id")) }
                             "✓ Started ${j.optString("name")}: it runs in its own chat" } catch (e: Exception) { "✗ " + friendlyErrorText(e, s.serverUrl) }
                     }
-                }) { Text("Run now") }
+                }) { Text(tr("Run now")) }
                 TextButton(onClick = {
                     scope.launch {
                         try { show(withContext(Dispatchers.IO) { HubApi.deleteJob(s.serverUrl, s.apiKey, j.optString("id")) }) }
                         catch (e: Exception) { status = "✗ " + friendlyErrorText(e, s.serverUrl) }
                     }
-                }) { Text("Delete") }
+                }) { Text(tr("Delete")) }
             }
         }
     }

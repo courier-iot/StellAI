@@ -98,7 +98,8 @@ with sync_playwright() as p:
                        ("#enBtn", "Energy"), ("#learnBtn", "Learning from history"), ("#keepBtn", "Keep records"),
                        ("#peopleBtn", "People and voice ID"), ("#mailBtn", "Email and calendar"),
                        ("#secBtn", "Security and devices"), ("#trainBtn", "Personality training"),
-                       ("#dataBtn", "Backups off-site"), ("#probBtn", "Problems")):
+                       ("#dataBtn", "Backups off-site"), ("#probBtn", "Problems"), ("#hwBtn", "Hardware"),
+                       ("#scrBtn", "Screens")):
         pg.keyboard.press("Escape")
         pg.evaluate("document.querySelectorAll('.overlay').forEach(o => o.remove())")
         pg.click("#openSettings")
@@ -119,6 +120,14 @@ with sync_playwright() as p:
     pg.click("#privChip")
     pg.wait_for_timeout(600)
     check(h.chat_private("cU"), "the lock chip makes the open chat private", h.private_chats())
+    # what a TV shows when Stella puts something on it (0.45)
+    pg.evaluate("showOpen({kind: 'chart', title: 'Watts', labels: ['a', 'b'], series: [{name: 's', values: [1, 2]}], chart_type: 'line'})")
+    pg.wait_for_timeout(300)
+    check(pg.locator("#showLayer canvas").count() == 1 and "Watts" in pg.inner_text("#showLayer"), "a chart fills the screen")
+    pg.evaluate("showOpen({kind: 'text', title: 'Note', text: '# Dinner at 7'})")
+    check(pg.locator("#showLayer h1, #showLayer h2, #showLayer h3").count() >= 1, "text is shown as Markdown")
+    pg.click("#showX")
+    check(pg.locator("#showLayer").count() == 0, "and it closes back to Stella")
     check(not errors, "no script errors in the new dialogs", errors)
     b.close()
 fl.terminate()

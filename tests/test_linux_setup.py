@@ -234,6 +234,7 @@ mc = open(os.path.join(STELLA, "model.conf")).read()
 check(code == 0 and "Fácil (recomendado)" in out and 'LANGUAGE="es"' in mc, "a Spanish computer gets the easy screens in Spanish",
       out[-1200:])
 check("ggml-base.bin" in out or "ggml-small.bin" in out, "and a multilingual speech model", out[-1500:])
+check("Listo para instalar" in out and "Ready to install" not in out, "the other screens come from the translation files", out[-2500:])
 
 # --extras: no engine build, no model download
 open(LOG, "w").close()

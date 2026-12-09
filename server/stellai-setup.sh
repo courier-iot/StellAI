@@ -230,6 +230,25 @@ declare -A TR=(
   [en.rating]="What to expect on this computer" [en.go]="Start installing? It takes 15-45 minutes."
 )
 ltext() { local k="$SETUP_LANG.$1"; printf '%s' "${TR[$k]:-${TR[en.$1]}}"; }
+# The rest of the screens: the translation files next to this script (server/i18n/<lang>.json), line by line; any
+# text or line without a translation stays English (texts with numbers in them, mostly). 0.45.
+declare -A TRC=()
+if [[ $SETUP_LANG != en && -f "$SCRIPT_DIR/i18n/$SETUP_LANG.json" ]] && command -v python3 >/dev/null; then
+  while IFS= read -r -d '' k && IFS= read -r -d '' v; do TRC[$k]=$v; done < <(python3 -c '
+import json, sys
+for k, v in json.load(open(sys.argv[1], encoding="utf-8")).items():
+    if not k.startswith("_") and "\0" not in k + v:
+        sys.stdout.write(k + "\0" + v + "\0")' "$SCRIPT_DIR/i18n/$SETUP_LANG.json" 2>/dev/null)
+fi
+trl() {          # a text in the setup's language: whole, else each line that has a translation
+  local text=$1 out="" line
+  (( ${#TRC[@]} )) || { printf '%s' "$text"; return; }
+  if [[ -n ${TRC[$text]+x} ]]; then printf '%s' "${TRC[$text]}"; return; fi
+  while IFS= read -r line || [[ -n $line ]]; do
+    if [[ -n $line && -n ${TRC[$line]+x} ]]; then out+="${TRC[$line]}"$'\n'; else out+="$line"$'\n'; fi
+  done <<< "$text"
+  printf '%s' "${out%$'\n'}"
+}
 
 # ---- Setup screens -----------------------------------------------------------------------------------------
 # Menu screens (whiptail, arrow keys and space bar) when the terminal allows, plain questions otherwise
@@ -253,6 +272,7 @@ ui_size() {
 }
 # ui_msg TITLE TEXT
 ui_msg() {
+  set -- "$(trl "$1")" "$(trl "$2")"
   if [[ $UI == whiptail ]]; then
     ui_size; whiptail --title "$1" --scrolltext --msgbox "$2" "$UI_H" "$UI_W" || true
   else
@@ -261,7 +281,8 @@ ui_msg() {
 }
 # ask_yn KEY QUESTION [default y|n] -> success for yes. Remembers the answer; ANSWER_KEY=y|n answers ahead.
 ask_yn() {
-  local key=$1 q=$2 def=${3:-n} env="ANSWER_$1" a=""
+  local key=$1 q def=${3:-n} env="ANSWER_$1" a=""
+  q=$(trl "$2")
   a=${ANS[$key]:-${!env:-}}
   if [[ -z $a ]]; then
     if [[ $UI == whiptail ]]; then
@@ -282,8 +303,11 @@ ask_yn() {
 }
 # ui_menu VAR TITLE TEXT DEFAULT TAG DESC [TAG DESC ...]
 ui_menu() {
-  local __var=$1 title=$2 text=$3 def=$4 out="" n=""
+  local __var=$1 title text def=$4 out="" n="" pairs=()
+  title=$(trl "$2"); text=$(trl "$3")
   shift 4
+  while (( $# >= 2 )); do pairs+=("$1" "$(trl "$2")"); shift 2; done
+  set -- "${pairs[@]}"
   if [[ $UI == whiptail ]]; then
     ui_size
     out=$(whiptail --title "$title" --default-item "$def" --menu "$text" "$UI_H" "$UI_W" $(( UI_H - 9 )) "$@" \
@@ -302,8 +326,11 @@ ui_menu() {
 }
 # ui_check VAR TITLE TEXT TAG DESC on|off [...] -> VAR = selected tags, space-separated
 ui_check() {
-  local __var=$1 title=$2 text=$3 out="" n=""
+  local __var=$1 title text out="" n="" triples=()
+  title=$(trl "$2"); text=$(trl "$3")
   shift 3
+  while (( $# >= 3 )); do triples+=("$1" "$(trl "$2")" "$3"); shift 3; done
+  set -- "${triples[@]}"
   if [[ $UI == whiptail ]]; then
     ui_size
     out=$(whiptail --title "$title" --separate-output --checklist "$text" "$UI_H" "$UI_W" $(( UI_H - 9 )) "$@" \
@@ -333,6 +360,7 @@ ui_check() {
 # ui_input VAR TITLE TEXT DEFAULT
 ui_input() {
   local __var=$1 out=""
+  set -- "$1" "$(trl "$2")" "$(trl "$3")" "$4"
   if [[ $UI == whiptail ]]; then
     ui_size; out=$(whiptail --title "$2" --inputbox "$3" 12 "$UI_W" "$4" 3>&1 1>&2 2>&3) || out=$4
   else
@@ -543,7 +571,8 @@ if [[ $ISOLATE == 1 ]]; then
   getent group stellai >/dev/null || sudo groupadd --system stellai
   id stellai >/dev/null 2>&1 || sudo useradd --system --gid stellai --home-dir "$LLM_DIR" --no-create-home \
     --shell /usr/sbin/nologin --comment "StellAI server (Stella)" stellai
-  for g in video render; do if getent group "$g" >/dev/null; then sudo usermod -aG "$g" stellai; fi; done
+  # video/render: the graphics card; dialout: robot arms and other USB boards (0.45)
+  for g in video render dialout; do if getent group "$g" >/dev/null; then sudo usermod -aG "$g" stellai; fi; done
   # You read her logs, key and settings through her group (the StellAI window right away; a file manager after
   # you next log in). This script carries on with that group, so it can see what's already installed.
   getent group stellai | cut -d: -f4 | tr ',' '\n' | grep -qx "$USER" || sudo usermod -aG stellai "$USER"
@@ -1680,7 +1709,7 @@ if [[ $ISOLATE == 1 ]]; then
   # Root's helper: its own copy, owned by root (it never reads or runs Stella's files)
   sudo install -d -o root -g root -m 755 /usr/local/lib/stellai
   sudo install -o root -g root -m 755 "$(trusted_copy linux/stellai-root.sh)" /usr/local/lib/stellai/stellai-root.sh
-  HW_GROUPS=""; for g in video render; do getent group "$g" >/dev/null && HW_GROUPS+="$g "; done
+  HW_GROUPS=""; for g in video render dialout; do getent group "$g" >/dev/null && HW_GROUPS+="$g "; done
   # Stella's server. ProtectHome hides every home folder from her; she can't use sudo (NoNewPrivileges).
   sudo tee "$UNITS/stellai.service" >/dev/null <<EOF
 [Unit]

@@ -5,6 +5,7 @@ Effort is a rough guide: **S** about an hour, **M** an afternoon, **L** a day or
 
 ## Check on real hardware
 
+- [ ] **0.45** (S): an avatar screen on a TV showing a chart, the dashboard and a camera; the ESP32 arm firmware flashed and found over USB and Wi-Fi; STOP from the phone, the web chat and the board's button; the Proxmox container seeing a USB arm.
 - [ ] **0.44** (S): the Easy setup on a fresh Linux PC and on Proxmox; the StellAI window in Japanese (fonts) and with "Show more"; a bug report from the phone (Gmail-free mail app, e.g. K-9/Thunderbird), the web chat and the window (xdg-email with Thunderbird); the welcome on a new browser; Stella answering in Spanish, and speech with the multilingual Whisper model.
 - [ ] **0.43** (S): a kid's tablet with its own key; HTTPS over Tailscale with the phone app; a release key with the GitHub secret (the first signed release); personality training on the NVIDIA card (Linux); a model switch with a real test set; an off-site copy to the NAS and to a second server; the first real-model check run in Actions.
 
@@ -27,8 +28,8 @@ Effort is a rough guide: **S** about an hour, **M** an afternoon, **L** a day or
 
 ## Later
 
-- [ ] **Show on screen** (M): "show me that photo / my calendar / this diagram on the living room TV" — Stella puts pictures, charts, documents, camera feeds or a dashboard full-screen on a named avatar screen (TV, projector), then goes back to her avatar.
-- [ ] **More of the app in other languages** (M): 0.44 covers the main screens; the rest of the phone app, the Windows app and the Custom setup screens are still English.
+- [ ] **Arm + camera** (L): let Stella see the arm's work area (a camera on the arm or above the bench) to pick things up by sight, not just by saved poses.
+- [ ] **Commercial arm bridges** (M): ready bridges for myCobot, uFactory xArm/Lite 6 and LeRobot SO-101, from tools/stellai_device_sim.py.
 - [ ] **A licence for StellAI itself**: the repository has no LICENSE file yet; pick one before sharing the code beyond testers. Check commercial use of the openWakeWord models (non-commercial) and of Hunyuan3D (region limits).
 
 - [ ] **Offline extras on the phone** (M): a download notification, photos with a small vision model, chats learned into memory once the server is back, other languages for speech, her own voice offline (a small Piper voice), the avatar_gesture tool offline.

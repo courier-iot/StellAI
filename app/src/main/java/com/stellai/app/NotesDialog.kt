@@ -83,8 +83,8 @@ fun PinnedNotesDialog(app: App, convId: String, name: String, onDismiss: () -> U
                 ) {
                     val list = notes
                     when {
-                        list == null && error.isEmpty() -> Text("Loading…", color = Space.Muted)
-                        list.isNullOrEmpty() && error.isEmpty() -> Text("Nothing pinned yet.", color = Space.Muted)
+                        list == null && error.isEmpty() -> Text(tr("Loading…"), color = Space.Muted)
+                        list.isNullOrEmpty() && error.isEmpty() -> Text(tr("Nothing pinned yet."), color = Space.Muted)
                     }
                     list?.forEach { n ->
                         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -105,7 +105,7 @@ fun PinnedNotesDialog(app: App, convId: String, name: String, onDismiss: () -> U
                 OutlinedTextField(
                     value = draft,
                     onValueChange = { draft = it },
-                    label = { Text("Pin a fact for this chat") },
+                    label = { Text(tr("Pin a fact for this chat")) },
                     singleLine = false,
                     modifier = Modifier.fillMaxWidth(),
                 )
@@ -116,8 +116,8 @@ fun PinnedNotesDialog(app: App, convId: String, name: String, onDismiss: () -> U
                 val text = draft.trim()
                 draft = ""
                 call { HubApi.addChatNote(app.settings.serverUrl, app.settings.apiKey, convId, text) }
-            }) { Text("Pin") }
+            }) { Text(tr("Pin")) }
         },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Close") } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text(tr("Close")) } },
     )
 }
