@@ -593,5 +593,11 @@
  "Start Stella": "Stella を起動",
  "Stop Stella": "Stella を停止",
  "Quit (Stella keeps running)": "終了（Stella は動き続けます）",
- "StellAI is still here: the star in the tray brings the window back.": "StellAI はまだ動いています。トレイの星でウィンドウを戻せます。"
+ "StellAI is still here: the star in the tray brings the window back.": "StellAI はまだ動いています。トレイの星でウィンドウを戻せます。",
+ "is looking": "が見ています",
+ "Camera:": "カメラ：",
+ "turns": "首振り",
+ "motion sensor": "人感センサー",
+ "Room": "部屋",
+ "No StellAI cameras connected.": "接続中の StellAI カメラはありません。"
 }

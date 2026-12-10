@@ -56,8 +56,13 @@ def assemble_arm_firmware():
     return open(os.path.join(os.path.dirname(HERE), "firmware", "stellai-arm", "stellai-arm.ino"), encoding="utf-8").read()
 
 
+def assemble_cam_firmware():
+    """The StellAI camera firmware (0.52), for the same reason."""
+    return open(os.path.join(os.path.dirname(HERE), "firmware", "stellai-cam", "stellai-cam.ino"), encoding="utf-8").read()
+
+
 GENERATED = {"webchat.html": assemble_webchat, "i18n.json": assemble_i18n, "legal.json": assemble_legal,
-             "stellai-arm.ino": assemble_arm_firmware}
+             "stellai-arm.ino": assemble_arm_firmware, "stellai-cam.ino": assemble_cam_firmware}
 
 
 def build():
@@ -79,8 +84,8 @@ def build():
             raise SystemExit(f'{file} can\'t contain """ or \\N (it goes inside a Python r-string)')
         return f'{name} = r"""' + content + '"""  ' + marker
     src, n = EMBED.subn(embed, src)
-    if n != 5:
-        raise SystemExit(f"expected 5 EMBED lines (web chat, avatar, translations, legal, arm firmware), found {n}")
+    if n != 6:
+        raise SystemExit(f"expected 6 EMBED lines (web chat, avatar, translations, legal, arm and camera firmware), found {n}")
     first, rest = src.split("\n", 1)
     if not first.startswith("#!"):
         raise SystemExit("00_core.py must start with the #! line")

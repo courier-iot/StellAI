@@ -160,6 +160,7 @@ async function openSettings() {
       <option value="shared" ${store.get("screenUser", "owner") === "shared" ? "selected" : ""}>Shared: voice ID decides; typing and unknown voices are guests</option></select>
     <label class="sub" style="display:block;margin-top:10px">This screen's room (for "turn off the lights", announcements and several screens hearing the wake word)</label>
     <input id="roomIn" placeholder="e.g. Kitchen (leave empty if there's only one screen)" value="${esc(store.get("room", ""))}">
+    <label style="display:flex;gap:8px;align-items:center;margin-top:8px"><input type="checkbox" id="lookCam" style="width:auto" ${store.get("lookCam", false) ? "checked" : ""}>Let ${esc(NAME())} look through this screen's camera when you ask (one picture at a time; a sign shows while she looks; avatar screens only)</label>
     <label style="display:flex;gap:8px;align-items:center;margin-top:8px"><input type="checkbox" id="selfCheck" style="width:auto" ${selfCheck.enabled !== false ? "checked" : ""}>Check long answers once before they stand (a few seconds longer)</label>
     <label class="sub" style="display:block;margin-top:10px">Thinking before answering</label>
     <select id="th">${[["auto", "Auto: only for hard questions"], ["on", "Always"], ["off", "Never"]].map(([v, l]) => `<option value="${v}" ${thinkPref({}) === v ? "selected" : ""}>${l}</option>`).join("")}</select>
@@ -188,7 +189,8 @@ async function openSettings() {
                           ["#langBtn", openLanguage], ["#bugBtn", openBugReport], ["#legalBtn", openLegal], ["#welBtn", () => openWelcome(true)],
                           ["#hwBtn", openHardware], ["#acctBtn", openAccount], ["#scrBtn", openScreensDialog], ["#intBtn", openIntegrations]])
     d.querySelector(id).onclick = () => { d.remove(); fn(); };
-  d.querySelector("#roomIn").onchange = e => store.set("room", e.target.value.trim());
+  d.querySelector("#roomIn").onchange = e => { store.set("room", e.target.value.trim()); screenHello(); };
+  d.querySelector("#lookCam").onchange = e => { store.set("lookCam", e.target.checked); screenHello(); };
   d.querySelector("#screenUser").onchange = e => store.set("screenUser", e.target.value);
   d.querySelector("#selfCheck").onchange = async e => { try { await api("/self-check", { method: "POST", json: { enabled: e.target.checked } }); } catch (er) { notice(er.message); } };
   d.querySelector("#logout").onclick = async () => {

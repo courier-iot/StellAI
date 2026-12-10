@@ -5,14 +5,32 @@ Effort is a rough guide: **S** about an hour, **M** an afternoon, **L** a day or
 
 ## Up next
 
-- [ ] **0.52: Robots that see** (L)
-  - A camera over the bench or on the arm, so Stella finds and picks things up by sight, not only by saved poses.
+- [ ] **0.53: Seeing arm** (L)
+  - A camera above the desk finds things; a camera on the wrist lines up the grab and checks she's holding it.
+  - A one-time calibration (the arm visits a few spots; camera positions are matched to arm positions).
+  - A small fast object detector for "is it centred yet?", so only "which one is it?" needs the big vision model.
+  - Camera support in the ESP32 arm firmware (a XIAO ESP32-S3 Sense on the gripper).
   - Ready bridges for myCobot and uFactory xArm / Lite 6 (LeRobot SO-100/101 and ROS 2 are done).
-- [ ] **0.53: Smarter household** (M)
+- [ ] **0.54: Smarter household** (M)
   - Kiosk / guest mode: a locked-down screen (a shop or front desk) that keeps Stella's personality and may remember
     customers, kept apart from your own memory.
   - Adults' own learning: their chats are private for now, so their memory only grows through "remember".
   - Auto mode weighing energy against speed when it picks the small or big model (today only the "Save energy" switch).
+- [ ] **Rich accessibility update** (L): wire Stella into more of the usual homelab programs, as integrations with
+  the same cards, health checks and permissions. Candidates (pick from these when we get there):
+  - **Cameras and security:** Frigate deeper (clips and recordings on the screens, "what happened on the driveway
+    last night?"), Scrypted, go2rtc streams on the avatar screens.
+  - **Servers and storage:** Portainer / Docker, TrueNAS, Unraid, Proxmox Backup Server, Syncthing, Nextcloud files.
+  - **Network:** Pi-hole or AdGuard Home ("block that site for an hour"), UniFi or OPNsense ("who's on the Wi-Fi?"),
+    WireGuard.
+  - **Monitoring:** Prometheus and Grafana (graphs on the screens), Netdata, Healthchecks.io, Gotify.
+  - **Media:** Sonarr, Radarr, Lidarr, Prowlarr, qBittorrent or Transmission, Audiobookshelf, Plex (beside Jellyfin).
+  - **Home life:** Mealie or Tandoor (recipes on the kitchen screen), Grocy (pantry and chores), Homebox (inventory:
+    "where's the soldering iron?"), Actual Budget or Firefly III, Vikunja, Joplin or Trilium notes, FreshRSS.
+  - **Automation:** Node-RED and n8n (start a flow, or let a flow ask Stella), ESPHome dashboard, Zigbee2MQTT
+    pairing ("pair a new sensor").
+  - Ties in with: watching jobs (0.52) for camera events, the scheduler and event jobs (0.50) for everything that
+    reports changes, show on screen (0.45) for dashboards and recipes, and Paperless/Immich-style cards (0.46–0.48).
 
 ## Check on real hardware
 
@@ -25,6 +43,8 @@ Built and tested against stand-ins, not yet tried for real:
   Proxmox restart; Paperless dates; firmware commits; event jobs; Home Assistant's live connection; safety sensors
   stopping an arm; music ducking.
 - [ ] **Accounts** (0.49): signing in on the phone, web chat and Windows app; "Sign-in required"; a shared TV screen.
+- [ ] **Seeing** (0.52): a StellAI camera (ESP32-CAM or XIAO S3 Sense) flashed and connected; pan/tilt and the
+  motion sensor; a screen's camera for "what's this?"; a watching job with Frigate.
 - [ ] **Updates and backups** (0.51): the first signed Windows update; a restore that brings sign-ins and integrations
   back; the tray icon on Mint.
 - [ ] **Screens and hardware** (0.45): a TV showing a chart, the dashboard and a camera; the ESP32 arm over USB and

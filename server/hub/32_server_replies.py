@@ -745,7 +745,7 @@ def start_reply(conv_id, data, send):
             starter(run)
         except Exception as e:   # noqa: BLE001
             log(f"reply: starter skipped ({e})")
-    set_current_person(profile_of(run.data)["id"])     # reminders she sets are theirs (0.49)
+    set_current_person(profile_of(run.data)["id"], run.data)     # reminders she sets are theirs (0.49); "here" (0.52)
     try:
         run_reply(run)
         if not run.stop.is_set() and not run.data.get("voice"):

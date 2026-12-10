@@ -25,7 +25,7 @@ DEVICE_PORT = 7777
 DEVICE_BAUD = 115200
 HW = {"links": {}, "lock": threading.Lock(), "estop": False, "estop_at": 0, "estop_by": "", "ports_seen": set(),
            "seq": 0, "started": False}
-DEVICE_KINDS = ("arm", "gripper", "switch", "sensor", "display", "motor", "other")
+DEVICE_KINDS = ("arm", "gripper", "switch", "sensor", "display", "motor", "camera", "other")
 DEVICE_USB_VENDORS = {"10c4", "1a86", "0403", "303a", "2341", "2a03", "1b4f", "239a", "16c0", "2e8a"}   # CP210x, CH34x,
 # FTDI, Espressif, Arduino, Arduino.org, SparkFun, Adafruit, Teensy, Raspberry Pi (Pico): the usual microcontroller USB
 
@@ -154,7 +154,7 @@ class DeviceLink:
                 continue
             self.last_seen = time.time()
             self.buf += data
-            if len(self.buf) > 200_000:
+            if len(self.buf) > 2_000_000:          # a camera's picture is one long line (0.52)
                 self.buf = self.buf[-20_000:]
             while b"\n" in self.buf:
                 line, self.buf = self.buf.split(b"\n", 1)
@@ -184,6 +184,9 @@ class DeviceLink:
             self.log = (self.log + [str(msg.get("text", ""))[:300]])[-30:]
         if msg.get("event") == "stopped":            # its own stop button, or the watchdog
             self.state["stopped"] = True
+        if msg.get("event") in ("motion", "person", "button", "sound"):   # something the device noticed (0.52)
+            emit_event("camera" if self.info.get("kind") == "camera" else "device", self.info.get("name") or self.address,
+                       msg["event"], self.id)
         if "id" in msg and "event" not in msg:
             with self.lock:
                 p = self.pending.get(msg["id"])
@@ -243,7 +246,11 @@ def _clean_hello(h):
     out = {"protocol": int(_num(h.get("protocol"), 1)), "id": str(h.get("id") or "")[:60],
            "name": " ".join(str(h.get("name") or "Device").split())[:40],
            "kind": kind if kind in DEVICE_KINDS else "other", "firmware": str(h.get("firmware") or "")[:60],
-           "joints": [], "gripper": None, "poses": {}, "actions": [], "sensors": []}
+           "joints": [], "gripper": None, "poses": {}, "actions": [], "sensors": [], "camera": None}
+    cam = h.get("camera")
+    if isinstance(cam, dict):                       # 0.52: a camera says how big its pictures are and what it has
+        out["camera"] = {"width": int(_num(cam.get("width"), 0)), "height": int(_num(cam.get("height"), 0)),
+                         "night": bool(cam.get("night")), "motion": bool(cam.get("motion"))}
     for j in (h.get("joints") or [])[:12]:
         if not isinstance(j, dict) or not j.get("name"):
             continue
@@ -465,7 +472,8 @@ def find_device(name="", kind=""):
                 return l
         raise ValueError(f"no connected device called {name}: " + (", ".join(l.info["name"] for l in links) or "none"))
     if kind:
-        links = [l for l in links if l.info["kind"] == kind or (kind == "arm" and l.info.get("joints"))]
+        links = [l for l in links if l.info["kind"] == kind or
+                 (kind == "arm" and l.info.get("joints") and l.info["kind"] != "camera")]   # a pan/tilt camera isn't an arm
     if len(links) == 1:
         return links[0]
     if not links:

@@ -29,8 +29,14 @@ def current_person():
     return getattr(ACCOUNTS["person"], "id", None) or "owner"
 
 
-def set_current_person(pid):
+def set_current_person(pid, data=None):
     ACCOUNTS["person"].id = pid or None
+    ACCOUNTS["person"].data = data if pid else None
+
+
+def current_reply_data():
+    """The reply running in this thread: its room, its screen… ({} outside replies)."""
+    return getattr(ACCOUNTS["person"], "data", None) or {}
 
 
 def accounts_settings():

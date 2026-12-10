@@ -11,6 +11,7 @@ over **USB** (found on its own) or the **network** (added by address).
 - [On Proxmox](#on-proxmox)
 - [A commercial arm](#a-commercial-arm)
 - [Try it without hardware](#try-it-without-hardware)
+- [Cameras](#cameras)
 - [The protocol](#the-protocol)
 
 ## Build an arm
@@ -129,6 +130,34 @@ python3 tools/stellai_device_sim.py
 This starts a pretend four-joint arm with a gripper on port 7777. Add `127.0.0.1:7777` in Settings → Hardware and
 ask Stella to move it.
 
+## Cameras
+
+Since 0.52 a camera is a device too: Stella can look through it, turn it (with pan/tilt servos), and hear its motion
+sensor. Build one with `firmware/stellai-cam/stellai-cam.ino`, or ask Stella ("start a camera sketch"; her firmware
+tool's `new_camera`).
+
+| Part | Notes |
+|---|---|
+| **AI-Thinker ESP32-CAM** (~$8) or **Seeed XIAO ESP32-S3 Sense** | the IR version of the ESP32-CAM sees in the dark with an IR light |
+| Pan/tilt (optional) | two SG90 or MG90S servos on a pan/tilt bracket |
+| Motion sensor (optional) | an HC-SR501 or AM312 PIR module |
+| IR light (optional) | an IR LED board, through a transistor |
+
+1. Open the sketch, pick the board at the top, fill in the Wi-Fi name and password, the camera's name, and the pins of
+   whatever you fitted (`-1` for none).
+2. Flash it: board `esp32-cam` or `xiao-s3` (Stella can flash it for you; it asks first). The ESP32-CAM has no USB of its
+   own: use its USB adapter board (ESP32-CAM-MB) or a USB-serial adapter.
+3. The serial monitor prints its address. Add it in Settings → Hardware → Add by address.
+4. **Turn it on** under Cameras in Settings → Hardware, and give it a room. Until then Stella can't look through it.
+
+What it does: a picture only when the StellAI server asks for one (the little LED is on while it's taken), never a web
+page or a video stream. Pan and tilt move within the limits at the top of the sketch, at a capped speed, stop on the
+emergency stop and stop by themselves when the server goes quiet. The motion sensor sends `motion` events (at most one
+every 5 seconds), which event jobs can use. See [docs/vision.md](vision.md).
+
+Try it without one: `python3 tools/stellai_camera_sim.py` is a pretend camera with pan/tilt and a motion sensor (port
+7778; `--motion-every 30` makes it see motion every 30 seconds; `--picture photo.jpg` sends your own picture).
+
 ## The protocol
 
 Version 1. Each message is one JSON object per line, in both directions. Over USB the speed is 115200 baud; over
@@ -147,7 +176,9 @@ The device sends its hello when it boots and whenever it's asked:
   "sensors": [{"name": "soil", "unit": "%"}]}}
 ```
 
-- `kind` is one of `arm`, `gripper`, `switch`, `sensor`, `display`, `motor` or `other`.
+- `kind` is one of `arm`, `gripper`, `switch`, `sensor`, `display`, `motor`, `camera` or `other`.
+- A camera adds `"camera": {"width": 800, "height": 600, "night": false, "motion": true}`; its pan/tilt are joints named
+  `pan` and `tilt`.
 - `joints`, `gripper`, `poses`, `actions` and `sensors` are all optional.
 - `id` should stay the same across restarts (the ESP32 firmware uses its MAC address).
 
@@ -166,6 +197,7 @@ Each command has an `id`, which the device copies into its answer:
 | `{"cmd":"stop"}` | stop now and stay stopped | (answer optional) |
 | `{"cmd":"release"}` | the stop is released | (answer optional) |
 | `{"cmd":"ping"}` | heartbeat, every second | none |
+| `{"id":7,"cmd":"snapshot"}` | a camera: one picture | `{"id":7,"ok":true,"width":800,"height":600,"jpeg":"<base64>"}` |
 
 A refusal looks like `{"id":3,"ok":false,"error":"stopped"}`.
 
@@ -174,6 +206,8 @@ A refusal looks like `{"id":3,"ok":false,"error":"stopped"}`.
 - `{"event":"stopped","why":"button"}`
 - `{"event":"log","text":"…"}`
 - `{"event":"state","state":{…}}`
+- `{"event":"motion"}` (also `person`, `button`, `sound`): something it noticed. The server turns it into an event that
+  event jobs can wait for.
 
 ### Rules for a device
 

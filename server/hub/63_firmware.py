@@ -10,12 +10,16 @@
 # Stella can test the new firmware straight away.
 
 ARM_FIRMWARE = EMBED("stellai-arm.ino")  # end of the arm firmware  (build_hub.py puts stellai-arm.ino here)
+CAM_FIRMWARE = EMBED("stellai-cam.ino")  # end of the camera firmware  (build_hub.py puts stellai-cam.ino here)
 ESP32_INDEX = "https://espressif.github.io/arduino-esp32/package_esp32_index.json"
 BOARD_FAMILIES = {          # what people call a board -> (core, fqbn)
     "esp32": ("esp32:esp32", "esp32:esp32:esp32"), "esp32-s3": ("esp32:esp32", "esp32:esp32:esp32s3"),
     "esp32-c3": ("esp32:esp32", "esp32:esp32:esp32c3"), "uno": ("arduino:avr", "arduino:avr:uno"),
     "nano": ("arduino:avr", "arduino:avr:nano"), "mega": ("arduino:avr", "arduino:avr:mega"),
     "pico": ("rp2040:rp2040", "rp2040:rp2040:rpipico"),
+    # cameras (0.52): the AI-Thinker ESP32-CAM, and the Seeed XIAO ESP32-S3 Sense (PSRAM on for the camera)
+    "esp32-cam": ("esp32:esp32", "esp32:esp32:esp32cam"),
+    "xiao-s3": ("esp32:esp32", "esp32:esp32:XIAO_ESP32S3:PSRAM=opi"),
 }
 FIRMWARE_LIBS = {"esp32:esp32": ["ArduinoJson", "ESP32Servo", "Adafruit PWM Servo Driver Library"],
                  "arduino:avr": ["ArduinoJson", "Servo", "Adafruit PWM Servo Driver Library"]}
@@ -269,6 +273,13 @@ def tool_firmware(args):
         p = sketch_write(name, ARM_FIRMWARE)
         return {"saved": os.path.basename(p), "note": "The StellAI arm firmware: edit the JOINTS table, pins and "
                                                       "limits at the top to match the arm."}, f"Started {name} from the arm firmware"
+    if action == "new_camera":
+        name = args.get("name") or "stellai-cam"
+        p = sketch_write(name, CAM_FIRMWARE)
+        return {"saved": os.path.basename(p), "note": "The StellAI camera firmware: pick the board (ESP32-CAM or XIAO "
+                                                      "ESP32-S3 Sense), Wi-Fi name and password, and the optional pan/tilt, "
+                                                      "motion sensor and LED pins at the top. Board for compile/upload: "
+                                                      "esp32-cam or xiao-s3."}, f"Started {name} from the camera firmware"
     if action == "read":
         p = sketch_path(args.get("name") or "")
         if not os.path.exists(p):
@@ -288,7 +299,7 @@ def tool_firmware(args):
         return r, (f"Flashed {args.get('name')} to {r.get('port')}" if r.get("uploaded") else "Didn't flash: compile errors")
     if action == "serial":
         return {"output": serial_read(args.get("port") or "", args.get("seconds") or 5)}, "Read the board's output"
-    raise ValueError("action: list, boards, new_arm, read, write, compile, upload, serial")
+    raise ValueError("action: list, boards, new_arm, new_camera, read, write, compile, upload, serial")
 
 
 def _firmware_ask(name, args):
@@ -300,13 +311,13 @@ APPROVAL_CHECKS.append(_firmware_ask)
 TOOL_FILTERS.append(lambda data, name: feature_on("firmware") if name == "firmware" else True)
 SERVER_TOOLS["firmware"] = (tool_firmware, _fn(
     "firmware", "Write, compile and flash firmware for ESP32/Arduino boards plugged into the server (arduino-cli). "
-                "action: list (sketches), boards (what's plugged in), new_arm (start a sketch from the StellAI arm "
-                "firmware), read, write (name + the WHOLE sketch as code, or document=a chat document), compile "
+                "action: list (sketches), boards (what's plugged in), new_arm / new_camera (start a sketch from the "
+                "StellAI arm or camera firmware), read, write (name + the WHOLE sketch as code, or document=a chat document), compile "
                 "(name + board: esp32, esp32-s3, esp32-c3, uno, nano, mega, pico or an FQBN; read the errors and fix "
                 "them), upload (compiles, then flashes; the user is asked first), serial (what the board prints).",
-    {"action": _p("list | boards | new_arm | read | write | compile | upload | serial"),
+    {"action": _p("list | boards | new_arm | new_camera | read | write | compile | upload | serial"),
      "name": _p("The sketch's name"), "code": _p("For write: the whole .ino"),
-     "document": _p("For write: a chat document holding the sketch"), "board": _p("esp32 (default), uno, nano…"),
+     "document": _p("For write: a chat document holding the sketch"), "board": _p("esp32 (default), esp32-cam, xiao-s3, uno, nano…"),
      "port": _p("For upload/serial: /dev/ttyUSB0, COM3… (optional when one board is plugged in)"),
      "seconds": _p("For serial: how long to listen", "integer")},
     ["action"]))

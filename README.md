@@ -48,6 +48,11 @@ decide.
 Phone app, web chat, Windows app, avatar screens. Same chats, synced live. Search everything you've ever
 talked about, by words or by meaning.
 
+**👀 Eyes, when you want them**
+She looks through your cameras, a screen's webcam or her own home-built ESP32 cameras: "what's this?", "is anyone
+in the workshop?", "tell me if a car pulls in". One picture at a time, nothing recorded, every camera off until you
+turn it on.
+
 **📺 A face and a stage**
 An animated 3D character (bring your own VRoid model) on any TV, tablet or Raspberry Pi. She can put pictures,
 charts, cameras, documents, films and music on any screen in the house.
@@ -84,7 +89,7 @@ finishes, turn the workshop lights off".
 | **Servers** | Proxmox · Uptime Kuma · Forgejo / Gitea · Paperless-ngx · Kiwix |
 | **Making** | OctoPrint · Moonraker (Klipper) · arduino-cli · Blender · FreeCAD · KiCad |
 | **Messages** | ntfy · Matrix · Signal · your own email (IMAP) and calendars (CalDAV) |
-| **Robots** | ESP32 arms · LeRobot SO-100 / SO-101 · ROS 2 |
+| **Robots and cameras** | ESP32 arms and cameras · LeRobot SO-100 / SO-101 · ROS 2 · Frigate |
 
 And they work together: the printer tells you when it's done, a crashed service gets its Proxmox VM offered a
 restart, warranty dates in scanned receipts turn into reminders, and you can approve requests with a "yes" in
@@ -163,7 +168,7 @@ The setup's hardware rating tells you exactly where your machine lands before an
 | [Install on Linux](docs/install-linux.md) · [Proxmox](docs/install-proxmox.md) · [Windows](windows/README.md) | Step by step |
 | [Integrations](docs/integrations.md) | Setting up each service, and who may use what |
 | [Accounts](docs/accounts.md) | Users, passwords, shared screens |
-| [Devices and robot arms](docs/devices.md) | Firmware, wiring, safety, the device protocol |
+| [Devices and robot arms](docs/devices.md) · [Seeing](docs/vision.md) | Firmware, wiring, safety, cameras, the device protocol |
 | [Avatar screen on a Pi / CM5](docs/cm5-display.md) | A dedicated wall screen |
 | [Mocap Trainer S link](docs/mocap-link.md) · [App intents](docs/app-intents.md) | For other apps |
 | [Server API](docs/api.md) | Every address the server answers |

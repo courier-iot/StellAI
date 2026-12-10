@@ -18,7 +18,7 @@
 # the 3D Modeler in 68_makers.)
 
 # ---- who may use what ------------------------------------------------------------------------------------------------
-OWNER_ONLY |= {"proxmox", "forge", "firmware", "paperless", "photos_library", "notify_phone"}
+OWNER_ONLY |= {"proxmox", "forge", "firmware", "paperless", "photos_library", "notify_phone", "look_at_camera"}
 KID_TOOLS |= {"media", "offline_library", "mqtt", "house_devices"}
 GUEST_TOOLS |= {"media", "mqtt", "house_devices"}
 

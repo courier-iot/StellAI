@@ -8,7 +8,8 @@
 # the workshop lights off"; "when the front door opens after 22:00, tell me").
 JOB_REPEATS = ("once", "minutes", "hourly", "daily", "weekdays", "weekly", "event")
 JOB_KINDS = ("ask", "action", "notify")       # Stella works on a request / one tool, straight / just a message
-EVENT_KINDS = ("device", "print", "monitor")  # a device changes, a print ends, a service goes down or comes back
+EVENT_KINDS = ("device", "print", "monitor", "camera")  # a device changes, a print ends, a service goes down or comes
+# back, a camera notices something (its motion sensor; Frigate: person, car, dog…)
 EVERY_MIN, EVERY_MAX = 5, 720                  # minutes
 NO_SCHEDULED_TOOLS = {"schedule_job", "move_stella", "firmware", "estop", "estop_release"}
 JOBS_MAX = 30
@@ -127,6 +128,15 @@ def job_save(data):
         job["every"] = every
     if rep == "event":
         job["on"] = _check_on(data.get("on") if "on" in data else job.get("on"))
+    if "look" in data:                    # 0.52: take a look first, and only go on if it's there
+        lk = data.get("look")
+        if lk:
+            if not isinstance(lk, dict) or not str(lk.get("for") or "").strip():
+                raise ValueError("look is {camera, for}: what to look for, e.g. a person")
+            job["look"] = {"camera": " ".join(str(lk.get("camera") or "").split())[:40],
+                           "for": " ".join(str(lk["for"]).split())[:120]}
+        else:
+            job.pop("look", None)
     tm = str(data.get("time") or job.get("time") or "08:00").strip()
     m = re.fullmatch(r"(\d{1,2}):(\d{2})\s*([ap]\.?m\.?)?", tm, re.I)
     if not m:
@@ -164,7 +174,7 @@ def _check_on(on):
         raise ValueError("an event job needs on: {kind, name, state}")
     kind = str(on.get("kind") or "").lower()
     if kind not in EVENT_KINDS:
-        raise ValueError("on.kind is device, print or monitor")
+        raise ValueError("on.kind is device, print, monitor or camera")
     out = {"kind": kind, "name": " ".join(str(on.get("name") or "").split())[:80],
            "state": " ".join(str(on.get("state") or "").split()).lower()[:40]}
     for k in ("after", "before"):
@@ -187,7 +197,8 @@ def _in_window(on, now=None):
 STATE_WORDS = {"on": {"on", "open", "opened", "detected", "true", "home", "unlocked", "playing"},
                "off": {"off", "closed", "clear", "false", "away", "locked", "idle"},
                "open": {"open", "opened", "on", "unlocked"}, "closed": {"closed", "off", "locked"},
-               "finished": {"finished", "done", "complete"}, "failed": {"failed", "error"}}
+               "finished": {"finished", "done", "complete"}, "failed": {"failed", "error"},
+               "motion": {"motion", "person", "car", "dog", "cat", "bird"}, "animal": {"dog", "cat", "bird", "horse"}}
 
 
 def job_matches(on, kind, name, state, now=None):
@@ -222,7 +233,10 @@ def run_job_direct(job, why=""):
     """An action job runs its one tool straight away (no AI in between); a notify job just sends its message."""
     if job.get("kind") == "notify":
         text = job["prompt"] + (f" ({why})" if why else "")
-        alert_add(job["name"], text, kind="job")
+        if job.get("_picture"):
+            alert_with_picture(job["name"], text, job["_picture"], kind="job")
+        else:
+            alert_add(job["name"], text, kind="job")
         return text
     name, targs = job["tool"], job.get("tool_args") or {}
     if name not in SERVER_TOOLS:
@@ -279,6 +293,21 @@ def run_job(jid, name="Stella", why=""):
         if job["id"] in JOBS["running"]:
             raise ValueError("that job is already running")
         JOBS["running"].add(job["id"])
+    if job.get("look"):                    # 0.52: look first; nothing happens unless it's there
+        try:
+            seen, said, jpeg = look_for(job["look"].get("camera") or "", job["look"]["for"])
+        except Exception as e:   # noqa: BLE001
+            seen, said, jpeg = False, "couldn't look: " + str(e)[:150], None
+        if not seen:
+            items = jobs_list()
+            for j in items:
+                if j["id"] == job["id"]:
+                    j.update(last_run=int(time.time() * 1000), last_result="looked: " + said[:160])
+            _jobs_save(items)
+            JOBS["running"].discard(job["id"])
+            return "looked: " + said
+        why = (why + "; " if why else "") + said
+        job = dict(job, _picture=jpeg)
     if job.get("kind") in ("action", "notify"):
         try:
             try:
@@ -401,8 +430,9 @@ SERVER_TOOLS["schedule_job"] = (tool_schedule_job, _fn(
     "request (a morning summary, checking builds); kind=action: one of your tools runs straight away, no AI (tool + "
     "tool_args, e.g. 'turn the desk plug off at 23:00'); kind=notify: just a message (text). When: in ('20 minutes'), "
     "or repeat (once+date+time, minutes+every, hourly, daily, weekdays, weekly+weekday, event+on). Events: on={kind: "
-    "device|print|monitor, name, state (on/off/open/closed/finished/failed/down/up), after/before (22:00)}. For a "
-    "plain reminder use set_reminder instead.",
+    "device|print|monitor|camera, name, state (on/off/open/closed/finished/failed/down/up/motion/person…), "
+    "after/before (22:00)}. look={camera, for}: take a picture first and only go on if it shows that ('a person', 'the "
+    "print come loose'). For a plain reminder use set_reminder instead.",
     {"action": _p("add (default), list, remove or run"),
      "name": _p("Short name, e.g. Morning briefing"),
      "kind": {"type": "string", "enum": list(JOB_KINDS), "description": "ask (default), action or notify"},
@@ -416,6 +446,7 @@ SERVER_TOOLS["schedule_job"] = (tool_schedule_job, _fn(
      "weekday": _p("For weekly: monday … sunday"),
      "date": _p("For once: YYYY-MM-DD"),
      "on": {"type": "object", "description": "For event: {kind, name, state, after, before}"},
+     "look": {"type": "object", "description": "Optional: {camera, for}: look first, go on only if it's there"},
      "job": _p("For remove/run: its name or id")}, ["action"]))
 TOOL_GROUPS["jobs"] = ["schedule_job"]
 TOOL_TRIGGERS["jobs"] = re.compile(

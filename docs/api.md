@@ -88,6 +88,10 @@ This list is made by `python3 server/stellai_hub.py --list-routes`; the tests fa
 | POST | `/cameras` | API key |
 | POST | `/announce` | API key |
 | POST | `/avatar/wake` | API key |
+| GET | `/cameras` | API key |
+| POST | `/cameras/device` | API key |
+| POST | `/screens/hello` | API key |
+| POST | `/screens/look/([0-9a-f]{12})` | API key |
 | GET | `/people` | API key |
 | POST | `/people` | API key |
 | DELETE | `/people/([0-9a-f]{8})` | API key |

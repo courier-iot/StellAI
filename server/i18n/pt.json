@@ -593,5 +593,11 @@
  "Start Stella": "Iniciar a Stella",
  "Stop Stella": "Parar a Stella",
  "Quit (Stella keeps running)": "Sair (a Stella continua rodando)",
- "StellAI is still here: the star in the tray brings the window back.": "O StellAI continua aqui: a estrela na bandeja traz a janela de volta."
+ "StellAI is still here: the star in the tray brings the window back.": "O StellAI continua aqui: a estrela na bandeja traz a janela de volta.",
+ "is looking": "está olhando",
+ "Camera:": "Câmera:",
+ "turns": "gira",
+ "motion sensor": "sensor de movimento",
+ "Room": "Cômodo",
+ "No StellAI cameras connected.": "Nenhuma câmera StellAI conectada."
 }

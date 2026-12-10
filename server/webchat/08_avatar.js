@@ -158,6 +158,7 @@ async function pollAvatarEvents() {
         if (ev.state === "announce") { avatarCaption(ev.text, "stella"); SPEAK.enabled = true; SPEAK.cancel(); SPEAK.say(ev.text); }
         else briefingStart(ev.sections || []);
       } else if (ev.state === "show" || ev.state === "show_end" || ev.state === "media") { screenShowEvent(ev, r.now); }
+      else if (ev.state === "look") { if (!r.now || !ev.ts || r.now - ev.ts < 15) screenLook(ev); }
       else if (ev.state === "estop") { hwStopShow(ev.text === "on"); }
       else if (ev.state === "idle") { AV.remote = null; }
       else if (ev.state === "gesture") { AV.avatar && AV.avatar.queue && AV.avatar.queue(ev.text); }

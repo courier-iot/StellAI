@@ -208,6 +208,9 @@ async function openHardware() {
     <label class="sub" style="display:block;margin-top:10px">Safety sensors: the arms stop and stay still while one is on (device names or Home Assistant entity ids, comma-separated)</label>
     <input id="hwSafety" placeholder="Workshop motion, binary_sensor.workshop_door" value="${esc((r.safety_sensors || []).join(", "))}">
     ${r.safety_blocked_by ? `<div class="sub" style="color:#ffb020">${T("Holding still:")} ${esc(r.safety_blocked_by)}</div>` : ""}
+    <h3 class="hud" style="margin-top:12px">Cameras</h3>
+    <p class="sub">StellAI cameras (firmware/stellai-cam) show up here when they connect. Each one is off until you turn it on; then ${esc(NAME())} can look through it when you ask, and watch for motion in your jobs.</p>
+    <div id="hwCams" class="list"><p class="sub">…</p></div>
     <div class="btns"><button id="close">Close</button>${r.estop ? `<button class="primary" id="hwRel">Release the stop</button>` : `<button class="primary" id="hwStopNow" style="background:#d81f2a">STOP everything</button>`}</div>`);
   const q = s => d.querySelector(s);
   q("#close").onclick = () => d.remove();
@@ -254,6 +257,16 @@ async function openHardware() {
   q("#hwAdd").onclick = async () => { try { await api("/peripherals/connect", { method: "POST", json: { address: q("#hwAddr").value.trim() } }); d.remove(); openHardware(); } catch (e) { alertBox(e.message); } };
   q("#hwCap").oninput = () => { q("#hwCapV").textContent = q("#hwCap").value; };
   q("#hwCap").onchange = () => api("/peripherals/settings", { method: "POST", json: { speed_cap: +q("#hwCap").value } }).catch(e => alertBox(e.message));
+  const drawCams = async () => {
+    const box = q("#hwCams"); if (!box) return;
+    const cams = ((await api("/cameras").catch(() => ({ cameras: [] }))).cameras || []).filter(c => c.source === "device");
+    box.innerHTML = cams.length ? cams.map(c => `<div class="row" style="gap:6px;flex-wrap:wrap"><label style="display:flex;gap:6px;align-items:center;flex:1"><input type="checkbox" data-cam="${esc(c.device)}" style="width:auto" ${c.on ? "checked" : ""}><b>${esc(c.name)}</b>
+      <span class="sub">${c.turns ? T("turns") + " · " : ""}${c.motion ? T("motion sensor") : ""}</span></label><input data-camroom="${esc(c.device)}" placeholder="${T("Room")}" value="${esc(c.room || "")}" style="width:140px"></div>`).join("")
+      : `<p class="sub">${T("No StellAI cameras connected.")}</p>`;
+    box.querySelectorAll("[data-cam]").forEach(el => el.onchange = () => api("/cameras/device", { method: "POST", json: { device: el.dataset.cam, on: el.checked } }).catch(e => alertBox(e.message)));
+    box.querySelectorAll("[data-camroom]").forEach(el => el.onchange = () => api("/cameras/device", { method: "POST", json: { device: el.dataset.camroom, room: el.value.trim() } }).catch(e => alertBox(e.message)));
+  };
+  drawCams();
   q("#hwSafety").onchange = () => api("/peripherals/settings", { method: "POST", json: { safety_sensors: q("#hwSafety").value.split(",").map(x => x.trim()).filter(Boolean) } }).then(() => notice(T("Saved."))).catch(e => alertBox(e.message));
   q("#hwAuto").onchange = () => api("/peripherals/settings", { method: "POST", json: { auto_usb: q("#hwAuto").checked } }).catch(e => alertBox(e.message));
   if (q("#hwRel")) q("#hwRel").onclick = async () => { if (!confirm(T("Release the emergency stop? Make sure nothing and no one is in the arm's way."))) return;

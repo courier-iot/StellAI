@@ -593,5 +593,11 @@
  "Start Stella": "启动 Stella",
  "Stop Stella": "停止 Stella",
  "Quit (Stella keeps running)": "退出（Stella 继续运行）",
- "StellAI is still here: the star in the tray brings the window back.": "StellAI 还在运行：点击托盘里的星星即可重新打开窗口。"
+ "StellAI is still here: the star in the tray brings the window back.": "StellAI 还在运行：点击托盘里的星星即可重新打开窗口。",
+ "is looking": "正在看",
+ "Camera:": "摄像头：",
+ "turns": "可转动",
+ "motion sensor": "运动传感器",
+ "Room": "房间",
+ "No StellAI cameras connected.": "没有已连接的 StellAI 摄像头。"
 }

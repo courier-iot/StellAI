@@ -785,7 +785,7 @@ class AvatarBus:
     def post(self, ev):
         state = str(ev.get("state", ""))
         if state not in ("idle", "listening", "thinking", "talking", "reply", "gesture", "announce", "briefing",
-                         "show", "show_end", "estop", "media"):
+                         "show", "show_end", "estop", "media", "look"):
             raise ValueError("unknown state")
         with self.lock:
             self.seq += 1

@@ -2,6 +2,29 @@
 
 Newest first. What's still open is in [TODO.md](TODO.md).
 
+## 0.52.0
+
+**Added**
+- **Stella can see** (docs/vision.md): every camera in one place (Home, Frigate, StellAI cameras, screens); one picture at a time, read by the vision model, never video, nothing recorded.
+- **StellAI cameras**: cameras are devices now, like the arms.
+  - `firmware/stellai-cam` for the ESP32-CAM and the XIAO ESP32-S3 Sense: pictures only when the server asks (the LED lights while it's taken), optional pan/tilt servos, PIR motion sensor and IR light.
+  - Stella can start and flash it herself (firmware tool: `new_camera`, boards `esp32-cam` and `xiao-s3`; flashing asks first).
+  - Off until you turn each one on (Settings → Hardware → Cameras), with a room.
+- **Screens with eyes**: an avatar screen with a camera can let Stella look through it (its own settings; a sign shows while she looks; one picture, then the camera is off again).
+- **"What's this?"**: the camera of the screen you're talking to, or that room's camera.
+- **Aiming**: "turn the workshop camera left", "look at the door": left/right/up/down/center or a pose, within limits, held by the emergency stop.
+- **Watching**: a camera's motion sensor and everything Frigate detects (person, car, dog…) are events. Jobs can **look first** (`look: {camera, for}`) and only go on if it's there; message jobs send the picture.
+- **Camera simulator**: `tools/stellai_camera_sim.py` (pan/tilt, motion sensor, your own picture).
+- TODO.md: the plan for 0.53 (seeing arm), 0.54 (household) and a future "rich accessibility update" with the usual homelab programs.
+
+**Changed**
+- The camera tool (`look_at_camera`) covers every camera, takes "here" and can aim. Owner only.
+- A pan/tilt camera is never taken for a robot arm.
+- Device messages can be a few megabytes long (a picture).
+
+**Removed**
+- Nothing.
+
 ## 0.51.1
 
 **Added**
