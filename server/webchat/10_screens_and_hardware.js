@@ -230,7 +230,8 @@ async function openHardware() {
       ${x.connected && info.gripper ? `<div class="btns" style="justify-content:flex-start;margin-top:6px"><button class="ghost" data-g="open">Open gripper</button><button class="ghost" data-g="close">Close gripper</button></div>` : ""}
       ${x.connected && (info.joints || []).length ? `<div class="btns" style="justify-content:flex-start;flex-wrap:wrap;margin-top:6px"><button class="ghost" data-home>Home</button>
         ${Object.keys(x.poses || {}).map(p => `<button class="ghost" data-pose="${esc(p)}" data-notr>${esc(p)}</button>`).join("")}
-        <input data-pname placeholder="Pose name" style="width:120px"><button class="ghost" data-psave>Save this pose</button></div>` : ""}
+        <input data-pname placeholder="Pose name" style="width:120px"><button class="ghost" data-psave>Save this pose</button>
+        ${x.kind !== "camera" ? `<button class="ghost" data-teach>${icon("eye")}Teach the camera</button>` : ""}</div>` : ""}
       <div class="btns" style="justify-content:flex-start;margin-top:6px"><button class="ghost" data-save>Save limits</button><button class="ghost" data-forget>Forget</button></div>`;
     const cq = s => card.querySelector(s), cqa = s => card.querySelectorAll(s);
     const base = `/peripherals/${x.id}`;
@@ -246,6 +247,7 @@ async function openHardware() {
       const joints = {}; cqa("input[data-j]").forEach(sl => joints[sl.dataset.j] = +sl.value);
       try { await api(base, { method: "POST", json: { poses: { ...(x.poses || {}), [name]: joints } } }); d.remove(); openHardware(); } catch (e) { alertBox(e.message); }
     };
+    if (cq("[data-teach]")) cq("[data-teach]").onclick = () => openArmEyes(x);
     cq("[data-save]").onclick = async () => {
       const limits = {}; cqa("input[data-lo]").forEach(i => { limits[i.dataset.lo] = [+i.value, +cq(`[data-hi="${i.dataset.lo}"]`).value]; });
       try { await api(base, { method: "POST", json: { limits } }); notice(T("Saved.")); } catch (e) { alertBox(e.message); }

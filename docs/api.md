@@ -50,6 +50,10 @@ This list is made by `python3 server/stellai_hub.py --list-routes`; the tests fa
 | POST | `/peripherals/settings` | API key |
 | POST | `/peripherals/([a-z0-9-]{1,40})` | API key |
 | POST | `/peripherals/([a-z0-9-]{1,40})/(move|grip|home|state)` | API key |
+| GET | `/arms/([a-z0-9-]{1,40})/vision` | API key |
+| POST | `/arms/([a-z0-9-]{1,40})/vision` | API key |
+| GET | `/arms/([a-z0-9-]{1,40})/overhead\.jpg` | API key |
+| POST | `/arms/([a-z0-9-]{1,40})/spot` | API key |
 | GET | `/game` | API key |
 | POST | `/game` | API key |
 | GET | `/private` | API key |

@@ -149,6 +149,8 @@ def serve(conn, arm, name, watchdog=3.0):
                 if mid:
                     send({"id": mid, "ok": True})
             elif cmd == "release":
+                if hasattr(arm, "release"):        # a real arm may need waking after an emergency stop
+                    arm.release()
                 arm.stopped = False
                 if mid:
                     send({"id": mid, "ok": True})

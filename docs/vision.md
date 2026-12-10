@@ -36,6 +36,12 @@ she takes a picture, checks for what you described, and only goes on if it's the
 
 Each event job runs at most once a minute, and only within its time window, if it has one.
 
+## The seeing arm
+
+A robot arm can have two cameras of its own: one above the desk that finds things, one on the gripper that lines up
+the grab. "Pick up the red screwdriver and put it in the blue box." Setting it up is in
+[docs/devices.md](devices.md#picking-things-up-by-sight).
+
 ## Frigate
 
 [Frigate](https://frigate.video) is a free security-camera system for your own server: it records your cameras and runs

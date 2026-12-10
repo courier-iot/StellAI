@@ -111,15 +111,52 @@ A Wi-Fi arm needs none of this: just add it by address.
 
 ## A commercial arm
 
-Commercial arms (myCobot, uFactory xArm/Lite 6, a LeRobot SO-100/SO-101 with its Python tools) talk to their own
-SDK. A small **bridge** program turns that into the StellAI protocol:
+Commercial arms talk to their own SDK. A small **bridge** program, run on any computer next to the arm, turns that
+into the StellAI protocol. Then add `that-computer:7777` in Settings → Hardware, and the arm gets the same limits, speed
+cap, poses, emergency stop and teach mode as any other.
 
-1. Copy `tools/stellai_device_sim.py`.
-2. Replace the four methods marked `BRIDGE` (move, set the gripper, stop, is it moving) with calls to the arm's SDK.
-3. Set the joints' names and limits.
-4. Run it on any computer next to the arm, and add `that-computer:7777` in Settings → Hardware.
+| Arm | Bridge | Needs |
+|---|---|---|
+| **LeRobot SO-100 / SO-101** | `tools/stellai_lerobot_bridge.py --port /dev/ttyACM0 --id my_arm` | `pip install "lerobot[feetech]"`, calibrated with LeRobot first |
+| **Elephant Robotics myCobot 280 / 320** (also mechArm; myPalletizer with `--joints 4`) | `tools/stellai_mycobot_bridge.py --port /dev/ttyUSB0 [--model 320]` | `pip install pymycobot` |
+| **UFACTORY xArm 5 / 6 / 7, Lite 6** | `tools/stellai_xarm_bridge.py --ip 192.168.1.185 --model lite6` | `pip install xarm-python-sdk`; the control box on the network |
+| **Anything with ROS 2** (MoveIt or a joint trajectory controller) | `tools/stellai_ros2_bridge.py` | a sourced ROS 2 install |
+| Anything else | copy `tools/stellai_device_sim.py` and replace the four methods marked `BRIDGE` | the arm's SDK |
 
-The arm then gets the same limits, speed cap, poses and emergency stop as any other.
+The xArm and Lite 6 are strong, fast arms: keep the speed cap low while you try things, and add a safety sensor for
+the space around them.
+
+## Picking things up by sight
+
+Since 0.53, an arm can use two cameras: one **above the desk** finds things, one **on the gripper** lines up the grab
+and checks it's holding it. "Pick up the red screwdriver", "put it in the blue box", "is the multimeter on the desk?".
+
+| Camera | What to use |
+|---|---|
+| Above the desk | any of Stella's cameras that sees the whole area: a StellAI camera on a shelf or a clamp, a webcam screen, a Home camera |
+| On the gripper (optional, recommended) | a **Seeed XIAO ESP32-S3 Sense** with `firmware/stellai-cam` (21 × 17 mm, fits on most grippers); an ESP32-CAM if there's room |
+
+Without a gripper camera she grabs where the taught spots say, which is usually close but not exact. With one, she
+nudges the arm until the thing is in the middle of the gripper's picture first, and afterwards checks she's holding it
+(and says so plainly if she isn't).
+
+**Teach it once** (Settings → Hardware → the arm → **Teach the camera**):
+
+1. Choose the camera above the desk and the one on the gripper. Turn them on first under Cameras.
+2. Move the arm with the sliders until the gripper is just above the desk, and click where the gripper is in the
+   picture. Do that for 4 to 9 spots spread over the area it should reach (a 3 × 3 grid is ideal).
+3. From the last spot, lower the arm until the gripper touches the desk, and press **Save down**.
+4. "Joint that reaches forward" is the joint that moves the gripper away from the base (usually the shoulder).
+
+Click a dot to remove that spot; **Start over** clears them (the cameras stay chosen). Move the camera above the
+desk, and you'll need to teach it again. The health check says when the teaching is thin or a camera is off.
+
+How it works: the camera above finds the thing (the vision model answers with a place in the picture); the taught
+spots around that place are blended into where the arm should hover; the gripper camera then measures how the picture
+moves when the arm turns, and corrects in a few small steps. Between pictures a quick tracker (numpy and Pillow on the
+server) follows the thing, so only the first look needs the vision model. Everything goes through the arm's limits,
+the speed cap, the emergency stop and the safety sensors, as always. Things far outside the taught area are refused
+rather than guessed.
 
 ## Try it without hardware
 

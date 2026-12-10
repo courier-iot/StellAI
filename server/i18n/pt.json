@@ -599,5 +599,20 @@
  "turns": "gira",
  "motion sensor": "sensor de movimento",
  "Room": "Cômodo",
- "No StellAI cameras connected.": "Nenhuma câmera StellAI conectada."
+ "No StellAI cameras connected.": "Nenhuma câmera StellAI conectada.",
+ "Teach the camera": "Ensinar a câmera",
+ "Camera above the desk": "Câmera acima da mesa",
+ "Camera on the gripper": "Câmera na garra",
+ "Joint that reaches forward": "Articulação que avança",
+ "Check the grip with the gripper camera": "Verificar a pegada com a câmera da garra",
+ "New picture": "Nova foto",
+ "Save down": "Salvar abaixo",
+ "Start over": "Recomeçar",
+ "spots taught": "pontos ensinados",
+ "down is taught": "abaixo ensinado",
+ "down not taught yet": "abaixo ainda não ensinado",
+ "Spot saved.": "Ponto salvo.",
+ "None": "Nenhuma",
+ "Remove": "Remover",
+ "Done": "Pronto"
 }

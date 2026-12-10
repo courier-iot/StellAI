@@ -627,10 +627,15 @@ def tool_arm(args):
     if action in ("grip", "open", "close"):
         v = args.get("value") if action == "grip" else action
         return arm_grip(link, "close" if v is None and action == "grip" else v), f"{name}: gripper {action}"
+    if action in ("find", "pick", "place"):
+        what = " ".join(str(args.get("what") or "").split())[:80]
+        if not what:
+            raise ValueError("what should I look for?")
+        return {"find": arm_find, "pick": arm_pick, "place": arm_place}[action](link, what)
     if action == "stop":
         estop("Stella")
         return {"stopped": True, "note": "Only a person can release the stop."}, "Stopped every device"
-    raise ValueError("action: state, move, pose, home, save_pose, grip, open, close, stop")
+    raise ValueError("action: state, move, pose, home, save_pose, grip, open, close, find, pick, place, stop")
 
 
 def tool_device(args):
@@ -659,6 +664,11 @@ def tool_device(args):
         r = link.send("action", timeout=10, name=a["name"], params={k: params[k] for k in params if k in a["params"]})
         timeline_add("device", f"{link.info['name']}: {a['name']}", json.dumps(params)[:200])
         return {k: v for k, v in r.items() if k not in ("id",)}, f"{link.info['name']}: {a['name']}"
+    if action in ("find", "pick", "place"):
+        what = " ".join(str(args.get("what") or "").split())[:80]
+        if not what:
+            raise ValueError("what should I look for?")
+        return {"find": arm_find, "pick": arm_pick, "place": arm_place}[action](link, what)
     if action == "stop":
         estop("Stella")
         return {"stopped": True, "note": "Only a person can release the stop."}, "Stopped every device"
@@ -706,8 +716,12 @@ SERVER_TOOLS["arm"] = (tool_arm, _fn(
     "arm", "Control a connected robot arm and its gripper. action: state (where it is, its joints, limits and "
            "poses), move (joints={name: angle}, optional speed % and relative=true for small nudges), pose (a named "
            "pose), home, save_pose (remember where it is now as pose=name), grip (value), open, close, stop "
-           "(emergency stop of every device; only a person can release it). Moves are kept within each joint's limits.",
-    {"action": _p("state | move | pose | home | save_pose | grip | open | close | stop"),
+           "(emergency stop of every device; only a person can release it), find (what=a thing: is it on the desk, can I "
+           "reach it), pick (what=a thing: find it with the camera above the desk, line up with the wrist camera, grab "
+           "it and check), place (what=where to put what it's holding, e.g. 'the blue box'). Moves are kept within each "
+           "joint's limits.",
+    {"action": _p("state | move | pose | home | save_pose | grip | open | close | find | pick | place | stop"),
+     "what": _p("For find/pick: the thing, described ('the red screwdriver'); for place: where ('the blue box')"),
      "device": _p("Which arm, when there's more than one"),
      "joints": {"type": "object", "description": "For move: {joint name: angle}", "additionalProperties": {"type": "number"}},
      "relative": _p("For move: angles are changes from where it is now", "boolean"),
@@ -723,7 +737,7 @@ SERVER_TOOLS["device"] = (tool_device, _fn(
 CHANGING_TOOLS.update({"arm", "device"})
 TOOL_GROUPS["devices"] = ["arm", "device"]
 TOOL_TRIGGERS["devices"] = re.compile(r"\b(arm|gripper|grab|grip|claw|pick (it )?up|put (it )?down|robot|servo|joint|"
-                                      r"device|sensor|esp32|arduino|pose)\b", re.I)
+                                      r"device|sensor|esp32|arduino|pose|put it (in|on|back)|place it|mycobot|xarm)\b", re.I)
 
 
 def _devices_doctor(add):

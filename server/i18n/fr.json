@@ -599,5 +599,20 @@
  "turns": "pivote",
  "motion sensor": "détecteur de mouvement",
  "Room": "Pièce",
- "No StellAI cameras connected.": "Aucune caméra StellAI connectée."
+ "No StellAI cameras connected.": "Aucune caméra StellAI connectée.",
+ "Teach the camera": "Apprendre la caméra",
+ "Camera above the desk": "Caméra au-dessus du bureau",
+ "Camera on the gripper": "Caméra sur la pince",
+ "Joint that reaches forward": "Articulation qui avance",
+ "Check the grip with the gripper camera": "Vérifier la prise avec la caméra de la pince",
+ "New picture": "Nouvelle photo",
+ "Save down": "Enregistrer le bas",
+ "Start over": "Recommencer",
+ "spots taught": "points appris",
+ "down is taught": "bas appris",
+ "down not taught yet": "bas pas encore appris",
+ "Spot saved.": "Point enregistré.",
+ "None": "Aucune",
+ "Remove": "Retirer",
+ "Done": "Terminé"
 }

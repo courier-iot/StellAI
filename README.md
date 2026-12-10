@@ -69,8 +69,9 @@ Code with you, run Python, read GitHub build logs and open pull requests. Design
 precise parts in FreeCAD, circuit boards in KiCad, then 3D-print them.
 
 **🤖 Move things**
-Drive robot arms: a home-made ESP32 arm, a LeRobot SO-101 or any ROS 2 arm, with an emergency stop on every screen
-and safety sensors that freeze the arms when someone walks in.
+Drive robot arms: a home-made ESP32 arm, a LeRobot SO-101, a myCobot, an xArm or Lite 6, or any ROS 2 arm, with an
+emergency stop on every screen and safety sensors that freeze the arms when someone walks in. Give an arm a camera
+above the desk and a tiny one on its gripper, and she picks things up by sight: "put the red screwdriver in the box".
 
 **⏰ Work while you're away**
 Reminders, morning briefings, background jobs, "in 20 minutes…", "every 15 minutes…", and "when the print
@@ -89,7 +90,7 @@ finishes, turn the workshop lights off".
 | **Servers** | Proxmox · Uptime Kuma · Forgejo / Gitea · Paperless-ngx · Kiwix |
 | **Making** | OctoPrint · Moonraker (Klipper) · arduino-cli · Blender · FreeCAD · KiCad |
 | **Messages** | ntfy · Matrix · Signal · your own email (IMAP) and calendars (CalDAV) |
-| **Robots and cameras** | ESP32 arms and cameras · LeRobot SO-100 / SO-101 · ROS 2 · Frigate |
+| **Robots and cameras** | ESP32 arms and cameras · LeRobot SO-100 / SO-101 · myCobot · xArm / Lite 6 · ROS 2 · Frigate |
 
 And they work together: the printer tells you when it's done, a crashed service gets its Proxmox VM offered a
 restart, warranty dates in scanned receipts turn into reminders, and you can approve requests with a "yes" in

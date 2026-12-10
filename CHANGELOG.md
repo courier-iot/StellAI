@@ -2,6 +2,32 @@
 
 Newest first. What's still open is in [TODO.md](TODO.md).
 
+## 0.53.0
+
+**Added**
+- **The seeing arm** (docs/devices.md, "Picking things up by sight"): "pick up the red screwdriver", "put it in the blue box", "is the multimeter on the desk?".
+  - A camera above the desk finds the thing; a camera on the gripper lines up the grab, then checks she's really holding it (and says so plainly when she isn't).
+  - The arm tool has three new actions: `find`, `pick` and `place`.
+  - **Teach the camera** (Settings → Hardware → the arm): choose the two cameras, click where the gripper is in the picture at 4–9 spots, save how far down the desk is. Between spots the arm's angles are blended; far outside them she says so instead of guessing.
+  - The gripper camera measures how the picture moves per degree, then corrects in a few small steps.
+  - A quick tracker (numpy and Pillow, already on the server) follows the thing between pictures, so only the first look needs the vision model.
+  - The health check rates each arm's teaching and says when a camera is off.
+- **Gripper camera**: a XIAO ESP32-S3 Sense running the stellai-cam firmware, linked to the arm in its settings (no new firmware needed).
+- **Bridges for myCobot and xArm**:
+  - `tools/stellai_mycobot_bridge.py`: myCobot 280 / 320, mechArm, myPalletizer.
+  - `tools/stellai_xarm_bridge.py`: xArm 5 / 6 / 7 and Lite 6.
+  - Both have teach mode and use the arm's own emergency stop.
+  - Shared base: `tools/stellai_sdk_arm.py`.
+- Routes `/arms/<id>/vision`, `/arms/<id>/overhead.jpg` and `/arms/<id>/spot`.
+
+**Changed**
+- Releasing the emergency stop also wakes a bridge's arm, when the arm needs that (the xArm does).
+- "Put it in…" and "place it…" bring up the arm tool.
+- README and docs/devices.md list every ready bridge in one table.
+
+**Removed**
+- Nothing.
+
 ## 0.52.0
 
 **Added**

@@ -5,12 +5,6 @@ Effort is a rough guide: **S** about an hour, **M** an afternoon, **L** a day or
 
 ## Up next
 
-- [ ] **0.53: Seeing arm** (L)
-  - A camera above the desk finds things; a camera on the wrist lines up the grab and checks she's holding it.
-  - A one-time calibration (the arm visits a few spots; camera positions are matched to arm positions).
-  - A small fast object detector for "is it centred yet?", so only "which one is it?" needs the big vision model.
-  - Camera support in the ESP32 arm firmware (a XIAO ESP32-S3 Sense on the gripper).
-  - Ready bridges for myCobot and uFactory xArm / Lite 6 (LeRobot SO-100/101 and ROS 2 are done).
 - [ ] **0.54: Smarter household** (M)
   - Kiosk / guest mode: a locked-down screen (a shop or front desk) that keeps Stella's personality and may remember
     customers, kept apart from your own memory.
@@ -45,6 +39,8 @@ Built and tested against stand-ins, not yet tried for real:
 - [ ] **Accounts** (0.49): signing in on the phone, web chat and Windows app; "Sign-in required"; a shared TV screen.
 - [ ] **Seeing** (0.52): a StellAI camera (ESP32-CAM or XIAO S3 Sense) flashed and connected; pan/tilt and the
   motion sensor; a screen's camera for "what's this?"; a watching job with Frigate.
+- [ ] **Seeing arm** (0.53): teaching the camera on a real desk; a XIAO S3 Sense on the gripper; pick and place with the
+  vision model on the T4; the myCobot and xArm / Lite 6 bridges with real arms.
 - [ ] **Updates and backups** (0.51): the first signed Windows update; a restore that brings sign-ins and integrations
   back; the tray icon on Mint.
 - [ ] **Screens and hardware** (0.45): a TV showing a chart, the dashboard and a camera; the ESP32 arm over USB and

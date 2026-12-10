@@ -599,5 +599,20 @@
  "turns": "首振り",
  "motion sensor": "人感センサー",
  "Room": "部屋",
- "No StellAI cameras connected.": "接続中の StellAI カメラはありません。"
+ "No StellAI cameras connected.": "接続中の StellAI カメラはありません。",
+ "Teach the camera": "カメラを教える",
+ "Camera above the desk": "机の上のカメラ",
+ "Camera on the gripper": "グリッパーのカメラ",
+ "Joint that reaches forward": "前に伸びる関節",
+ "Check the grip with the gripper camera": "グリッパーのカメラでつかみを確認",
+ "New picture": "新しい写真",
+ "Save down": "下を保存",
+ "Start over": "やり直す",
+ "spots taught": "か所を教えました",
+ "down is taught": "下も教えました",
+ "down not taught yet": "下はまだです",
+ "Spot saved.": "保存しました。",
+ "None": "なし",
+ "Remove": "削除",
+ "Done": "完了"
 }

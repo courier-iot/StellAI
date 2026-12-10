@@ -599,5 +599,20 @@
  "turns": "dreht sich",
  "motion sensor": "Bewegungsmelder",
  "Room": "Raum",
- "No StellAI cameras connected.": "Keine StellAI-Kameras verbunden."
+ "No StellAI cameras connected.": "Keine StellAI-Kameras verbunden.",
+ "Teach the camera": "Kamera anlernen",
+ "Camera above the desk": "Kamera über dem Tisch",
+ "Camera on the gripper": "Kamera am Greifer",
+ "Joint that reaches forward": "Gelenk, das nach vorne reicht",
+ "Check the grip with the gripper camera": "Griff mit der Greiferkamera prüfen",
+ "New picture": "Neues Bild",
+ "Save down": "Unten speichern",
+ "Start over": "Neu anfangen",
+ "spots taught": "Punkte angelernt",
+ "down is taught": "unten angelernt",
+ "down not taught yet": "unten noch nicht angelernt",
+ "Spot saved.": "Punkt gespeichert.",
+ "None": "Keine",
+ "Remove": "Entfernen",
+ "Done": "Fertig"
 }

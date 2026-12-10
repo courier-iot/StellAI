@@ -599,5 +599,20 @@
  "turns": "可转动",
  "motion sensor": "运动传感器",
  "Room": "房间",
- "No StellAI cameras connected.": "没有已连接的 StellAI 摄像头。"
+ "No StellAI cameras connected.": "没有已连接的 StellAI 摄像头。",
+ "Teach the camera": "教摄像头",
+ "Camera above the desk": "桌面上方的摄像头",
+ "Camera on the gripper": "夹爪上的摄像头",
+ "Joint that reaches forward": "向前伸的关节",
+ "Check the grip with the gripper camera": "用夹爪摄像头检查是否抓住",
+ "New picture": "新照片",
+ "Save down": "保存下降",
+ "Start over": "重新开始",
+ "spots taught": "个点已教",
+ "down is taught": "下降已教",
+ "down not taught yet": "下降尚未教",
+ "Spot saved.": "已保存该点。",
+ "None": "无",
+ "Remove": "移除",
+ "Done": "完成"
 }
