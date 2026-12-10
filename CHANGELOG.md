@@ -2,6 +2,17 @@
 
 Newest first. What's still open is in [TODO.md](TODO.md).
 
+## 0.51.1
+
+**Added**
+- Nothing.
+
+**Changed**
+- TODO.md: only what's still open, sorted into Up next (0.52, 0.53), Check on real hardware (grouped by area, now including 0.46–0.51), Waiting on you, and Later.
+
+**Removed**
+- Finished items from TODO.md (they're all in this changelog), and the vague "Linux setup refresh" item.
+
 ## 0.51.0
 
 **Added**
