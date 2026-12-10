@@ -127,6 +127,7 @@ body[data-cap=off] #caption{display:none}
 #tapStart{position:absolute;inset:0;display:none;align-items:center;justify-content:center;flex-direction:column;gap:8px;background:rgba(4,6,13,.6);font-size:22px;cursor:pointer;z-index:3}
 #mic.on{background:var(--red);border-color:var(--red);color:#fff}
 body.avatar #side,body.avatar #bar,body.avatar #docs{display:none}
+body.kiosk #avSet{display:none}
 body.avatar{height:100dvh;overflow:hidden;overscroll-behavior:none;touch-action:manipulation}
 body.avatar #stage{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
 body.avatar #stage{display:block}

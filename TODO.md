@@ -5,11 +5,13 @@ Effort is a rough guide: **S** about an hour, **M** an afternoon, **L** a day or
 
 ## Up next
 
-- [ ] **0.54: Smarter household** (M)
-  - Kiosk / guest mode: a locked-down screen (a shop or front desk) that keeps Stella's personality and may remember
-    customers, kept apart from your own memory.
-  - Adults' own learning: their chats are private for now, so their memory only grows through "remember".
-  - Auto mode weighing energy against speed when it picks the small or big model (today only the "Save energy" switch).
+- [ ] **0.55: Crew** (L), design in [docs/design-crew.md](docs/design-crew.md)
+  - Stella plans a larger job and hands the steps to a crew of simpler models: scouts, makers, checkers, a calculator
+    and a publisher, each limited to its role's tools.
+  - Nothing moves on until its check passes; failed work goes back with notes, then to you.
+  - Publishing only to your own destinations, after asking. Every job has a time and page budget.
+  - Runs on one GPU (taking turns), two GPUs, or a second computer as crew host; detected, rated and recommended.
+  - A Crew panel in the web chat and the app.
 - [ ] **Rich accessibility update** (L): wire Stella into more of the usual homelab programs, as integrations with
   the same cards, health checks and permissions. Candidates (pick from these when we get there):
   - **Cameras and security:** Frigate deeper (clips and recordings on the screens, "what happened on the driveway
@@ -41,6 +43,8 @@ Built and tested against stand-ins, not yet tried for real:
   motion sensor; a screen's camera for "what's this?"; a watching job with Frigate.
 - [ ] **Seeing arm** (0.53): teaching the camera on a real desk; a XIAO S3 Sense on the gripper; pick and place with the
   vision model on the T4; the myCobot and xArm / Lite 6 bridges with real arms.
+- [ ] **Smarter household** (0.54): a kiosk screen at a counter (fresh conversations, customer notes, nothing of the
+  home showing); an adult's learned memory after a week; Balanced choosing on the T4 with a smart plug.
 - [ ] **Updates and backups** (0.51): the first signed Windows update; a restore that brings sign-ins and integrations
   back; the tray icon on Mint.
 - [ ] **Screens and hardware** (0.45): a TV showing a chart, the dashboard and a camera; the ESP32 arm over USB and
@@ -76,7 +80,7 @@ Built and tested against stand-ins, not yet tried for real:
 - [ ] **Offline extras on the phone** (M): her own voice offline (a small Piper voice), photos with a small vision model,
   other speech languages, a download notification, chats learned into memory once the server is back, gestures offline.
 - [ ] **Personality training on Windows** (M): the Windows launcher needs `--lora`, and the trainer needs CUDA there.
-- [ ] **Pairing computers** (L): a helper machine for voice and search; two brains (fast and big) on two machines; one model
+- [ ] **Pairing computers** (L; the crew host in 0.55 covers part of it): a helper machine for voice and search; two brains (fast and big) on two machines; one model
   split across machines with llama.cpp RPC. Two graphics cards in one PC beats all three.
 - [ ] **Full-duplex voice** (L, needs GPU room): listening and talking at once, with natural "mm-hm"s (e.g. Moshi).
 - [ ] **Small savings** (S each): a smaller vision file, SearXNG started on demand, a Windows Defender exclusion and power

@@ -800,13 +800,19 @@ class AvatarBus:
                 self.events[-1]["show"] = ev["show"]
             if isinstance(ev.get("sections"), list):
                 self.events[-1]["sections"] = ev["sections"][:12]
+            only = ev.get("only") or kiosk_of_this_reply()
+            if only:                    # a kiosk's own events stay on that kiosk (0.54)
+                self.events[-1]["only"] = str(only)[:40]
             self.events = self.events[-50:]
             return self.seq
 
-    def since(self, seq):
+    def since(self, seq, kiosk=""):
+        """kiosk: a kiosk screen sees only its own events and the emergency stop; other screens never see a kiosk's."""
         with self.lock:
-            return {"seq": self.seq, "now": time.time(), "game": bool(GAME["active"]),
-                    "events": [e for e in self.events if e["seq"] > seq and time.time() - e["ts"] < 120]}
+            evs = [e for e in self.events if e["seq"] > seq and time.time() - e["ts"] < 120]
+        evs = [e for e in evs if (e.get("only") == kiosk or e["state"] == "estop") if kiosk] if kiosk else \
+            [e for e in evs if not e.get("only")]
+        return {"seq": self.seq, "now": time.time(), "game": bool(GAME["active"]) and not kiosk, "events": evs}
 
 
 AVATAR_BUS = AvatarBus()

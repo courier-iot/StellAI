@@ -237,8 +237,9 @@ def learner_loop():
                 for cid, last in rows:
                     if not server_idle(60):
                         break
-                    if chat_private(cid):
-                        continue      # private chats are never learned from
+                    person = chat_person(cid) if chat_private(cid) else None
+                    if chat_private(cid) and not learns_from(person):
+                        continue      # private chats are never learned from (an adult's own: into their memory)
                     with CHATS.lock:
                         done = CHATS.db.execute("SELECT v FROM meta WHERE k=?", ("learned:" + cid,)).fetchone()
                     if done and int(done[0]) >= last:
@@ -247,7 +248,7 @@ def learner_loop():
                         msgs = [{"role": r[0], "text": r[1]} for r in reversed(CHATS.db.execute(
                             "SELECT role, text FROM messages WHERE conv_id=? AND deleted=0 AND role IN "
                             "('user','assistant') ORDER BY created_at DESC LIMIT 16", (cid,)).fetchall())]
-                    res = learn_memories(msgs, conv_id=cid)
+                    res = learn_person(person, msgs) if person else learn_memories(msgs, conv_id=cid)
                     LEARNER["made"] += len(res.get("added", [])) + len(res.get("suggested", []))
                     with CHATS.lock:
                         CHATS.db.execute("INSERT OR REPLACE INTO meta VALUES(?, ?)", ("learned:" + cid, str(last)))

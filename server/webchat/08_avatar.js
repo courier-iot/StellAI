@@ -192,7 +192,7 @@ document.addEventListener("visibilitychange", () => {
 const ALARM = { ringing: null, beep: 0, check: 0, talk: 0, scare: 0, stopAt: 0, answered: new Set() };
 const ALARM_WORDS = /\b(i'?m (up|awake)|i am (up|awake)|stop( the alarm)?|turn (it )?off|snooze|five more|5 more|ok(ay)?,? i'?m)\b/i;
 async function checkAlarms() {
-  if (!AVATAR_MODE || !KEY) return;
+  if (!AVATAR_MODE || !KEY || KIOSK.on) return;
   let r; try { r = await api("/reminders"); } catch { return; }
   const now = r.now || Date.now(), list = r.reminders || [];
   if (ALARM.ringing) {        // answered on another screen or a phone: stop here too
@@ -426,6 +426,26 @@ async function startAvatarScreen() {
 
 $("#mic").onclick = micToggle;
 
+// ---- Kiosk screens (0.54): a shop counter or front desk. No settings button, no household alarms; a fresh
+// conversation (and the greeting) after a few quiet minutes, so the next customer never sees the last one's chat.
+const KIOSK = { on: false, reset: 5, greeting: "", last: Date.now() };
+async function kioskCheck() {
+  if (!AVATAR_MODE) return;
+  let me; try { me = (await api("/devices/me")).device; } catch { return; }
+  if (!me || !me.kiosk) return;
+  Object.assign(KIOSK, { on: true, reset: me.kiosk.reset_minutes || 5, greeting: me.kiosk.greeting || "", last: Date.now() });
+  document.body.classList.add("kiosk");
+  kioskFresh();
+}
+function kioskFresh() { newChat(); avatarCaption(KIOSK.greeting || ""); KIOSK.last = Date.now(); }
+setInterval(() => {
+  if (!KIOSK.on) return;
+  if (S.busy) { KIOSK.last = Date.now(); return; }
+  if (S.current && Date.now() - KIOSK.last > KIOSK.reset * 60000) kioskFresh();
+}, 15000);
+document.addEventListener("pointerdown", () => { KIOSK.last = Date.now(); }, true);
+document.addEventListener("keydown", () => { KIOSK.last = Date.now(); }, true);
+
 async function start() {
   if (!KEY) { askKey(); return; }
   S.current = store.get("current", "") || null;
@@ -437,6 +457,7 @@ async function start() {
       .catch(e => { avatarStatus("Avatar: " + e.message); try { window.StellaiApp && window.StellaiApp.error(String(e.message || e)); } catch {} });
   }
   if (!AVATAR_MODE) movedHello();
+  await kioskCheck();
   try { await sync(); } catch (e) { console.warn("sync", e); }
   if (S.current && !S.convs.has(S.current)) S.current = null;
   try { await loadMeta(); } catch (e) { console.warn("meta", e); }

@@ -13,8 +13,9 @@
 # with its own Python environment (Setup checklist → Voice ID: uv makes it, ~60 MB).
 
 PEOPLE = {"lock": threading.Lock(), "engine": None, "proc": None, "err": ""}
-ROLES = ("owner", "adult", "kid", "guest")
-ROLE_LABELS = {"owner": "Owner", "adult": "Adult", "kid": "Kid", "guest": "Guest"}
+ROLES = ("owner", "adult", "kid", "guest", "kiosk")
+ROLE_LABELS = {"owner": "Owner", "adult": "Adult", "kid": "Kid", "guest": "Guest", "kiosk": "Kiosk"}
+PROFILE_ROLES = ("adult", "kid", "kiosk")      # the ones you add in Settings → People
 VOICEID_MODEL = {
     "name": "wespeaker_en_voxceleb_resnet34.onnx",
     "url": "https://github.com/k2-fsa/sherpa-onnx/releases/download/speaker-recongition-models/"
@@ -95,7 +96,7 @@ def people_settings():
     out = {"unknown": d.get("unknown") if d.get("unknown") in ("guest", "owner") else "guest",
            "threshold": min(0.9, max(0.3, float(d.get("threshold") or 0.5))),
            "owner_name": " ".join(str(d.get("owner_name") or "").split())[:40]}
-    items = [p for p in d.get("profiles") or [] if isinstance(p, dict) and p.get("role") in ("adult", "kid")]
+    items = [p for p in d.get("profiles") or [] if isinstance(p, dict) and p.get("role") in PROFILE_ROLES]
     out["profiles"] = [{"id": "owner", "name": out["owner_name"] or "Owner", "role": "owner"}] + items[:PROFILES_MAX]
     return out
 
@@ -143,9 +144,13 @@ def profile_save(data):
             role = data.get("role") or p.get("role") or "adult"
             if not name:
                 raise ValueError("a name, please")
-            if role not in ("adult", "kid"):
-                raise ValueError("role is adult or kid (guests are anyone not recognised)")
+            if role not in PROFILE_ROLES:
+                raise ValueError("role is adult, kid or kiosk (guests are anyone not recognised)")
             p.update(name=name, role=role)
+            if role == "adult" and "learn" in data:
+                p["learn"] = bool(data["learn"])
+            if role == "kiosk":
+                kiosk_update(p, data)
     _save_people(s)
     timeline_add("settings", f"People: {p['name']} ({ROLE_LABELS[p['role']]})" if p else "People settings changed")
     return people_status()
@@ -330,7 +335,7 @@ GUEST_TOOLS = {"calculate", "web_search", "fetch_page", "ohms_law", "voltage_div
                "combine_resistors", "standard_resistor", "render_diagram", "avatar_gesture", "switch_mode", "announce"}
 ADULT_BLOCKED = re.compile(r"^(github_\w+|project_\w+|move_stella|import_skills|save_skill|schedule_job|monitor|"
                            r"routine|reverse_files|reach_\w+|search_chats|recall_chat|recall_past_chat|email|send_email|"
-                           r"calendar|morning_briefing|look_at_camera|forget|pin_note|library_search)$")
+                           r"calendar|morning_briefing|look_at_camera|pin_note|library_search)$")
 HOME_TOOL = re.compile(r"^mcp__home_assistant__")
 OWNER_ONLY = set()      # tools only the owner gets, whatever the role (filled in by 62_working_together)
 
@@ -344,8 +349,12 @@ def profile_of(data):
 def profile_allows(p, name):
     role = p["role"]
     if role == "owner":
-        return True
+        return name not in KIOSK_ONLY and name not in ADULT_ONLY
     if name in OWNER_ONLY:
+        return False
+    if role == "kiosk":              # a shop or front-desk screen: only what it needs, never the home
+        return name in KIOSK_TOOLS or (bool(p.get("web")) and name in ("web_search", "fetch_page"))
+    if name in KIOSK_ONLY or (name in ADULT_ONLY and role != "adult"):
         return False
     if HOME_TOOL.match(name):
         return True                  # lights, plugs and so on; locks and alarms are checked per call (below)
@@ -364,11 +373,13 @@ def _people_gate(data, conv_id, name, args):
     p = profile_of(data)
     if p["role"] == "owner":
         return None
-    if not profile_allows(p, name) or (p["role"] in ("kid", "guest") and name in SERVER_TOOLS and
+    if not profile_allows(p, name) or (p["role"] in ("kid", "guest", "kiosk") and name in SERVER_TOOLS and
                                        extra_ok_needed(name, args)):
         return ({"ok": False, "error": f"Not available for {p['name']} ({ROLE_LABELS[p['role']].lower()}). "
                                        "Tell them kindly that the owner can do this."},
                 f"✗ Not available for {p['name']}")
+    if name == "forget" and p["role"] == "adult":     # adults: only their own memory
+        return profile_forget(p, str(args.get("memory") or ""))
     if name == "remember":           # adults: their own memory, not the owner's
         if p["role"] != "adult":
             return {"ok": False, "error": "Memory is off for this person."}, "✗ Memory is off"
@@ -377,7 +388,7 @@ def _people_gate(data, conv_id, name, args):
             return {"ok": False, "error": "nothing to remember"}, "✗ Nothing to remember"
         mem = _read_json("profile-memory.json", {})
         items = [m for m in mem.get(p["id"], []) if m.get("text", "").lower() != fact.lower()]
-        items.append({"id": uuid.uuid4().hex[:8], "text": fact, "at": _now_ms()})
+        items.append({"id": uuid.uuid4().hex[:8], "text": fact, "at": _now_ms(), "how": "asked"})
         mem[p["id"]] = items[-60:]
         _write_json("profile-memory.json", mem)
         return {"ok": True, "saved": fact, "for": p["name"]}, f"Remembered for {p['name']}: {fact}"
@@ -404,6 +415,8 @@ def _people_plan(data):
     p = profile_of(data)
     if p["role"] == "owner":
         return None
+    if p["role"] == "kiosk":
+        return kiosk_plan(p)
     note = {"kid": KID_NOTE, "guest": GUEST_NOTE, "adult": ADULT_NOTE}[p["role"]].replace("{name}", p["name"])
     stable = ""
     if p["role"] == "adult":
@@ -427,7 +440,7 @@ def _people_starter(run):
         d["profile"] = p["id"]
     if p["role"] == "owner":
         return
-    if p["role"] in ("kid", "guest"):
+    if p["role"] in ("kid", "guest", "kiosk"):
         run.client_tools = []
         d["client_tools"] = []
     if not chat_private(run.conv):

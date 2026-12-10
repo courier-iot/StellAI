@@ -229,11 +229,16 @@ async function openEnergy() {
   const lane = (k, l) => r.lanes[k] ? `<div class="row"><span class="t">${l}</span><span class="sub">${r.lanes[k].avg_wh} Wh · ${r.lanes[k].avg_s} s per answer (${r.lanes[k].answers})</span></div>` : "";
   const d = dialog(`<h2>${icon("bolt")}Energy</h2><p>Now: <b>${r.wall_w ?? r.gpu_w ?? "—"} W</b> ${r.source === "wall" ? "(whole PC, smart plug)" : r.source === "gpu" ? "(graphics card only)" : "(no reading: NVIDIA card or a smart plug needed)"}</p>
     <p class="sub">Today: ${r.today_wh} Wh for ${r.answers_today} answers.</p><div class="list">${lane("fast", "Quick model") + lane("deep", "Bigger model") || `<p class="sub">No answers measured yet.</p>`}</div>
-    ${chk("eSave", "Save energy: use the bigger model only when I ask for it", r.save_energy)}
+    <label class="sub" style="display:block;margin-top:8px">When Auto would use the bigger model</label>
+    <select id="eMode">${[["speed", "Speed first: use it whenever it helps"], ["balanced", "Balanced: only when it's worth the energy"], ["save", "Save energy: only when I ask for it"]].map(([k, l]) => `<option value="${k}" ${r.mode === k ? "selected" : ""}>${T(l)}</option>`).join("")}</select>
+    ${r.ratio ? `<p class="sub">${T("Here, a bigger-model answer takes")} ${r.ratio}× ${T("the energy of a quick one.")}</p>` : ""}
+    ${(r.last_choice || {}).why ? `<p class="sub">${T("Last choice:")} ${r.last_choice.lane === "deep" ? T("Bigger model") : T("Quick model")} (${esc(r.last_choice.why)})</p>` : ""}
+    ${inp("ePeak", "Peak-price hours: keep to the quick model then (optional)", r.peak, "17-21")}
+    ${chk("eBatt", "Keep to the quick model while this computer runs on its battery", r.battery_quick)}
     ${inp("eSensor", "Whole-PC power from a Home Assistant smart plug (optional)", r.power_sensor, "sensor.pc_plug_power")}
     <div class="btns"><button id="close">Close</button><button class="primary" id="save">Save</button></div>`);
   d.querySelector("#close").onclick = () => d.remove();
-  d.querySelector("#save").onclick = async () => { try { await api("/energy", { method: "POST", json: { save_energy: d.querySelector("#eSave").checked, power_sensor: d.querySelector("#eSensor").value.trim() } }); d.remove(); } catch (e) { alertBox(e.message); } };
+  d.querySelector("#save").onclick = async () => { try { await api("/energy", { method: "POST", json: { mode: d.querySelector("#eMode").value, peak: d.querySelector("#ePeak").value.trim(), battery_quick: d.querySelector("#eBatt").checked, power_sensor: d.querySelector("#eSensor").value.trim() } }); d.remove(); } catch (e) { alertBox(e.message); } };
 }
 async function openLearning() {
   let r; try { r = await api("/learning/tips"); } catch (e) { alertBox(e.message); return; }
@@ -279,18 +284,19 @@ async function postPcm(path, pcm) {
 const VOICE_LINES = "Read this out in your normal voice: The quick brown fox jumps over the lazy dog. I'd like a cup of tea and a slice of toast, please.";
 async function openPeople() {
   let r; try { r = await api("/people"); } catch (e) { alertBox(e.message); return; }
-  const d = dialog(`<h2>${icon("people")}People and voice ID</h2><p class="sub">Who's talking decides what ${esc(NAME())} may do. Kids and guests can use lights and simple things, but not locks, projects, GitHub, email or your memories; adults get their own memory. Chats with anyone but you are never learned from. Voiceprints stay on this server.</p>
+  const d = dialog(`<h2>${icon("people")}People and voice ID</h2><p class="sub">Who's talking decides what ${esc(NAME())} may do. Kids and guests can use lights and simple things, but not locks, projects, GitHub, email or your memories. Adults get their own memory, and ${esc(NAME())} can learn from their chats into it (only they see it). Kids' chats are never learned from. A kiosk is a screen for a shop or front desk: it knows only what you write for it. Voiceprints stay on this server.</p>
     <p class="sub">Voice ID: <b>${esc(r.engine)}</b>${r.engine === "not installed" ? " — Settings → Setup checklist → Voice ID" : ""}</p>
     <div class="list" id="pl"></div>
     <h3 class="hud" style="margin-top:12px">Add someone</h3>
-    <div class="row" style="gap:6px"><input id="pName" placeholder="Name"><select id="pRole" style="width:auto"><option value="adult">Adult</option><option value="kid">Kid</option></select><button id="pAdd">Add</button></div>
+    <div class="row" style="gap:6px"><input id="pName" placeholder="Name"><select id="pRole" style="width:auto"><option value="adult">Adult</option><option value="kid">Kid</option><option value="kiosk">Kiosk</option></select><button id="pAdd">Add</button></div>
     <label class="sub" style="display:block;margin-top:10px">A voice it doesn't know is</label>
     <select id="pUnknown"><option value="guest" ${r.unknown === "guest" ? "selected" : ""}>A guest</option><option value="owner" ${r.unknown === "owner" ? "selected" : ""}>Me (only my household uses Stella)</option></select>
     <div id="pMsg" class="sub" style="margin-top:8px"></div>
     <div id="pAcc"></div>
     <div class="btns"><button id="pTest">${icon("mic")}Who am I?</button><button id="close">Close</button></div>`);
   const draw = list => { d.querySelector("#pl").innerHTML = list.map(p => `<div class="row"><span class="t"><b>${esc(p.name)}</b> <span class="sub">${esc(p.label)} · ${p.samples ? p.samples + " voice sample(s)" : "no voice yet"}</span></span>
-    <button class="ghost" data-rec="${p.id}">${icon("mic")}Record${p.samples ? " another" : ""}</button>${p.role !== "owner" ? `<button class="ghost" data-del="${p.id}">${icon("trash", "solo")}</button>` : ""}</div>`).join(""); };
+    ${p.role === "adult" ? `<button class="ghost" data-learn="${p.id}" data-on="${p.learn === false ? 1 : 0}">${p.learn === false ? T("Learning off") : T("Learning on")}</button>` : ""}
+    ${p.role === "kiosk" ? `<button class="ghost" data-kiosk="${p.id}">${icon("settings")}${T("Set up")}</button>` : `<button class="ghost" data-rec="${p.id}">${icon("mic")}Record${p.samples ? " another" : ""}</button>`}${p.role !== "owner" ? `<button class="ghost" data-del="${p.id}">${icon("trash", "solo")}</button>` : ""}</div>`).join(""); };
   draw(r.profiles);
   drawSignIns(d.querySelector("#pAcc"));
   const msg = t => { d.querySelector("#pMsg").textContent = t; };
@@ -303,8 +309,33 @@ async function openPeople() {
     try {
       if (b.dataset.rec) { msg(VOICE_LINES + " (6 seconds)"); const pcm = await recordPcm(6, f => b.textContent = Math.round(f * 100) + "%"); const x = await postPcm(`/people/${b.dataset.rec}/voice`, pcm);
         msg(`Saved (${x.samples} sample${x.samples > 1 ? "s" : ""}). Three or more, in different moods and distances, work best.`); draw((await api("/people")).profiles); }
+      else if (b.dataset.learn) { draw((await api("/people", { method: "POST", json: { id: b.dataset.learn, learn: b.dataset.on === "1" } })).profiles); }
+      else if (b.dataset.kiosk) { openKiosk(r.profiles.find(x => x.id === b.dataset.kiosk) || (await api("/people")).profiles.find(x => x.id === b.dataset.kiosk), async () => draw((await api("/people")).profiles)); }
       else if (b.dataset.del) { if (!(await confirmBox("Remove this person and their voice?"))) return; await api("/people/" + b.dataset.del, { method: "DELETE" }); draw((await api("/people")).profiles); }
     } catch (er) { msg(er.message); } };
+}
+async function openKiosk(p, after) {
+  if (!p) return;
+  const d = dialog(`<h2>${icon("settings")}${T("Kiosk")}: <span data-notr>${esc(p.name)}</span></h2>
+    <p class="sub">A screen for a shop counter or a front desk. ${esc(NAME())} keeps her personality, knows only what you write here, and can't see or change anything in your home. Give it a screen in Settings → Devices (Add a device, for this kiosk).</p>
+    <label class="sub" style="display:block;margin-top:8px">What it should know and say (hours, prices, directions, what to do when unsure)</label>
+    <textarea id="kAbout" rows="6" style="width:100%">${esc(p.about || "")}</textarea>
+    ${inp("kGreet", "Greeting when someone new walks up (optional)", p.greeting || "", "Hi! Welcome in. Ask me anything about the shop.")}
+    ${chk("kRem", "Remember customers who want that (their name and a few notes, kept on this server)", p.remember_customers)}
+    ${chk("kWeb", "May search the web", p.web)}
+    ${inp("kReset", "Start a fresh conversation after this many quiet minutes", p.reset_minutes || 5, "5", "number")}
+    ${inp("kKeep", "Forget customers and delete its chats after this many days", p.keep_days || 30, "30", "number")}
+    <div id="kCust" class="list" style="margin-top:8px"></div>
+    <div class="btns"><button id="kForget">${T("Forget every customer")}</button><button id="close">Close</button><button class="primary" id="save">Save</button></div>`);
+  const q = s => d.querySelector(s);
+  const cust = async () => { try { const c = (await api(`/people/${p.id}/customers`)).customers; q("#kCust").innerHTML = c.length ? `<p class="sub">${c.length} ${T("customers remembered")}</p>` : ""; } catch {} };
+  cust();
+  q("#close").onclick = () => d.remove();
+  q("#kForget").onclick = async () => { if (!(await confirmBox(T("Forget every customer this kiosk remembers?")))) return; try { await api(`/people/${p.id}/customers`, { method: "DELETE" }); cust(); } catch (e) { alertBox(e.message); } };
+  q("#save").onclick = async () => {
+    try { await api("/people", { method: "POST", json: { id: p.id, about: q("#kAbout").value, greeting: q("#kGreet").value.trim(), remember_customers: q("#kRem").checked, web: q("#kWeb").checked, reset_minutes: +q("#kReset").value || 5, keep_days: +q("#kKeep").value || 30 } });
+      d.remove(); if (after) after(); } catch (e) { alertBox(e.message); }
+  };
 }
 async function openMail() {
   let r; try { r = await api("/mail"); } catch (e) { alertBox(e.message); return; }

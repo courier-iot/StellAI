@@ -614,5 +614,20 @@
  "Spot saved.": "保存しました。",
  "None": "なし",
  "Remove": "削除",
- "Done": "完了"
+ "Done": "完了",
+ "Learning on": "学習オン",
+ "Learning off": "学習オフ",
+ "Set up": "設定",
+ "Kiosk": "キオスク",
+ "Forget every customer": "すべてのお客様を忘れる",
+ "customers remembered": "人のお客様を記憶",
+ "Forget every customer this kiosk remembers?": "このキオスクが覚えているお客様をすべて忘れますか？",
+ "Speed first: use it whenever it helps": "速度優先：役立つときはいつでも",
+ "Balanced: only when it's worth the energy": "バランス：電力に見合うときだけ",
+ "Save energy: only when I ask for it": "省エネ：頼んだときだけ",
+ "Here, a bigger-model answer takes": "ここでは大きいモデルの回答は",
+ "the energy of a quick one.": "速い回答の電力を使います。",
+ "Last choice:": "前回の選択：",
+ "Bigger model": "大きいモデル",
+ "Quick model": "速いモデル"
 }

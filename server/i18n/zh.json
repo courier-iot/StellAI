@@ -614,5 +614,20 @@
  "Spot saved.": "已保存该点。",
  "None": "无",
  "Remove": "移除",
- "Done": "完成"
+ "Done": "完成",
+ "Learning on": "学习已开启",
+ "Learning off": "学习已关闭",
+ "Set up": "设置",
+ "Kiosk": "自助屏",
+ "Forget every customer": "忘记所有顾客",
+ "customers remembered": "位顾客已记住",
+ "Forget every customer this kiosk remembers?": "忘记此自助屏记住的所有顾客？",
+ "Speed first: use it whenever it helps": "速度优先：有帮助时就用",
+ "Balanced: only when it's worth the energy": "平衡：值得耗电时才用",
+ "Save energy: only when I ask for it": "节能：只在我要求时",
+ "Here, a bigger-model answer takes": "在这里，大模型的回答耗电是",
+ "the energy of a quick one.": "快速回答的倍数。",
+ "Last choice:": "上次选择：",
+ "Bigger model": "更大的模型",
+ "Quick model": "快速模型"
 }

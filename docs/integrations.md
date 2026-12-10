@@ -308,12 +308,15 @@ connection is described for the app's side in [mocap-link.md](mocap-link.md).
 
 ## Who may use what
 
-| | Owner | Adult | Kid | Guest |
-|---|---|---|---|---|
-| Proxmox, Forgejo, firmware, Paperless, Immich, ntfy | ✓ | | | |
-| Printer, ComfyUI, Uptime Kuma | ✓ | ✓ | | |
-| Music and video, lights and switches (MQTT, Home Assistant), All devices | ✓ | ✓ | ✓ | ✓ |
-| Offline library (Kiwix) | ✓ | ✓ | ✓ | |
+| | Owner | Adult | Kid | Guest | Kiosk |
+|---|---|---|---|---|---|
+| Proxmox, Forgejo, firmware, Paperless, Immich, ntfy | ✓ | | | | |
+| Printer, ComfyUI, Uptime Kuma | ✓ | ✓ | | | |
+| Music and video, lights and switches (MQTT, Home Assistant), All devices | ✓ | ✓ | ✓ | ✓ | |
+| Offline library (Kiwix) | ✓ | ✓ | ✓ | | |
+
+A kiosk gets none of the integrations: only the calculator, diagrams, its avatar, its customer notes and (if you
+allow it) web search. See [Kiosk screens](accounts.md#kiosk-screens).
 
 Locks, garage doors, alarms and sirens always ask the owner first, and kids and guests can't use them at all. The
 web chat shows the full table at `/people/permissions`.

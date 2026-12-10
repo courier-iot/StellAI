@@ -43,7 +43,10 @@ check(len(casual) <= len(h.TOOL_GROUPS["core"]) + 2, "small talk sends only the 
 
 # ---- who may use what -------------------------------------------------------------------------------------------------
 perm = call(port, "GET", "/people/permissions")[1]["tools"]
-check(all(v["owner"] for v in perm.values()), "the owner may use everything")
+check(all(v["owner"] for k, v in perm.items() if k not in h.KIOSK_ONLY | h.ADULT_ONLY),
+      "the owner may use everything (but a kiosk's and an adult's own switches)")
+check(not any(v["kiosk"] for k, v in perm.items() if k not in h.KIOSK_TOOLS | {"web_search", "fetch_page"}),
+      "a kiosk only what a kiosk needs")
 for tool, role, ok in [("proxmox", "adult", False), ("forge", "adult", False), ("firmware", "adult", False),
                        ("paperless", "adult", False), ("photos_library", "adult", False), ("printer", "adult", True),
                        ("generate_image", "adult", True), ("mqtt", "adult", True),

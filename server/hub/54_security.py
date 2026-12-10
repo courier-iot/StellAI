@@ -190,15 +190,28 @@ def _device_public(d):
     p = profile_get(d.get("profile")) if d.get("profile") != "owner" else None
     return {k: d.get(k) for k in ("id", "name", "profile", "created", "last_used", "last_ip")} | \
         {"person": p["name"] if p else "Owner", "restricted": bool(p), "kind": d.get("kind") or "device",
-         "people": d.get("people") or []}
+         "people": d.get("people") or []} | ({"kiosk": kiosk_public(p)} if p and p["role"] == "kiosk" else {})
 
 
 def device_restricted(d):
     return bool(d) and d.get("profile", "owner") != "owner"
 
 
-def device_allows(d, path):
-    return not device_restricted(d) or bool(DEVICE_ROUTES.match(path))
+# A kiosk screen (a shop or front desk, 0.54): less again. Chatting, speech and its avatar; no household lists,
+# reminders, other screens' pictures or media, and it can't change the avatar or the wake words.
+KIOSK_ROUTES = re.compile(r"^(/health|/prompts|/modes|/sync|/chats/[^/]+/reply|/replies/[0-9a-f]{12}/(answer|stop)|"
+                          r"/transcribe|/tts|/images/[0-9a-f]{16}\.jpg|/diagrams/[0-9a-f]{16}\.png|/messages/[^/]+/rate|"
+                          r"/devices/me|/peripherals/stop|/auth/(me|logout))$")
+KIOSK_READ = re.compile(r"^(/avatar(/.*)?|/wakewords(/.*)?)$")
+
+
+def device_allows(d, path, method="GET"):
+    if not device_restricted(d):
+        return True
+    if kiosk_of_device(d):
+        return bool(KIOSK_ROUTES.match(path)) or (method == "GET" and bool(KIOSK_READ.match(path))) or \
+            (method == "POST" and path == "/avatar/event")
+    return bool(DEVICE_ROUTES.match(path))
 
 
 def device_owns_chat(d, conv_id):

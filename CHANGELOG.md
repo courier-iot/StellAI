@@ -2,6 +2,32 @@
 
 Newest first. What's still open is in [TODO.md](TODO.md).
 
+## 0.54.0
+
+**Added**
+- **Kiosk screens** (docs/accounts.md, "Kiosk screens"): a screen for a shop counter or front desk. Add someone with the role Kiosk in People and voice ID, set it up, and give a screen a device key for it.
+  - Stella keeps her personality and knows only what you write for it: hours, prices, directions. She won't promise anything that isn't written there.
+  - Nothing of the home: no lights, locks, lists, reminders, cameras, memories or calendar. It doesn't hear the house's announcements, and its replies never show on your screens. The emergency stop still reaches it.
+  - **Remembers customers who want that** (off until you turn it on): she looks people up by the name they give and asks before noting something for next time. Never card numbers or passwords. Customers can ask to be forgotten. You see how many it remembers and can clear them.
+  - Starts a fresh conversation, with its greeting, after a few quiet minutes. Customers and chats are forgotten after its days (30 by default).
+  - The screen hides the avatar settings and alarms.
+  - The health check reminds you that openWakeWord's ready-made wake words are non-commercial.
+- **Adults' own learning**: Stella now learns from an adult's chats into that adult's own memory, which only they see. On for each adult unless you switch it off, or they say "stop learning about me". Adults can also have their own things forgotten. Kids' and guests' chats are never learned from.
+- **Energy-aware Auto mode**: when Auto would use the bigger model, Settings → Energy decides.
+  - **Speed first**: whenever it helps.
+  - **Balanced** (new default): only when the message needs it enough for what the bigger model costs here, measured from your own answers. Never in your peak-price hours (for example 17-21) or while a laptop runs on its battery.
+  - **Save energy**: only when you ask.
+  - "Think harder" always gets it. The Energy dialog shows the measured cost and the last choice; the health check rates it.
+- The crew (0.55) is designed: docs/design-crew.md.
+
+**Changed**
+- The single "Save energy" switch is now one of the three choices; older apps' switch still works.
+- The permissions table has a Kiosk column.
+- Every new data file is in the backups (kiosk-customers.json, encrypted).
+
+**Removed**
+- Nothing.
+
 ## 0.53.0
 
 **Added**

@@ -25,7 +25,8 @@ GUEST_TOOLS |= {"media", "mqtt", "house_devices"}
 
 def permissions_table():
     """{tool: {role: allowed}} for every server tool: the web chat shows it, the tests check it."""
-    roles = {"owner": {"role": "owner"}, "adult": {"role": "adult"}, "kid": {"role": "kid"}, "guest": {"role": "guest"}}
+    roles = {"owner": {"role": "owner"}, "adult": {"role": "adult"}, "kid": {"role": "kid"}, "guest": {"role": "guest"},
+             "kiosk": {"role": "kiosk", "web": True}}
     return {name: {r: profile_allows(p, name) for r, p in roles.items()} for name in sorted(SERVER_TOOLS)}
 
 

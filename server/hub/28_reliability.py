@@ -7,7 +7,7 @@ SETTINGS_IN_BACKUP = ("personality.json", "memory-settings.json", "self-check.js
                       "deep.json", "features.json", "mcp-servers.json", "skill-imports.json", "game-mode.json",
                       "agent-reach.json", "auto-modes.json", "retention.json", "energy.json", "monitors.json",
                       "quiet-hours.json", "briefing.json", "home.json", "mode-tips.json", "home-assistant.json",
-                      "routines.json", "cameras.json", "people.json", "profile-memory.json", "mail.json",
+                      "routines.json", "cameras.json", "people.json", "profile-memory.json", "kiosk-customers.json", "mail.json",
                       "language.json", "welcome.json", "hardware.json",
                       # 0.51: everything added since, so a restore brings it all back
                       "offsite.json", "training.json", "devices.json", "services.json", "immich.json",

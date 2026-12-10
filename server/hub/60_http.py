@@ -139,7 +139,14 @@ def make_http_handler(cfg, chats):
     @routes.add("POST", "/avatar/event")
     def post_avatar_event(self, path, m):
         try:
-            seq = AVATAR_BUS.post(json_body(self))
+            ev = json_body(self)
+            ev.pop("only", None)
+            kiosk = kiosk_of_device(getattr(self, "device", None))
+            if kiosk:
+                if ev.get("state") not in ("idle", "listening", "thinking", "talking", "reply", "gesture"):
+                    return self.send_json(403, {"error": "a kiosk screen can't send that"})
+                ev["only"] = kiosk
+            seq = AVATAR_BUS.post(ev)
         except ValueError as e:
             return self.send_json(400, {"error": str(e)})
         return self.send_json(200, {"seq": seq})
@@ -571,7 +578,8 @@ def make_http_handler(cfg, chats):
             since = int(parse_qs(urlparse(self.path).query).get("since", ["0"])[0])
         except ValueError:
             since = 0
-        return self.send_json(200, dict(AVATAR_BUS.since(since), avatar_rev=avatar_rev()))
+        return self.send_json(200, dict(AVATAR_BUS.since(since, kiosk_of_device(getattr(self, "device", None))),
+                                        avatar_rev=avatar_rev()))
 
     @routes.add("GET", Prefix("/avatar/bin/"))
     def get_root_3(self, path, m):
@@ -1029,7 +1037,7 @@ def make_http_handler(cfg, chats):
                 if getattr(self, "sign_in_needed", False):
                     return self.send_json(401, {"error": "sign in with your user name and password", "sign_in": True})
                 return self.send_json(401, {"error": "wrong API key"})
-            if not device_allows(self.device, path):      # a kid's tablet, a guest screen: chatting only
+            if not device_allows(self.device, path, method):      # a kid's tablet, a guest screen: chatting only
                 return self.send_json(403, {"error": f"this device is {self.device['name']}'s; it can't change settings"})
             fn, m = routes.find(method, path, "key")
             if fn:

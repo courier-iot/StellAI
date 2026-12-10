@@ -614,5 +614,20 @@
  "Spot saved.": "Point enregistré.",
  "None": "Aucune",
  "Remove": "Retirer",
- "Done": "Terminé"
+ "Done": "Terminé",
+ "Learning on": "Apprentissage activé",
+ "Learning off": "Apprentissage désactivé",
+ "Set up": "Configurer",
+ "Kiosk": "Borne",
+ "Forget every customer": "Oublier tous les clients",
+ "customers remembered": "clients mémorisés",
+ "Forget every customer this kiosk remembers?": "Oublier tous les clients mémorisés par cette borne ?",
+ "Speed first: use it whenever it helps": "La vitesse d'abord : dès qu'il aide",
+ "Balanced: only when it's worth the energy": "Équilibré : seulement si l'énergie en vaut la peine",
+ "Save energy: only when I ask for it": "Économiser l'énergie : seulement sur demande",
+ "Here, a bigger-model answer takes": "Ici, une réponse du grand modèle consomme",
+ "the energy of a quick one.": "l'énergie d'une réponse rapide.",
+ "Last choice:": "Dernier choix :",
+ "Bigger model": "Grand modèle",
+ "Quick model": "Modèle rapide"
 }

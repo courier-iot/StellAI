@@ -125,7 +125,7 @@ check(h.DEVICE_ROUTES.match("/screens/hello") and h.DEVICE_ROUTES.match("/screen
 
 # ---- who may look -----------------------------------------------------------------------------------------------------
 perm = call(port, "GET", "/people/permissions")[1]["tools"]["look_at_camera"]
-check(perm == {"owner": True, "adult": False, "kid": False, "guest": False}, "only the owner can ask her to look", perm)
+check(perm == {"owner": True, "adult": False, "kid": False, "guest": False, "kiosk": False}, "only the owner can ask her to look", perm)
 check("look_at_camera" in h.select_tools("what's this?") and "look_at_camera" in h.select_tools("can you see the workshop?"),
       "'what's this?' and 'can you see…' bring the camera tool")
 

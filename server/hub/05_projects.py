@@ -532,7 +532,7 @@ def plan_context(data):
         except Exception as e:   # noqa: BLE001
             log(f"context: profile skipped ({e})")
     if prof and tools is not None:
-        tools = [t for t in tools if prof["allow"](t)]
+        tools = [t for t in tools if prof["allow"](t)] + [t for t in prof.get("add") or [] if t in SERVER_TOOLS and t not in tools]
     tools_json = json.dumps([SERVER_TOOLS[n][1] for n in tools]) if tools else ""
     split = bool(data.get("split"))   # newer clients: stable instructions + a per-message context block
     query = str(data.get("query", ""))
@@ -548,6 +548,8 @@ def plan_context(data):
         mem_stable = (mem_stable + "\n\n" + docs).strip()
     if split:   # recent-work index, coding work log, room and home context (0.41)
         for more in CONTEXT_EXTRAS:
+            if prof and prof.get("only_extras") is not None and getattr(more, "__name__", "") not in prof["only_extras"]:
+                continue        # a kiosk: none of the home's context (devices, rooms, recent work)
             try:
                 st, tu = more(data)
             except Exception as e:   # noqa: BLE001 - extra context is never worth a failed reply

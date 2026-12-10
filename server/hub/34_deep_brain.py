@@ -236,11 +236,14 @@ def choose_lane(mode_id, text, think=False):
         return "deep"
     if energy_saver():     # Save energy: the bigger model only when it's asked for (or set to always)
         return "fast"
-    if lane in ("auto", "design") and mode_id in DEEP_DESIGN_MODES and len(text or "") > 30:
-        return "deep"
-    if lane == "auto" and (wants_plan(mode_id, text) or (think and mode_id in ("programmer", "electronics", "tutor"))):
-        return "deep"
-    return "fast"
+    design = lane in ("auto", "design") and mode_id in DEEP_DESIGN_MODES and len(text or "") > 30
+    plan = lane == "auto" and wants_plan(mode_id, text)
+    hard = lane == "auto" and think and mode_id in ("programmer", "electronics", "tutor")
+    if not (design or plan or hard):
+        return "fast"
+    worth, why = energy_weigh(mode_id, text, think, design, plan)     # Balanced: is it worth the energy here?
+    LANE_CHOICE.update(lane="deep" if worth else "fast", why=why, at=_now_ms())
+    return "deep" if worth else "fast"
 
 
 def deep_status():
