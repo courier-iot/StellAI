@@ -588,5 +588,10 @@
  "when": "当",
  "every": "每",
  "action": "动作",
- "message": "消息"
+ "message": "消息",
+ "Open StellAI": "打开 StellAI",
+ "Start Stella": "启动 Stella",
+ "Stop Stella": "停止 Stella",
+ "Quit (Stella keeps running)": "退出（Stella 继续运行）",
+ "StellAI is still here: the star in the tray brings the window back.": "StellAI 还在运行：点击托盘里的星星即可重新打开窗口。"
 }

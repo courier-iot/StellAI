@@ -2,6 +2,20 @@
 
 Newest first. What's still open is in [TODO.md](TODO.md).
 
+## 0.51.0
+
+**Added**
+- **Backups cover everything**: integrations, devices and sign-ins, chat rooms, the release key, off-site settings, training and speed tests are now in every backup and come back from a restore. Sign-ins are copied still encrypted (they come back on this server). Passwords, tokens and the backup servers' keys stay out, as before.
+- **A test that catches forgotten files**: every settings file the server writes must be in the backups or on the "left out on purpose" list, so a new feature can't be missed again.
+- **Signed Windows updates**: with a release key pinned on the Windows server, its app only installs updates signed with it, the same check as Linux. GitHub signs the Windows installer's checksum with the `RELEASE_SIGNING_KEY` secret you already have.
+- **Tray icon for the Linux window**: Stella's star in the system tray (Open, Web chat, Avatar screen, Start, Stop, Quit). Closing the window hides it; the star brings it back.
+
+**Changed**
+- README: the "How it works" diagram is plain text, so it shows in the GitHub app too; updates are described as signed.
+
+**Removed**
+- Nothing.
+
 ## 0.50.0
 
 **Added**

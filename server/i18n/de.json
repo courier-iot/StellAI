@@ -588,5 +588,10 @@
  "when": "wenn",
  "every": "alle",
  "action": "Aktion",
- "message": "Nachricht"
+ "message": "Nachricht",
+ "Open StellAI": "StellAI öffnen",
+ "Start Stella": "Stella starten",
+ "Stop Stella": "Stella stoppen",
+ "Quit (Stella keeps running)": "Beenden (Stella läuft weiter)",
+ "StellAI is still here: the star in the tray brings the window back.": "StellAI ist noch da: Der Stern im Infobereich holt das Fenster zurück."
 }

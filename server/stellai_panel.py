@@ -34,7 +34,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
-VERSION = "0.50.0"
+VERSION = "0.51.0"
 HUB_PORT = 8092
 LAUNCHER = "start-server-network.sh"
 SERVICE_FILE = "/etc/systemd/system/stellai.service"
@@ -867,6 +867,10 @@ class Panel:
         self._log_panel(self.more)
         self._apply_view()
 
+        self.tray = None
+        self.root.protocol("WM_DELETE_WINDOW", self.close)
+        if self.cfg.get("tray", True):
+            threading.Thread(target=self._tray_start, daemon=True).start()
         threading.Thread(target=self._listen, daemon=True).start()
         threading.Thread(target=self._status_loop, daemon=True).start()
         self.root.after(100, self._pump)
@@ -1949,6 +1953,46 @@ class Panel:
     def run(self):
         self.root.mainloop()
 
+    # ---------------------------------------------------------------- tray icon
+    def _tray_start(self):
+        try:
+            p = subprocess.Popen([sys.executable, os.path.abspath(__file__), "--tray"], stdout=subprocess.PIPE,
+                                 stderr=subprocess.DEVNULL, text=True)
+        except OSError:
+            return
+        actions = {"show": lambda: (self.root.deiconify(), self.root.lift(), self.root.focus_force()),
+                   "chat": lambda: subprocess.Popen(["xdg-open", browser_url()], stdout=subprocess.DEVNULL,
+                                                    stderr=subprocess.DEVNULL, start_new_session=True),
+                   "avatar": open_avatar_screen, "start": self.start, "stop": self.stop, "quit": self.quit}
+        for line in p.stdout:
+            word = line.strip()
+            if word == "ready":
+                self.tray = p
+            elif word in actions:
+                self.q.put(actions[word])
+        self.tray = None
+
+    def close(self):
+        """The window's X: with the tray icon, Stella's window just hides (the star brings it back)."""
+        if self.tray and self.tray.poll() is None:
+            self.root.withdraw()
+            if not self.cfg.get("tray_told"):
+                save_settings(tray_told=True)
+                self.cfg["tray_told"] = True
+                try:
+                    subprocess.Popen(["notify-send", "StellAI", self.t("StellAI is still here: the star in the tray brings "
+                                                                       "the window back.")], stdout=subprocess.DEVNULL,
+                                     stderr=subprocess.DEVNULL)
+                except OSError:
+                    pass
+            return
+        self.quit()
+
+    def quit(self):
+        if self.tray and self.tray.poll() is None:
+            self.tray.terminate()
+        self.root.destroy()
+
 
 def _inside(x, y, pts):
     """Point in polygon (for the star icon)."""
@@ -1960,7 +2004,81 @@ def _inside(x, y, pts):
     return c
 
 
+# ---------------------------------------------------------------------------------------------- tray icon (0.51)
+# The window keeps a star in the system tray (Cinnamon, MATE, KDE, XFCE; GNOME with the AppIndicator extension).
+# Closing the window then only hides it. The tray runs as a small second process with GTK, because Tk and GTK can't
+# share one; it tells the window what was clicked, one word per line.
+TRAY_ITEMS = [("show", "Open StellAI"), ("chat", "Web chat"), ("avatar", "Avatar screen"), ("-", ""),
+              ("start", "Start Stella"), ("stop", "Stop Stella"), ("-", ""), ("quit", "Quit (Stella keeps running)")]
+
+
+def tray_png(size=64, color=ACCENT):
+    """Stella's star as a PNG (no image libraries needed)."""
+    import struct
+    import zlib
+    r, g, b = (int(color[i:i + 2], 16) for i in (1, 3, 5))
+    k = size / 32
+    pts = [(16 * k, 2 * k), (18.5 * k, 13.5 * k), (30 * k, 16 * k), (18.5 * k, 18.5 * k), (16 * k, 30 * k),
+           (13.5 * k, 18.5 * k), (2 * k, 16 * k), (13.5 * k, 13.5 * k)]
+    rows = b"".join(b"\0" + b"".join(bytes((r, g, b, 255)) if _inside(x + 0.5, y + 0.5, pts) else b"\0\0\0\0"
+                                      for x in range(size)) for y in range(size))
+
+    def chunk(kind, data):
+        return struct.pack("!I", len(data)) + kind + data + struct.pack("!I", zlib.crc32(kind + data) & 0xFFFFFFFF)
+    return (b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack("!IIBBBBB", size, size, 8, 6, 0, 0, 0)) +
+            chunk(b"IDAT", zlib.compress(rows, 9)) + chunk(b"IEND", b""))
+
+
+def run_tray(lang=""):
+    """The tray process: prints what was clicked. Exits when the window does."""
+    import gi
+    gi.require_version("Gtk", "3.0")
+    from gi.repository import GLib, Gtk
+    ind = None
+    for name in ("AyatanaAppIndicator3", "AppIndicator3"):
+        try:
+            gi.require_version(name, "0.1")
+            ind = __import__("gi.repository", fromlist=[name]).__dict__[name]
+            break
+        except (ValueError, ImportError, KeyError):
+            continue
+    icon = os.path.join(OWNER_DIR, "stellai-tray.png")
+    os.makedirs(OWNER_DIR, exist_ok=True)
+    with open(icon, "wb") as f:
+        f.write(tray_png())
+    cat = load_catalog(lang or panel_language())
+    say = lambda word: (print(word, flush=True))   # noqa: E731
+    menu = Gtk.Menu()
+    for word, text in TRAY_ITEMS:
+        item = Gtk.SeparatorMenuItem() if word == "-" else Gtk.MenuItem(label=cat.get(text, text))
+        if word != "-":
+            item.connect("activate", lambda _w, word=word: (say(word), Gtk.main_quit() if word == "quit" else None))
+        menu.append(item)
+    menu.show_all()
+    if ind:
+        tray = ind.Indicator.new("stellai", icon, ind.IndicatorCategory.APPLICATION_STATUS)
+        tray.set_status(ind.IndicatorStatus.ACTIVE)
+        tray.set_title("StellAI")
+        tray.set_menu(menu)
+    else:                                     # older desktops: the plain status icon
+        tray = Gtk.StatusIcon.new_from_file(icon)
+        tray.set_tooltip_text("StellAI")
+        tray.connect("activate", lambda *_: say("show"))
+        tray.connect("popup-menu", lambda _i, button, t: menu.popup(None, None, None, None, button, t))
+    parent = os.getppid()
+    GLib.timeout_add_seconds(2, lambda: (Gtk.main_quit() if os.getppid() != parent else True))
+    say("ready")
+    Gtk.main()
+    return 0
+
+
 def main(argv):
+    if "--tray" in argv:
+        try:
+            return run_tray()
+        except Exception as e:   # noqa: BLE001 - no GTK or no tray here: the window works without it
+            print("no-tray", e, file=sys.stderr, flush=True)
+            return 1
     if "--status" in argv:
         running = server_running()
         pid = server_pid()

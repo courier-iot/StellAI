@@ -134,34 +134,26 @@ The setup's hardware rating tells you exactly where your machine lands before an
 
 ## 🧩 How it works
 
-```mermaid
-flowchart LR
-    You((You)) -- voice / text --> Apps
-    subgraph Apps[Your devices]
-        P[📱 Phone app]
-        W[🌐 Web chat]
-        A[📺 Avatar screens]
-        M[💬 Matrix / Signal]
-    end
-    Apps <--> Hub
-    subgraph Server[Your computer]
-        Hub[StellAI hub<br/>chats · memory · tools · safety]
-        LLM[llama.cpp<br/>the AI model]
-        V[Whisper + Piper/Kokoro<br/>hearing and voice]
-        Hub <--> LLM
-        Hub <--> V
-    end
-    Hub <--> Home[🏠 Home Assistant · MQTT]
-    Hub <--> Lab[🖨️ Printer · Proxmox · Git · Media]
-    Hub <--> Arms[🤖 Robot arms]
+```text
+   You ── voice or text ──►  📱 Phone app · 🌐 Web chat · 📺 Avatar screens · 💬 Matrix / Signal
+                                              │
+                                              ▼
+   ┌─────────────────────────────── your computer ────────────────────────────────┐
+   │   StellAI hub: chats · memory · tools · accounts · safety rules              │
+   │      ├── llama.cpp: the AI model (on your graphics card or processor)        │
+   │      └── Whisper (hearing) · Piper / Kokoro (voice)                          │
+   └──────────────────────────────────────────────────────────────────────────────┘
+                                              │
+            🏠 Home Assistant · MQTT    🖨️ Printer · Proxmox · Git · Media    🤖 Robot arms
 ```
 
 - **The hub** (`server/stellai_hub.py`) is the brain stem: it runs every reply, the tools, the memory and the safety
   rules, so all apps behave the same.
 - **llama.cpp** runs the language model (Qwen 3.5 / 3.6 family, from 0.8B to 122B), on NVIDIA, AMD or just a CPU.
 - **Whisper** hears, **Piper** or **Kokoro** speak, **openWakeWord** listens for her name on the device itself.
-- **Everything updates itself** from this repo's releases, checked against checksums (and a signature, once you
-  make a release key), only while Stella is idle; Linux rolls back by itself if a new version won't start.
+- **Everything updates itself** from this repo's releases. Each release is signed with your release key, and the
+  servers and apps check the signature and every file's checksum before installing, only while Stella is idle.
+  Linux rolls back by itself if a new version won't start.
 
 ## 📚 Documentation
 

@@ -24,13 +24,13 @@ Effort is a rough guide: **S** about an hour, **M** an afternoon, **L** a day or
 - [ ] **Linux setup refresh** (S): re-running the setup adds saved chat memory to the launcher; the draft-model trial isn't in stellai-tune.sh yet.
 - [ ] **"Hey Stella" wake word**: the app support is done; train the model in the Colab notebook (see the app README) and drop `hey_stella.onnx` into `~/llm/wakewords/` on the server.
 - [ ] **Windows installer, full release**: code signing (no SmartScreen warning), a fixed APK signing key, and testing on real Windows PCs.
-- [ ] **Tray icon** for the Linux window (S).
-- [ ] **Linux/Proxmox port fallback** (S): stellai-setup.sh still uses 8080; same idea as Windows if it's ever needed.
+- [x] **Tray icon** for the Linux window (0.51).
+- [x] **Linux/Proxmox port fallback**: the launcher already moves the model up from 8080 when another program has it (phones follow); the setup only writes the default.
 
 ## Later
 
 - [x] **Integrations, next bursts** (0.47): OctoPrint/Moonraker, ROS 2/LeRobot bridge, Uptime Kuma, Forgejo/Gitea, MQTT + ESPHome/Zigbee2MQTT, Matrix/Signal, Paperless-ngx, Navidrome/Jellyfin, Kiwix, ComfyUI, Mocap Trainer S link.
-- [ ] **Matrix**: encrypted rooms (needs an end-to-end library).
+- [x] **Matrix**: encrypted rooms, through Pantalaimon (0.50).
 - [x] **Phone app**: cards for the integrations (0.48).
 
 - [ ] **Arm + camera** (L): let Stella see the arm's work area (a camera on the arm or above the bench) to pick things up by sight, not just by saved poses.
@@ -39,7 +39,7 @@ Effort is a rough guide: **S** about an hour, **M** an afternoon, **L** a day or
 
 - [ ] **Offline extras on the phone** (M): a download notification, photos with a small vision model, chats learned into memory once the server is back, other languages for speech, her own voice offline (a small Piper voice), the avatar_gesture tool offline.
 - [ ] **Personality training on Windows** (M): the Windows app can't load an adapter yet (its launcher needs `--lora`), and the trainer needs CUDA there.
-- [ ] **Signed Windows updates** (M): the Windows app's own updater doesn't check the release signature yet (the Linux hub and window do).
+- [x] **Signed Windows updates** (0.51).
 - [ ] **Energy in Auto mode**: weigh energy and speed when choosing the small or big model (today only the "Save energy" switch).
 - [ ] **Adults' own learning**: adults' chats are kept private for now; their memory only grows through "remember".
 - [ ] **Pairing computers** (explained, not started): (1) a helper machine for voice, search and embeddings; (2) two brains: a fast small model on one machine, the big one on another; (3) one model split across machines with llama.cpp RPC (wired network only). Two graphics cards in one PC beats all three.

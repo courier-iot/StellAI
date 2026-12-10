@@ -147,4 +147,17 @@ lp.shutil.which = real_which
 p = subprocess.run([sys.executable, os.path.join(SERVER, "stellai_panel.py"), "--status"], capture_output=True,
                    text=True, env=dict(os.environ, STELLAI_DIR=sp.LLM_DIR), timeout=30)
 check(p.returncode == 0 and "StellAI Server: stopped" in p.stdout, "--status works", p.stdout + p.stderr)
+# ---- the tray icon (0.51) ---------------------------------------------------------------------------------------------
+import struct  # noqa: E402
+import zlib  # noqa: E402
+png = sp.tray_png(32)
+check(png.startswith(b"\x89PNG\r\n\x1a\n") and struct.unpack("!II", png[16:24]) == (32, 32), "the tray star is a 32x32 PNG")
+raw = zlib.decompress(png[png.index(b"IDAT") + 4:png.index(b"IEND") - 8])
+check(len(raw) == 32 * (1 + 32 * 4) and raw[16 * 129 + 1 + 16 * 4 + 3] == 255 and raw[1 + 3] == 0,
+      "a solid star in the middle, see-through corners")
+check([w for w, _ in sp.TRAY_ITEMS if w != "-"] == ["show", "chat", "avatar", "start", "stop", "quit"], "the tray menu")
+p = subprocess.run([sys.executable, os.path.join(SERVER, "stellai_panel.py"), "--tray"], capture_output=True, text=True,
+                   env=dict(os.environ, STELLAI_DIR=sp.LLM_DIR, DISPLAY=""), timeout=30)
+check(p.returncode == 1 and "no-tray" in p.stderr, "without a desktop the tray quietly isn't there (the window works without it)",
+      p.stderr[-300:])
 done()

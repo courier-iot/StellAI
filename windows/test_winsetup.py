@@ -1,5 +1,6 @@
 """Tests for the Windows setup logic. Run: python windows/test_winsetup.py (works on Windows and Linux)."""
 import http.server
+import json
 import io
 import os
 import sys
@@ -328,6 +329,27 @@ def test_updates():
     except RuntimeError:
         pass
     assert not os.path.exists(path)
+
+    # signed updates (0.51): with a pinned release key, only an update signed with it installs
+    import base64
+    import stellai_hub as hub
+    seed = os.urandom(32)
+    pub = base64.b64encode(hub.ed25519_public(seed)).decode()
+    good = good_saved
+    manifest = (good + "  file\n").encode()
+    sig = base64.b64encode(hub.ed25519_sign(seed, manifest)).decode()
+    texts = {base + "/a.sha256": manifest.decode().strip(), base + "/a.sig": sig, base + "/bad.sig": base64.b64encode(
+        hub.ed25519_sign(os.urandom(32), manifest)).decode()}
+    assert ws.check_update_signature(c, info, texts[base + "/a.sha256"], texts.get) is False   # no key pinned: nothing to check
+    json.dump({"public": pub}, open(c.p("release-key.json"), "w"))
+    for bad_info, why in (({**info, "sig_url": ""}, "isn't signed"), ({**info, "sig_url": base + "/bad.sig"}, "doesn't match")):
+        try:
+            ws.check_update_signature(c, bad_info, texts[base + "/a.sha256"], texts.get)
+            raise AssertionError("an unsigned or wrongly signed update was accepted")
+        except RuntimeError as e:
+            assert why in str(e), e
+    assert ws.check_update_signature(c, {**info, "sig_url": base + "/a.sig"}, texts[base + "/a.sha256"], texts.get) is True
+    os.remove(c.p("release-key.json"))
     srv.shutdown()
 
 

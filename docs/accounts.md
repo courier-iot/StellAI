@@ -49,3 +49,9 @@ Give each one a device key instead.
 
 In the *Who may talk to her* list, mark your own account `=owner` and others `=Name` or `=username`. Anyone listed
 without a name is a guest. Only the `=owner` account can answer requests for your OK.
+
+## Backups and moving
+
+Sign-ins are in every backup, still encrypted with this server's key, so restoring on the same server brings them
+back. On another computer (or after moving Stella) they can't be read: set them up again there. Until you do,
+sign-in isn't required, so the main key still works.

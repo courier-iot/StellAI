@@ -1919,8 +1919,10 @@ def latest_update(repo=UPDATE_REPO, get=http_json):
             continue
         ver = tag[len("windows-v"):]
         if best is None or version_tuple(ver) > version_tuple(best["version"]):
+            sig = assets.get(exe["name"] + ".sha256.sig")
             best = {"version": ver, "url": exe["browser_download_url"], "name": exe["name"],
-                    "sha_url": sha["browser_download_url"], "notes": (rel.get("body") or "")[:2000]}
+                    "sha_url": sha["browser_download_url"], "sig_url": sig["browser_download_url"] if sig else "",
+                    "notes": (rel.get("body") or "")[:2000]}
     return best
 
 
@@ -1942,9 +1944,35 @@ def release_for(version, repo=UPDATE_REPO, get=http_json):
         exe = next((a for n, a in assets.items() if n.lower().endswith(".exe")), None)
         sha = assets.get(exe["name"] + ".sha256") if exe else None
         if exe and sha:
+            sig = assets.get(exe["name"] + ".sha256.sig")
             return {"version": version, "url": exe["browser_download_url"], "name": exe["name"],
-                    "sha_url": sha["browser_download_url"], "notes": ""}
+                    "sha_url": sha["browser_download_url"], "sig_url": sig["browser_download_url"] if sig else "",
+                    "notes": ""}
     return None
+
+
+def pinned_release_key(cfg):
+    """The release key's public half this server pinned (web chat: Settings → Security), or ''."""
+    try:
+        with open(cfg.p("release-key.json"), encoding="utf-8") as f:
+            return str(json.load(f).get("public") or "")
+    except (OSError, ValueError, AttributeError):
+        return ""
+
+
+def check_update_signature(cfg, info, sha_text, text=http_text):
+    """With a pinned release key, an update must be signed with it (the same check as the Linux servers, 0.51)."""
+    pub = pinned_release_key(cfg)
+    if not pub:
+        return False
+    if not info.get("sig_url"):
+        raise RuntimeError(f"update {info.get('version')} isn't signed, and this computer only takes signed updates")
+    import stellai_hub
+    sig = text(info["sig_url"])
+    signed = (sha_text.encode("utf-8"), (sha_text + "\n").encode("utf-8"))     # downloads come back without the last newline
+    if not any(stellai_hub.release_signature_ok(pub, data, sig) for data in signed):
+        raise RuntimeError(f"update {info.get('version')}'s signature doesn't match this computer's release key; not installing")
+    return True
 
 
 def download_update(cfg, info, progress=None, cancel=None, text=http_text):
@@ -1959,7 +1987,9 @@ def download_update(cfg, info, progress=None, cancel=None, text=http_text):
             except OSError:
                 pass
     dest = os.path.join(folder, info["name"])
-    want = text(info["sha_url"]).split()[0].lower()
+    sha_text = text(info["sha_url"])
+    check_update_signature(cfg, info, sha_text, text)
+    want = sha_text.split()[0].lower()
     for attempt in range(2):
         download(info["url"], dest, progress, cancel)
         h = hashlib.sha256()

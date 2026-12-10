@@ -588,5 +588,10 @@
  "when": "条件：",
  "every": "間隔：",
  "action": "アクション",
- "message": "メッセージ"
+ "message": "メッセージ",
+ "Open StellAI": "StellAI を開く",
+ "Start Stella": "Stella を起動",
+ "Stop Stella": "Stella を停止",
+ "Quit (Stella keeps running)": "終了（Stella は動き続けます）",
+ "StellAI is still here: the star in the tray brings the window back.": "StellAI はまだ動いています。トレイの星でウィンドウを戻せます。"
 }

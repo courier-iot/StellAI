@@ -120,11 +120,19 @@ jobs:
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
+          RELEASE_SIGNING_KEY: ${{ secrets.RELEASE_SIGNING_KEY }}
         run: |
           cd dist
           f="StellAI-Setup-$APP_VERSION.exe"
           sha256sum "$f" | cut -d' ' -f1 > "$f.sha256"
-          gh release create "windows-v$APP_VERSION" "$f" "$f.sha256" \
+          # Signed updates (0.51): Windows copies with a pinned release key only install updates signed with it
+          sig=""
+          if [ -n "$RELEASE_SIGNING_KEY" ]; then
+            python ../tools/sign_release.py "$f.sha256" && sig="$f.sha256.sig"
+          else
+            echo "No RELEASE_SIGNING_KEY secret: this Windows release isn't signed"
+          fi
+          gh release create "windows-v$APP_VERSION" "$f" "$f.sha256" $sig \
             --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease \
             --title "StellAI Server for Windows $APP_VERSION (preview)" \
             --notes "Built from ${GITHUB_SHA:0:7}. Installed copies update automatically. New install: download the .exe below (SmartScreen: More info → Run anyway)."
