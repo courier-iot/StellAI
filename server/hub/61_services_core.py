@@ -54,6 +54,8 @@ def svc_save(sid, values):
             v = v.rstrip("/")
             if not re.match(r"https?://", v):
                 raise ValueError(f"{s['label']}'s address starts with http:// or https://")
+        if f.get("options"):                       # a choice: the first one unless given
+            v = v if v in f["options"] else (old.get(f["name"]) if old.get(f["name"]) in f["options"] else f["options"][0])
         if not v and not f.get("optional"):
             raise ValueError(f"{f['label']} is needed")
         conf[f["name"]] = v

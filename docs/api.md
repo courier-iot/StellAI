@@ -140,6 +140,7 @@ This list is made by `python3 server/stellai_hub.py --list-routes`; the tests fa
 | POST | `/integrations/(?!ntfy$)([a-z_]{2,20})` | API key |
 | GET | `/home/devices` | API key |
 | GET | `/people/permissions` | API key |
+| GET | `/stats/prompt` | API key |
 | GET | `/firmware` | API key |
 | GET | `/integrations/proxmox` | API key |
 | GET | `/integrations/ntfy` | API key |
@@ -152,6 +153,7 @@ This list is made by `python3 server/stellai_hub.py --list-routes`; the tests fa
 | GET | `/mocap` | API key |
 | POST | `/mocap/clips` | API key |
 | POST | `/mocap/play` | API key |
+| GET | `/gpu` | API key |
 | GET | `/media/(navidrome|jellyfin)/([\w-]{1,80})` | API key |
 | GET | `/media/art/(navidrome|jellyfin)/([\w-]{1,80})` | API key |
 | POST | `/media/now` | API key |

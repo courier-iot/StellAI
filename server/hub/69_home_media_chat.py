@@ -153,7 +153,17 @@ def _mq_message(topic, payload, retained):
             return
         if len(MQ["values"]) > 5000 and topic not in MQ["values"]:
             return
-        MQ["values"][topic] = payload[:2000].decode("utf-8", "replace")
+        before = MQ["values"].get(topic)
+        value = payload[:2000].decode("utf-8", "replace")
+        MQ["values"][topic] = value
+        if before is None or before == value:
+            return
+        watchers = [c for c in MQ["configs"].values() if c.get("state_topic") == topic]
+    for c in watchers:                  # a device changed: event jobs and safety sensors hear it at once (0.50)
+        old_state = _template_value(c.get("value_template") or c.get("state_value_template"), before)
+        new_state = _template_value(c.get("value_template") or c.get("state_value_template"), value)
+        if old_state != new_state and not isinstance(new_state, (dict, list)):
+            emit_event("device", c["_name"], str(new_state).lower(), "mqtt")
 
 
 def mqtt_start():
@@ -683,6 +693,12 @@ def _matrix_loop():
             for rid, room in (rooms.get("join") or {}).items():
                 for ev in (room.get("timeline") or {}).get("events", []):
                     sender, content = ev.get("sender"), ev.get("content") or {}
+                    if ev.get("type") == "m.room.encrypted" and sender in allowed and rid not in CHAT_BRIDGES.setdefault("e2e_warned", set()):
+                        CHAT_BRIDGES["e2e_warned"].add(rid)     # she can't read it: say how, once per room (0.50)
+                        alert_add("Stella can't read an encrypted Matrix room",
+                                  "Run Pantalaimon and use its address as the homeserver in Settings → Integrations → "
+                                  "Matrix, with her user name and password (docs/integrations.md#matrix-and-signal).",
+                                  kind="integration")
                     if ev.get("type") != "m.room.message" or sender == me or content.get("msgtype") != "m.text":
                         continue
                     if sender not in allowed or ev.get("event_id") in CHAT_BRIDGES["seen"]:
@@ -822,6 +838,16 @@ EXTRA_STARTUP.append(chat_bridges_start)
 
 
 def _matrix_test(c):
+    if not c.get("token"):              # sign in with her user name and password (through Pantalaimon for encrypted rooms)
+        if not (c.get("user") and c.get("password")):
+            raise ValueError("give Stella's access token, or her user name and password")
+        r = svc_http("POST", c["url"] + "/_matrix/client/v3/login",
+                     body={"type": "m.login.password", "identifier": {"type": "m.id.user", "user": c["user"]},
+                           "password": c["password"], "initial_device_display_name": "StellAI"}) or {}
+        if not r.get("access_token"):
+            raise RuntimeError("the homeserver didn't sign her in")
+        c["token"] = r["access_token"]
+    c["password"] = ""                  # only the token is kept
     who = matrix(c, "GET", "/account/whoami") or {}
     if not who.get("user_id"):
         raise RuntimeError("the homeserver didn't say who this account is")
@@ -836,9 +862,12 @@ def _signal_test(c):
 
 
 service("matrix", "Matrix (Element)", "Chat with Stella from Element or any Matrix app. Make an account for her on "
-        "your homeserver, then invite her to an unencrypted room from one of the allowed accounts.",
-        [{"name": "url", "label": "Homeserver address", "placeholder": "https://matrix.example.org"},
-         {"name": "token", "label": "Stella's access token (Element: Settings → Help & About → Access token)", "secret": True},
+        "your homeserver and invite her to a room from an allowed account. For encrypted rooms, run Pantalaimon and use "
+        "its address as the homeserver, with her user name and password.",
+        [{"name": "url", "label": "Homeserver address (or Pantalaimon's, for encrypted rooms)", "placeholder": "https://matrix.example.org"},
+         {"name": "token", "label": "Stella's access token (or leave it empty and sign her in below)", "secret": True, "optional": True},
+         {"name": "user", "label": "Stella's user name (to sign in)", "optional": True, "placeholder": "stella"},
+         {"name": "password", "label": "Stella's password (used once to sign in, not kept)", "secret": True, "optional": True},
          {"name": "allowed", "label": "Who may talk to her (comma-separated: =owner is you, =Name ties one to a person, the rest are guests)",
           "placeholder": "@you:example.org=owner, @kid:example.org=Sam"},
          {"name": "alerts_to", "label": "Send alerts and requests for your OK to (your Matrix ID, optional)",

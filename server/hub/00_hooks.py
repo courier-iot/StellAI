@@ -54,3 +54,31 @@ def json_body(handler, limit=100_000):
     """A request's JSON body (an empty object when there is none). Raises ValueError on bad JSON."""
     return json.loads(handler.read_body(limit) or b"{}")
 FIRMWARE_FLASHED = []      # fn(sketch name, board, code) after a board was flashed (0.48)
+EVENT_LISTENERS = []       # fn(kind, name, state, detail): things that happen (0.50): a device changes, a print ends…
+
+
+EVENT_QUEUE = {"q": None, "thread": None, "lock": threading.Lock()}
+
+
+def emit_event(kind, name, state="", detail=""):
+    """Something happened (a device changed, a print finished, a service went down): tell whoever listens, on one
+    background worker, so the part that noticed it never waits and a chatty sensor can't start a thread a second."""
+    import queue as _queue
+    with EVENT_QUEUE["lock"]:
+        if EVENT_QUEUE["q"] is None:
+            EVENT_QUEUE["q"] = _queue.Queue(maxsize=2000)
+
+            def work():
+                while True:
+                    k, n, st, d = EVENT_QUEUE["q"].get()
+                    for fn in list(EVENT_LISTENERS):
+                        try:
+                            fn(k, n, st, d)
+                        except Exception as e:   # noqa: BLE001
+                            log(f"event listener: {e}")
+            EVENT_QUEUE["thread"] = threading.Thread(target=work, daemon=True, name="events")
+            EVENT_QUEUE["thread"].start()
+    try:
+        EVENT_QUEUE["q"].put_nowait((kind, str(name or ""), str(state or ""), str(detail or "")))
+    except Exception:   # noqa: BLE001 - a full queue drops the event rather than blocking a sensor
+        pass

@@ -60,7 +60,7 @@ fun IntegrationsSettings() {
             val id = x.optString("id")
             val connected = x.optBoolean("configured")
             TextButton(onClick = { open = if (open == id) "" else id; status = "" }) {
-                Text(x.optString("label") + if (connected) "  ·  " + tr("connected") else "",
+                Text(tr(x.optString("label")) + if (connected) "  ·  " + tr("connected") else "",
                     fontWeight = if (connected) FontWeight.Bold else FontWeight.Normal)
             }
             if (open == id) {
@@ -86,13 +86,13 @@ private fun ServiceCard(x: JSONObject, onDone: (String) -> Unit) {
     }
     var busy by remember { mutableStateOf(false) }
     Column(Modifier.fillMaxWidth().padding(start = 12.dp, bottom = 8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Text(x.optString("about"), style = MaterialTheme.typography.bodySmall)
+        Text(tr(x.optString("about")), style = MaterialTheme.typography.bodySmall)
         for (i in 0 until fields.length()) {
             val f = fields.getJSONObject(i)
             val name = f.optString("name")
             val options = f.optJSONArray("options")
             if (options != null) {
-                Text(f.optString("label"), style = MaterialTheme.typography.bodySmall)
+                Text(tr(f.optString("label")), style = MaterialTheme.typography.bodySmall)
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     for (j in 0 until options.length()) {
                         val o = options.getString(j)
@@ -108,7 +108,7 @@ private fun ServiceCard(x: JSONObject, onDone: (String) -> Unit) {
                 OutlinedTextField(
                     value = values[name].orEmpty(),
                     onValueChange = { values[name] = it },
-                    label = { Text(f.optString("label")) },
+                    label = { Text(tr(f.optString("label"))) },
                     placeholder = { Text(if (secret && f.optBoolean("saved")) tr("saved") else f.optString("placeholder")) },
                     singleLine = true,
                     visualTransformation = if (secret) PasswordVisualTransformation()

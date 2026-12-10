@@ -25,8 +25,8 @@ async function openIntegrations() {
   const svc = await get("/integrations");
   for (const x of (svc.services || []).filter(x => !x.card)) {   // ntfy has its own card above
     const el = document.createElement("div");
-    el.innerHTML = card(esc(x.label) + (x.configured ? ` <span class="sub">· connected</span>` : ""), `<p class="sub">${esc(x.about)}</p>
-      ${x.fields.map(f => `<label class="sub">${esc(f.label)}</label>` + (f.options
+    el.innerHTML = card(esc(T(x.label)) + (x.configured ? ` <span class="sub">· ${T("connected")}</span>` : ""), `<p class="sub">${esc(T(x.about))}</p>
+      ${x.fields.map(f => `<label class="sub">${esc(T(f.label))}</label>` + (f.options
         ? `<select data-f="${esc(f.name)}">${f.options.map(o => `<option ${o === f.value ? "selected" : ""}>${esc(o)}</option>`).join("")}</select>`
         : `<input data-f="${esc(f.name)}" ${f.secret ? 'type="password"' : ""} placeholder="${esc(f.secret && f.saved ? "saved" : f.placeholder || "")}" value="${esc(f.value || "")}">`)).join("")}
       <div class="btns" style="justify-content:flex-start;flex-wrap:wrap"><button class="ghost" data-save>Test and save</button>${x.configured ? `<button class="ghost" data-forget>Forget</button>` : ""}

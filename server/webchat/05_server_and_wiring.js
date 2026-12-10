@@ -75,7 +75,10 @@ async function openServer() {
         const up = x.unit.endsWith("/s"), ch = x.change_pct;
         const diff = ch ? ` <span style="color:${(ch > 0) === up ? "var(--accent)" : "var(--gold)"}">(${ch > 0 ? "+" : ""}${ch}% vs last time)</span>` : "";
         return `<div class="check"><span class="ic" style="color:var(--accent)">${icon("diamond")}</span><div><b>${esc(x.name)}</b>: ${x.value} ${esc(x.unit)}${diff}<div class="sub">${esc(x.detail || "")}</div></div></div>`; }).join("")
-        + `<p class="sub">${esc(r.model || "")} · took ${r.took_s} s</p>`; }
+        + `<p class="sub">${esc(r.model || "")} · took ${r.took_s} s</p>`;
+      const pm = await api("/stats/prompt").catch(() => null);      // 0.50: how big each request is
+      if (pm && pm.replies) d.querySelector("#docOut").innerHTML += `<div class="check"><span class="ic" style="color:var(--accent)">${icon("diamond")}</span><div><b>${T("Request size")}</b>: ~${pm.avg_system + pm.avg_tools + pm.avg_history} tokens
+        <div class="sub">${T("instructions")} ${pm.avg_system} · ${T("tools")} ${pm.avg_tools} (${pm.avg_tool_count}) · ${T("chat so far")} ${pm.avg_history} · ${pm.replies} ${T("replies")}</div></div></div>`; }
     catch (err) { d.querySelector("#docOut").innerHTML = `<p class="err">${esc(err.message)}</p>`; }
     e.target.disabled = false;
   };

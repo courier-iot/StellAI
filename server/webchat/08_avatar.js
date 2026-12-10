@@ -20,6 +20,7 @@ function updateAvatarState() {
   else if (S.busy) st = S.streaming && S.streaming.text ? "talking" : "thinking";
   else if (AV.remote && Date.now() < AV.remoteUntil) st = AV.remote;
   AV.avatar.setState(st);
+  if (typeof SHOW !== "undefined" && SHOW.media && SHOW.media.duck) SHOW.media.duck(st !== "idle");   // music dips while she's on
   const dotTxt = { idle: WAKE.det ? `Say “${wakeLabel()}”` : "", listening: "Listening…", thinking: "Thinking…", talking: "" }[st];
   const s = $("#avState"); if (s) s.textContent = dotTxt || "";
 }

@@ -213,6 +213,10 @@ class Fake(BaseHTTPRequestHandler):
             if r == "/Videos/m1/stream":
                 return self.reply(200, b"VIDEO" * 10, "video/mp4")
         # Matrix
+        if p == "/mx/_matrix/client/v3/login":
+            b = json.loads(body)
+            ok = b.get("identifier", {}).get("user") == "stella" and b.get("password") == "mxpass"
+            return self.reply(200 if ok else 403, {"access_token": "mxtok"} if ok else {"errcode": "M_FORBIDDEN"})
         if p.startswith("/mx/_matrix/client/v3/"):
             if self.headers.get("Authorization") != "Bearer mxtok":
                 return self.reply(401, {"errcode": "M_UNKNOWN_TOKEN"})
@@ -539,6 +543,9 @@ reply = h.bridge_reply("matrix", "@me:ex.org", "hello", {})
 check(isinstance(reply, str) and reply, "Stella answers a message from a chat network", reply)
 convs = [c for c in h.CHATS.conversations() if c["id"].startswith("matrix-")] if hasattr(h.CHATS, "conversations") else [1]
 check(convs, "in a chat of its own")
+c = {"url": F + "/mx", "user": "stella", "password": "mxpass", "token": ""}
+check(h._matrix_test(c)["account"] == "@stella:ex.org" and c["token"] == "mxtok" and c["password"] == "",
+      "Matrix can sign in with a user name and password (Pantalaimon), keeping only the token", c)
 st, r = save("matrix", url=F + "/mx", token="mxtok", allowed="@me:ex.org=owner")
 check(st == 200 and r["account"] == "@stella:ex.org", "Matrix connects", r)
 for _ in range(80):

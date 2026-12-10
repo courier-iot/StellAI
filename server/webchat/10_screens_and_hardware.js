@@ -58,7 +58,8 @@ function showOpen(s) {
         n.src = withKey(s.src) + "&t=" + Date.now(); }, Math.max(500, s.refresh * 1000)));
     }
   } else if (s.kind === "media") {          // music or video from Navidrome/Jellyfin, one after the other
-    let i = 0, vol = 1;
+    let i = 0, vol = 1, ducked = false;
+    const level = () => vol * (ducked ? 0.2 : 1);     // quieter while Stella listens, thinks or talks (0.50)
     const report = (m, extra = {}) => {      // what's playing and where, for "what's playing?" and Jellyfin's resume
       const it = s.items[i]; if (!it) return;
       api("/media/now", { method: "POST", json: Object.assign({ room: store.get("room", ""), src: it.src, title: it.title, index: i,
@@ -72,7 +73,7 @@ function showOpen(s) {
            <div style="font-size:clamp(18px,2.6vw,40px);margin-top:3vh">${esc(it.title)}</div>
            <div class="sub" style="margin-top:6px">${i + 1} / ${s.items.length}</div><audio autoplay controls style="margin-top:2vh;width:min(600px,80vw)"></audio></div>`;
       const m = body.querySelector("video, audio");
-      m.volume = vol;
+      m.volume = level();
       m.src = withKey(it.src);
       if (it.start) m.addEventListener("loadedmetadata", () => { try { m.currentTime = it.start; } catch {} }, { once: true });
       m.onended = () => { report(m, { ended: true, next: i + 1 < s.items.length }); i++; if (i < s.items.length) play(); else showClose(); };
@@ -84,8 +85,8 @@ function showOpen(s) {
         else if (cmd === "resume") m.play().catch(() => {});
         else if (cmd === "next") { report(m, { ended: true, next: true }); if (i + 1 < s.items.length) { i++; play(); } else showClose(); }
         else if (cmd === "previous") { if (m.currentTime > 5 || i === 0) m.currentTime = 0; else { i--; play(); } }
-        else if (cmd === "volume") { vol = Math.max(0, Math.min(1, Number(value) / 100)); m.volume = vol; }
-      } };
+        else if (cmd === "volume") { vol = Math.max(0, Math.min(1, Number(value) / 100)); m.volume = level(); }
+      }, duck(on) { if (on !== ducked) { ducked = on; m.volume = level(); } } };
     };
     play();
     SHOW.timers.push(setInterval(() => SHOW.media && report(SHOW.media.el), 10000));

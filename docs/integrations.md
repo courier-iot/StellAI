@@ -192,6 +192,12 @@ concept art, textures for the 3D Modeler, ideas. They land in the chat like phot
 **Set up:** start ComfyUI with `--listen` so the server can reach it, then enter its address (for example
 `http://192.168.1.10:8188`) in Settings → Integrations → ComfyUI. Optionally name a preferred checkpoint.
 
+**Sharing the graphics card:** the chat model and ComfyUI share the card's memory (a Tesla T4 has 16 GB). Pictures
+wait their turn, one at a time, and don't start while the chat model is writing. With *Free the graphics card after
+each picture* (on by default), ComfyUI lets go of its models afterwards so the chat model keeps its room. If ComfyUI
+runs on the StellAI computer, fill in *Graphics memory a picture needs* (about 6 GB for SDXL, 3 GB for SD 1.5), and
+Stella waits for that much to be free, then tells you if it isn't instead of crashing something.
+
 **Ask Stella:** "Draw a cozy cyberpunk workshop at night", "Make a seamless rusty metal texture and put it on the
 projector", "Make a worn leather texture for the robot model" (it goes into that 3D Modeler workspace's
 `textures` folder, ready to use). Kids and guests can't make pictures.
@@ -230,6 +236,11 @@ Chat with Stella from Element or Signal, away from home too (as far as your home
 person gets a chat of their own in StellAI. **Only the people you list can talk to her.** Mark your own account
 `=owner`; add `=Name` (or their user name) to tie someone to a person (`@kid:example.org=Sam`), so a kid stays a kid
 there too. Anyone listed without a name is a guest.
+
+**Encrypted rooms:** run [Pantalaimon](https://github.com/matrix-org/pantalaimon) (a small proxy that handles the
+encryption) next to your homeserver, and enter *its* address as the homeserver, with Stella's user name and password
+instead of a token: StellAI signs her in through Pantalaimon and keeps only the token. Without it, Stella can't read
+encrypted rooms, and she tells you so once.
 
 **Matrix:** make an account for Stella on your homeserver, sign in once with Element to copy its access token
 (Settings → Help & About → Access token; don't sign out of that session, because that ends the token), and enter the
@@ -278,6 +289,14 @@ connection is described for the app's side in [mocap-link.md](mocap-link.md).
 - **Firmware history**: fill in *Keep flashed firmware in this repo* on the Forgejo card, and every firmware Stella
   flashes is committed to the `stella/firmware` branch of that repo, with one pull request you can merge when you
   like. Never onto your main branch.
+- **Schedules and events**: "in 20 minutes, remind me to flip the steaks", "every 15 minutes, check the website",
+  "turn the desk plug off at 11 pm" (one tool, straight away, no AI in between; anything that always asks still asks),
+  and jobs that run when something happens: "when the print finishes, turn the workshop lights off", "when the front
+  door opens after 10 pm, tell me", "when the NAS goes down, try restarting it". Events come from MQTT and Home
+  Assistant devices, the 3D printer and Uptime Kuma. Each event job runs at most once a minute. See them in Settings →
+  Background jobs.
+- **Home Assistant, live**: StellAI keeps a websocket open to Home Assistant, so changes arrive the moment they happen
+  (for safety sensors and event jobs) instead of being checked every few seconds.
 - **Safety sensors**: in Settings → Hardware, list sensors (MQTT device names or Home Assistant entity ids such as
   `binary_sensor.workshop_door`). While one is on, open or detects motion, the arms stop and won't move. They're free
   again when it's off.

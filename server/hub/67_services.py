@@ -48,6 +48,8 @@ def _kuma_watch(now):
             KUMA["last"][mon["name"]] = mon.get("state")
             if first or was == mon.get("state"):
                 continue
+            if mon.get("state") in ("down", "up"):
+                emit_event("monitor", mon["name"], mon["state"], mon.get("url") or "")
             if mon.get("state") == "down":
                 alert_add(f"{mon['name']} is down", mon.get("url") or "Uptime Kuma says it's not answering.",
                           kind="monitor", urgent=True)

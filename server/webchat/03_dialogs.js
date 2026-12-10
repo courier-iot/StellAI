@@ -293,17 +293,21 @@ async function openJobs() {
     <div class="list" id="jl"><p class="sub">Loading…</p></div>
     <h3 class="hud" style="margin-top:12px">Add a job</h3><input id="jn" placeholder="Name, e.g. Morning briefing">
     <textarea id="jp" rows="3" style="margin-top:6px" placeholder="What to do each time, e.g. Check my GitHub builds and summarize any failures"></textarea>
-    <div style="display:flex;gap:8px;margin-top:6px"><select id="jr">${[["daily", "Every day"], ["weekdays", "Weekdays"], ["weekly", "Once a week"], ["hourly", "Every hour"], ["once", "Once"]].map(([v, l]) => `<option value="${v}">${l}</option>`).join("")}</select>
+    <div style="display:flex;gap:8px;margin-top:6px"><select id="jr">${[["daily", "Every day"], ["weekdays", "Weekdays"], ["weekly", "Once a week"], ["hourly", "Every hour"], ["minutes", "Every 15 minutes"], ["once", "Once"]].map(([v, l]) => `<option value="${v}">${l}</option>`).join("")}</select>
       <input id="jt" type="time" value="07:30"><select id="jw">${["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"].map((n, i) => `<option value="${i}">${n}</option>`).join("")}</select></div>
+    <p class="sub">${T("Ask her for the rest: “in 20 minutes…”, “turn the desk plug off at 11pm”, “when the print finishes, turn the workshop lights off”, “when the front door opens after 10pm, tell me”.")}</p>
     <div class="btns"><button id="close">Close</button><button class="primary" id="addJob">Add job</button></div>`);
-  const rep = { daily: "every day", weekdays: "weekdays", weekly: "weekly", hourly: "every hour", once: "once" };
+  const rep = { daily: "every day", weekdays: "weekdays", weekly: "weekly", hourly: "every hour", once: "once", minutes: "every few minutes", event: "when it happens" };
+  const whenOf = j => j.repeat === "event" && j.on ? `${T("when")} ${esc(j.on.name || j.on.kind)} ${esc(j.on.state || "")}${j.on.after || j.on.before ? ` (${esc(j.on.after || "00:00")}–${esc(j.on.before || "24:00")})` : ""}`
+    : j.repeat === "minutes" ? `${T("every")} ${j.every} min` : `${rep[j.repeat] || j.repeat} ${j.repeat === "hourly" || j.at ? "" : esc(j.time)}`;
+  const kindOf = j => j.kind === "action" ? ` · ${T("action")}` : j.kind === "notify" ? ` · ${T("message")}` : "";
   const draw = async () => { let js = []; try { js = (await api("/jobs")).jobs || []; } catch (e) { notice(e.message); }
-    d.querySelector("#jl").innerHTML = js.map(j => `<div class="row"><span class="t"><b>${esc(j.name)}</b> · ${rep[j.repeat] || j.repeat} ${j.repeat === "hourly" ? "" : esc(j.time)}${j.running ? " · running now" : j.next_run ? ` · next ${new Date(j.next_run * 1000).toLocaleString([], { weekday: "short", hour: "2-digit", minute: "2-digit" })}` : " · off"}<br><span class="sub">${esc(j.prompt.slice(0, 140))}</span>${j.last_result ? `<br><span class="sub">Last: ${esc(j.last_result)}</span>` : ""}</span>
+    d.querySelector("#jl").innerHTML = js.map(j => `<div class="row"><span class="t"><b>${esc(j.name)}</b> · ${whenOf(j)}${kindOf(j)}${j.running ? " · running now" : j.next_run ? ` · next ${new Date(j.next_run * 1000).toLocaleString([], { weekday: "short", hour: "2-digit", minute: "2-digit" })}` : " · off"}<br><span class="sub">${esc(j.prompt.slice(0, 140))}</span>${j.last_result ? `<br><span class="sub">Last: ${esc(j.last_result)}</span>` : ""}</span>
       <button class="ghost" data-runj="${j.id}">Run now</button>${j.conv_id ? `<button class="ghost" data-openj="${esc(j.conv_id)}">Open</button>` : ""}<button class="ghost" data-delj="${j.id}" title="Delete">${icon("close", "solo")}</button></div>`).join("") || `<p class="sub">No jobs yet.</p>`; };
   draw();
   d.querySelector("#close").onclick = () => d.remove();
   d.querySelector("#addJob").onclick = async () => {
-    try { await api("/jobs", { method: "POST", json: { name: d.querySelector("#jn").value, prompt: d.querySelector("#jp").value, repeat: d.querySelector("#jr").value, time: d.querySelector("#jt").value, weekday: +d.querySelector("#jw").value } });
+    try { await api("/jobs", { method: "POST", json: { name: d.querySelector("#jn").value, prompt: d.querySelector("#jp").value, repeat: d.querySelector("#jr").value, time: d.querySelector("#jt").value, weekday: +d.querySelector("#jw").value, every: 15 } });
       d.querySelector("#jn").value = ""; d.querySelector("#jp").value = ""; draw(); } catch (e) { alertBox(e.message); } };
   d.onclick = async e => { const b = e.target.closest("button"); if (!b) return; const t = b.dataset;
     try {

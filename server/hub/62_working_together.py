@@ -155,6 +155,10 @@ def _printer_watch(now):
         return
     state = str(s.get("state") or "").lower()
     name = PRINT_WATCH["file"] or "the print"
+    outcome = ("failed" if ("error" in state or "offline" in state or "fail" in state) else "cancelled" if "cancel" in state
+               else None if "paus" in state else "finished")
+    if outcome:
+        emit_event("print", name, outcome, s.get("state") or "")
     if "error" in state or "offline" in state or "fail" in state:
         alert_with_picture(f"Print failed: {name}", f"The printer says: {s.get('state')}.", printer_snapshot(),
                            kind="printer", urgent=True)
@@ -334,6 +338,10 @@ def safety_sensors():
 
 
 def _sensor_state(name):
+    if HA_LIVE["connected"]:           # Home Assistant's live states (no request per check)
+        eid = name if name in HA_LIVE["states"] else HA_LIVE["names"].get(name.lower())
+        if eid:
+            return str(HA_LIVE["states"].get(eid, ""))
     if re.fullmatch(r"[a-z_]+\.[\w]+", name) and "ha_configured" in globals() and ha_configured():
         try:
             return str((ha_get(f"/api/states/{name}") or {}).get("state", ""))
@@ -383,3 +391,201 @@ def safety_start(cfg=None):
 
 
 EXTRA_STARTUP.append(safety_start)
+
+
+# ---- Home Assistant, live (0.50): its websocket, so changes arrive the moment they happen --------------------------
+# Safety sensors stop the arms at once instead of on the next once-a-second check, and event jobs ("when the front
+# door opens…") hear Home Assistant devices too. A small websocket client is built in (no extra programs).
+HA_LIVE = {"thread": None, "states": {}, "names": {}, "connected": False, "error": ""}
+HA_EVENT_DOMAINS = ("binary_sensor", "switch", "light", "lock", "cover", "person", "device_tracker", "input_boolean",
+                    "alarm_control_panel", "media_player", "fan", "siren", "vacuum", "valve", "climate")
+
+
+class MiniWebSocket:
+    """Just enough of RFC 6455 for one JSON conversation (text frames, pings, closing)."""
+
+    def __init__(self, url, timeout=20):
+        import base64 as _b64
+        import ssl
+        u = urlparse(url)
+        secure = u.scheme in ("https", "wss")
+        port = u.port or (443 if secure else 80)
+        sock = socket.create_connection((u.hostname, port), timeout=timeout)
+        if secure:
+            sock = ssl.create_default_context().wrap_socket(sock, server_hostname=u.hostname)
+        key = _b64.b64encode(os.urandom(16)).decode()
+        path = (u.path.rstrip("/") or "") + "/api/websocket"
+        sock.sendall((f"GET {path} HTTP/1.1\r\nHost: {u.hostname}:{port}\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n"
+                      f"Sec-WebSocket-Key: {key}\r\nSec-WebSocket-Version: 13\r\n\r\n").encode())
+        head = b""
+        while b"\r\n\r\n" not in head:
+            chunk = sock.recv(1024)
+            if not chunk:
+                raise OSError("the websocket closed while connecting")
+            head += chunk
+        if b" 101 " not in head.split(b"\r\n", 1)[0]:
+            raise OSError("Home Assistant refused the websocket: " + head.split(b"\r\n", 1)[0].decode(errors="replace"))
+        self.sock, self.buf, self.lock = sock, head.split(b"\r\n\r\n", 1)[1], threading.Lock()
+
+    def _read(self, n):
+        while len(self.buf) < n:
+            chunk = self.sock.recv(65536)
+            if not chunk:
+                raise OSError("the websocket closed")
+            self.buf += chunk
+        out, self.buf = self.buf[:n], self.buf[n:]
+        return out
+
+    def send(self, obj, opcode=1):
+        import struct
+        data = json.dumps(obj).encode() if opcode == 1 else (obj or b"")
+        n = len(data)
+        head = bytes([0x80 | opcode])
+        head += bytes([0x80 | n]) if n < 126 else (bytes([0x80 | 126]) + struct.pack("!H", n) if n < 65536 else
+                                                   bytes([0x80 | 127]) + struct.pack("!Q", n))
+        mask = os.urandom(4)
+        with self.lock:
+            self.sock.sendall(head + mask + bytes(b ^ mask[i % 4] for i, b in enumerate(data)))
+
+    def recv(self):
+        """The next text message, as JSON (answers pings on the way)."""
+        import struct
+        parts = b""
+        while True:
+            b0, b1 = self._read(2)
+            op, n = b0 & 0x0F, b1 & 0x7F
+            if n == 126:
+                n = struct.unpack("!H", self._read(2))[0]
+            elif n == 127:
+                n = struct.unpack("!Q", self._read(8))[0]
+            mask = self._read(4) if b1 & 0x80 else None
+            data = self._read(n)
+            if mask:
+                data = bytes(b ^ mask[i % 4] for i, b in enumerate(data))
+            if op == 9:
+                self.send(data, opcode=10)
+                continue
+            if op == 8:
+                raise OSError("Home Assistant closed the websocket")
+            if op in (0, 1):
+                parts += data
+                if b0 & 0x80:
+                    return json.loads(parts.decode("utf-8", "replace"))
+
+    def close(self):
+        try:
+            self.send(b"", opcode=8)
+            self.sock.close()
+        except OSError:
+            pass
+
+
+def _ha_live_state(st):
+    eid = st.get("entity_id", "")
+    name = (st.get("attributes") or {}).get("friendly_name") or eid
+    HA_LIVE["states"][eid] = st.get("state", "")
+    HA_LIVE["names"][name.lower()] = eid
+    return eid, name
+
+
+def _ha_live_loop():
+    delay = 5
+    while True:
+        if not ha_configured():
+            HA_LIVE["connected"] = False
+            time.sleep(30)
+            continue
+        ws = None
+        try:
+            ws = MiniWebSocket(ha_settings()["url"])
+            if ws.recv().get("type") != "auth_required":
+                raise OSError("not a Home Assistant websocket")
+            ws.send({"type": "auth", "access_token": ha_token()})
+            ok = ws.recv()
+            if ok.get("type") != "auth_ok":
+                raise OSError("Home Assistant refused the token")
+            ws.send({"id": 1, "type": "get_states"})
+            ws.send({"id": 2, "type": "subscribe_events", "event_type": "state_changed"})
+            HA_LIVE.update(connected=True, error="")
+            delay = 5
+            ws.sock.settimeout(90)
+            while True:
+                msg = ws.recv()
+                if msg.get("id") == 1 and msg.get("type") == "result":
+                    for st in msg.get("result") or []:
+                        _ha_live_state(st)
+                    continue
+                ev = (msg.get("event") or {}).get("data") or {}
+                new, old = ev.get("new_state") or {}, ev.get("old_state") or {}
+                if not new:
+                    continue
+                eid, name = _ha_live_state(new)
+                if new.get("state") != old.get("state") and eid.split(".")[0] in HA_EVENT_DOMAINS:
+                    emit_event("device", name, str(new.get("state", "")).lower(), eid)
+        except Exception as e:   # noqa: BLE001 - Home Assistant restarting, the network dropping: try again
+            HA_LIVE.update(connected=False, error=str(e)[:200])
+        finally:
+            if ws:
+                ws.close()
+        time.sleep(delay)
+        delay = min(300, delay * 2)
+
+
+def ha_live_start(cfg=None):
+    if not (HA_LIVE["thread"] and HA_LIVE["thread"].is_alive()):
+        HA_LIVE["thread"] = threading.Thread(target=_ha_live_loop, daemon=True, name="ha-live")
+        HA_LIVE["thread"].start()
+
+
+EXTRA_STARTUP.append(ha_live_start)
+
+
+def _safety_event(kind, name, state, detail):
+    """A device changed: if it's a safety sensor, act now rather than on the next check."""
+    if kind != "device":
+        return
+    names = {n.lower() for n in safety_sensors()}
+    if name.lower() in names or detail.lower() in names:
+        safety_tick()
+
+
+EVENT_LISTENERS.append(_safety_event)
+
+
+# ---- how big each request is (0.50): instructions, tool descriptions and history, in tokens ------------------------
+# Each reply sends Stella's instructions, the descriptions of the tools offered and the chat so far. Fewer tool
+# tokens means a faster first word, mostly on smaller models. Settings → Speed shows the averages.
+PROMPT_METER = {"lock": threading.Lock(), "items": []}
+
+
+def _approx_tokens(text):
+    return max(1, len(text) // 4)          # close enough for English and JSON, and never a request to the model
+
+
+def prompt_meter_note(system, tools, hist):
+    tools_json = json.dumps(tools or [])
+    item = {"ts": _now_ms(), "system": _approx_tokens(system or ""), "tools": _approx_tokens(tools_json),
+            "tool_count": len(tools or []), "history": _approx_tokens(json.dumps(hist or []))}
+    with PROMPT_METER["lock"]:
+        PROMPT_METER["items"] = (PROMPT_METER["items"] + [item])[-200:]
+
+
+def prompt_meter():
+    with PROMPT_METER["lock"]:
+        items = list(PROMPT_METER["items"])
+    if not items:
+        return {"replies": 0}
+    avg = lambda k: round(sum(i[k] for i in items) / len(items))   # noqa: E731
+    biggest = sorted(((name, _approx_tokens(json.dumps(defn))) for name, (_fn_, defn) in SERVER_TOOLS.items()),
+                     key=lambda x: -x[1])[:8]
+    return {"replies": len(items), "avg_system": avg("system"), "avg_tools": avg("tools"), "avg_tool_count": avg("tool_count"),
+            "avg_history": avg("history"), "last": items[-1], "biggest_tools": [{"tool": n, "tokens": t} for n, t in biggest]}
+
+
+def _meter_routes(routes, cfg, chats):
+    @routes.add("GET", "/stats/prompt")
+    def get_prompt_meter(self, path, m):
+        return self.send_json(200, prompt_meter())
+
+
+EXTRA_ROUTES.append(_meter_routes)

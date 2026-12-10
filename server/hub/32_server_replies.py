@@ -495,6 +495,8 @@ def run_reply(run):
                 "top_p": 0.95 if think else 0.8, "top_k": 20, "min_p": 0, "presence_penalty": 0 if code else 1.5}
         if voice and not think:
             body["max_tokens"] = 700
+        if rounds == 1:
+            prompt_meter_note(p["system"], p["tools"], hist)
         if pinned and run.lane == "fast":
             body["id_slot"] = 0      # the slot whose chat memory is saved and restored (38_slot_cache.py)
         if not p["tools"]:

@@ -243,13 +243,10 @@ TOOL_FILTERS.append(lambda data, name: feature_on("screens") if name in ("show_o
 
 SERVER_TOOLS["show_on_screen"] = (tool_show_on_screen, _fn(
     "show_on_screen",
-    "Show something full-screen on the avatar screens (TVs, projectors, displays): what=image (a picture or diagram "
-    "from the chat: image=its reference), slideshow (images=[references], interval seconds), chart (title, labels, series=[{name, values}], chart_type bar|line, unit), "
-    "text (Markdown), document (one of this chat's documents), web (url), video (url, YouTube works), camera "
-    "(camera=name, live), dashboard (clock, weather, today's calendar and reminders, devices). room = only that "
-    "screen (leave empty for every screen; 'here' means the room the user is in). seconds = how long (0 = until "
-    "screen_back). Use it when the user says show me / put it on the TV / on the wall / on the screen.",
-    {"what": _p("image | chart | text | document | web | video | camera | dashboard"),
+    "Show something full-screen on the avatar screens (TVs, projectors). what: image, slideshow, chart, text, document, "
+    "web, video (YouTube works), camera, dashboard, media (music/video: use the media tool). room: one screen; empty: "
+    "all; 'here': the user's room. Use for show me / put it on the TV / on the wall.",
+    {"what": _p("image | slideshow | chart | text | document | web | video | camera | dashboard"),
      "room": _p("Only the screen in this room (optional)"), "title": _p("A title to show (optional)"),
      "image": _p("For image: image:<id> or diagram:<id> from the chat, or a web address"),
      "images": {"type": "array", "items": {"type": "string"}, "description": "For slideshow: picture references"},

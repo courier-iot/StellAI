@@ -237,6 +237,87 @@ def comfy_checkpoints(c=None):
     return list(req[0]) if req and isinstance(req[0], list) else []
 
 
+# ---- one graphics card, shared (0.50) -------------------------------------------------------------------------------------
+# The chat model and ComfyUI share the card's memory (a T4 has 16 GB). Pictures wait their turn, one at a time, and
+# don't start while the chat model is in the middle of writing; with "Free the graphics card after each picture",
+# ComfyUI lets go of its models afterwards so the chat model keeps its room. When this computer's card is short of
+# the memory a picture needs, Stella waits a little, then says so instead of crashing something.
+GPU_QUEUE = {"cond": threading.Condition(), "line": [], "busy": "", "since": 0.0}
+GPU_VRAM_WAIT = 90          # seconds to wait for enough free graphics memory before saying so
+
+
+def gpu_free_mb():
+    smi = shutil.which("nvidia-smi")
+    if not smi:
+        return None
+    try:
+        out = subprocess.run([smi, "--query-gpu=memory.free", "--format=csv,noheader,nounits"], capture_output=True,
+                             text=True, timeout=10, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0)).stdout
+        return max(int(x) for x in out.split() if x.strip().isdigit())
+    except (OSError, ValueError, subprocess.SubprocessError):
+        return None
+
+
+class gpu_turn:
+    """with gpu_turn("a picture", need_mb, task): waits for the card, then holds it until the block ends."""
+
+    def __init__(self, label, need_mb=0, task=None, wait_max=600):
+        self.label, self.need, self.task, self.wait_max = label, int(need_mb or 0), task, wait_max
+        self.ticket = uuid.uuid4().hex
+        self.waited = 0.0
+
+    def __enter__(self):
+        start = time.time()
+        with GPU_QUEUE["cond"]:
+            GPU_QUEUE["line"].append(self.ticket)
+            try:
+                while True:
+                    ahead = GPU_QUEUE["line"].index(self.ticket)
+                    chat_busy = llama_busy() and time.time() - start < 120   # a reply mid-sentence: let it finish
+                    if ahead == 0 and not GPU_QUEUE["busy"] and not chat_busy:
+                        free = gpu_free_mb() if self.need else None
+                        if free is None or free >= self.need:
+                            break
+                        if time.time() - start > GPU_VRAM_WAIT:
+                            raise RuntimeError(f"the graphics card has {free / 1024:.1f} GB free and a picture needs about "
+                                               f"{self.need / 1024:.1f} GB: try a smaller picture, or again in a minute")
+                    if time.time() - start > self.wait_max:
+                        raise RuntimeError("the graphics card stayed busy for too long; try again later")
+                    if self.task:
+                        task_check(self.task, None, f"Waiting for the graphics card ({ahead} ahead)" if ahead else
+                                   "Waiting for the graphics card")
+                    GPU_QUEUE["cond"].wait(2)
+            except BaseException:
+                GPU_QUEUE["line"].remove(self.ticket)
+                GPU_QUEUE["cond"].notify_all()
+                raise
+            GPU_QUEUE["line"].remove(self.ticket)
+            GPU_QUEUE.update(busy=self.label, since=time.time())
+        self.waited = time.time() - start
+        return self
+
+    def __exit__(self, *exc):
+        with GPU_QUEUE["cond"]:
+            GPU_QUEUE.update(busy="", since=0.0)
+            GPU_QUEUE["cond"].notify_all()
+        return False
+
+
+def gpu_status():
+    with GPU_QUEUE["cond"]:
+        return {"busy": GPU_QUEUE["busy"], "for_s": round(time.time() - GPU_QUEUE["since"]) if GPU_QUEUE["busy"] else 0,
+                "waiting": len(GPU_QUEUE["line"]), "free_mb": gpu_free_mb()}
+
+
+def comfy_free(c):
+    try:
+        svc_http("POST", c["url"] + "/free", body={"unload_models": True, "free_memory": True}, timeout=20)
+        return True
+    except RuntimeError as e:
+        log(f"comfyui: couldn't free the graphics card ({e})")
+        return False
+
+
 def comfy_generate(prompt, negative="", width=1024, height=1024, steps=25, seed=None, checkpoint="", task=None):
     import copy
     c = svc_need("comfyui")
@@ -251,6 +332,19 @@ def comfy_generate(prompt, negative="", width=1024, height=1024, steps=25, seed=
     wf["7"]["inputs"]["text"] = str(negative or COMFY_NEGATIVE)[:1000]
     wf["5"]["inputs"].update(width=max(256, min(2048, int(width) // 64 * 64)), height=max(256, min(2048, int(height) // 64 * 64)))
     wf["3"]["inputs"].update(steps=max(1, min(80, int(steps))), seed=int(seed if seed is not None else uuid.uuid4().int % 2**31))
+    try:
+        need = int(float(c.get("need_gb") or 0) * 1024)
+    except ValueError:
+        need = 0
+    with gpu_turn("a picture", need, task):
+        try:
+            return _comfy_run(c, wf, ck, task)
+        finally:
+            if (c.get("free_after") or "yes") == "yes":
+                comfy_free(c)
+
+
+def _comfy_run(c, wf, ck, task):
     pid = (svc_http("POST", c["url"] + "/prompt", body={"prompt": wf, "client_id": "stellai"}) or {}).get("prompt_id")
     if not pid:
         raise RuntimeError("ComfyUI didn't take the job")
@@ -304,7 +398,11 @@ def tool_generate_image(args):
 service("comfyui", "ComfyUI (pictures)", "Stella makes pictures on your own graphics card (concept art, textures, "
         "ideas) with the checkpoints in your ComfyUI. They land in the chat and can go on the screens.",
         [{"name": "url", "label": "Address", "placeholder": "http://192.168.1.10:8188"},
-         {"name": "checkpoint", "label": "Preferred checkpoint (part of its name, optional)", "optional": True}],
+         {"name": "checkpoint", "label": "Preferred checkpoint (part of its name, optional)", "optional": True},
+         {"name": "free_after", "label": "Free the graphics card after each picture (the chat model keeps its room)",
+          "options": ["yes", "no"]},
+         {"name": "need_gb", "label": "Graphics memory a picture needs, in GB (optional: checked when ComfyUI runs on this computer)",
+          "optional": True, "placeholder": "6"}],
         lambda c: {"checkpoints": len(comfy_checkpoints(c))}, "docs/integrations.md#comfyui")
 _svc_filter("comfyui", "generate_image")
 SERVER_TOOLS["generate_image"] = (tool_generate_image, _fn(
@@ -388,3 +486,12 @@ def _mocap_routes(routes, cfg, chats):
 
 
 EXTRA_ROUTES.append(_mocap_routes)
+
+
+def _gpu_routes(routes, cfg, chats):
+    @routes.add("GET", "/gpu")
+    def get_gpu(self, path, m):
+        return self.send_json(200, gpu_status())
+
+
+EXTRA_ROUTES.append(_gpu_routes)

@@ -2,6 +2,31 @@
 
 Newest first. What's still open is in [TODO.md](TODO.md).
 
+## 0.50.0
+
+**Added**
+- **Scheduler**:
+  - "in 20 minutes…", "every 15 minutes…" (5 minutes to 12 hours).
+  - **Direct actions**: a job runs one tool straight away, no AI in between ("turn the desk plug off at 11 pm"). Tools that always ask still ask.
+  - **Messages**: a job that just sends an alert.
+  - **Event jobs**: "when the print finishes…", "when the front door opens after 10 pm…", "when the NAS goes down…". Events come from MQTT, Home Assistant, the 3D printer and Uptime Kuma, at most once a minute per job, with an optional time window.
+- **Home Assistant, live**: a websocket connection, so device changes arrive at once. Safety sensors stop the arms the moment they trip.
+- **Graphics card queue**: ComfyUI pictures wait their turn, don't start while the chat model is writing, free the card afterwards (optional), and check free graphics memory first. `GET /gpu` shows the queue.
+- **Music ducking**: music and films on an avatar screen dip while Stella listens, thinks or talks.
+- **Request size**: the speed test shows how many tokens each reply sends (instructions, tools, chat), and `/stats/prompt` lists the biggest tools.
+- **Encrypted Matrix rooms** through Pantalaimon: Stella can sign in with a user name and password (kept: only the token). She tells you once if she sees an encrypted room she can't read.
+- **Translated integration cards** in all six languages (web and phone).
+- **New README** for the GitHub page; the old detailed one is now `docs/guide.md`.
+
+**Changed**
+- One event worker for everything that happens (no thread per sensor change).
+- Shorter description for the show-on-screen tool.
+- Integration choices (like the printer software) fall back to the first option when left out.
+- Background jobs in the web chat show event jobs, actions and messages.
+
+**Removed**
+- Nothing.
+
 ## 0.49.0
 
 **Added**
