@@ -405,6 +405,9 @@ fun SettingsScreen(onDone: () -> Unit, onOpenMemory: () -> Unit, onScan: () -> U
             SettingsSection("Hardware", LineIcons.Code, "Robot arms, devices, the STOP button", startOpen = false) {
                 HardwareSettings()
             }
+            SettingsSection("Crew", LineIcons.Sparkle, "Larger jobs for Stella's helpers", startOpen = false) {
+                CrewSettings()
+            }
             SettingsSection("Integrations", LineIcons.Code, "Printer, music, MQTT, Proxmox, Paperless…", startOpen = false) {
                 IntegrationsSettings()
             }

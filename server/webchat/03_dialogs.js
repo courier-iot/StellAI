@@ -136,7 +136,7 @@ async function openSettings() {
     <textarea id="pers" rows="3" maxlength="${pers.max || 600}" placeholder="${esc(pers.default || "")}">${esc(pers.text || "")}</textarea>
     <div class="btns" style="justify-content:flex-start;flex-wrap:wrap"><button class="ghost" id="skillsBtn">${icon("book")}Skills and lessons</button>
       <button class="ghost" id="deepBtn">${icon("brain")}Bigger brain</button><button class="ghost" id="evalBtn">${icon("check")}Test set</button>
-      <button class="ghost" id="jobsBtn">${icon("clock")}Background jobs</button></div>
+      <button class="ghost" id="jobsBtn">${icon("clock")}Background jobs</button><button class="ghost" id="crewBtn">${icon("people")}Crew</button></div>
     <div class="btns" style="justify-content:flex-start;flex-wrap:wrap;margin-top:0"><button class="ghost" id="mcpBtn">${icon("plug")}MCP servers</button>
       <button class="ghost" id="setupBtn">${icon("wrench")}Setup checklist</button><button class="ghost" id="featBtn">${icon("bolt")}Features</button>
       <button class="ghost" id="tlBtn">${icon("scroll")}Activity timeline</button><button class="ghost" id="gameBtn">${icon("game")}Game mode</button>
@@ -187,7 +187,7 @@ async function openSettings() {
                           ["#peopleBtn", openPeople], ["#mailBtn", openMail],
                           ["#secBtn", openSecurity], ["#trainBtn", openTraining], ["#dataBtn", openData], ["#probBtn", openProblems],
                           ["#langBtn", openLanguage], ["#bugBtn", openBugReport], ["#legalBtn", openLegal], ["#welBtn", () => openWelcome(true)],
-                          ["#hwBtn", openHardware], ["#acctBtn", openAccount], ["#scrBtn", openScreensDialog], ["#intBtn", openIntegrations]])
+                          ["#hwBtn", openHardware], ["#crewBtn", openCrew], ["#acctBtn", openAccount], ["#scrBtn", openScreensDialog], ["#intBtn", openIntegrations]])
     d.querySelector(id).onclick = () => { d.remove(); fn(); };
   d.querySelector("#roomIn").onchange = e => { store.set("room", e.target.value.trim()); screenHello(); };
   d.querySelector("#lookCam").onchange = e => { store.set("lookCam", e.target.checked); screenHello(); };

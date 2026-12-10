@@ -1,7 +1,27 @@
-# Design: the crew (planned for 0.55)
+# The crew
 
-Status: **design, not built yet.** Agreed 2026-12-09. This is the plan to build from; change it here first if the
-idea changes.
+Status: **built in 0.55.** The first half of this page is how to use it; the rest is the design it was built from,
+with what changed while building marked *(0.55)*.
+
+## Using it
+
+- **Ask Stella:** "have your crew compare the fuel economy of used cars under $15k near Regina", "get the crew to look
+  at what desk organisers sell best, design our own version in CAD, check it, and publish it to the shop folder".
+  Or start one in Settings → Crew (web chat) or Settings → Crew (phone app).
+- **Small plans start straight away.** Big ones (a publish step, more than 5 steps, or more than 30 minutes) wait for
+  your OK in the approval inbox (so also on your phone), or Settings → Crew → *Start it*.
+- **Watch it:** Settings → Crew lists the jobs and their steps; *Open* shows each step's work, the checker's notes and
+  the files on the board, and the report at the end. The phone gets the report when a job finishes.
+- **When a check keeps failing** (2 rounds by default), the job waits for you: *Accept as it is* or *One more round*.
+- **Where it runs** (Settings → Crew, web chat): *Automatic* picks a crew host if you set one, else the helper model,
+  else the main model taking turns with chat (chat always goes first). The health check rates what you have and says
+  what would help (a second graphics card or computer).
+- **Where it may publish** (Settings → Crew, web chat): only the places listed there: a folder on the server, a Forgejo
+  repository (a branch and a pull request, never your main branch) or your phone. Each publish asks first unless you
+  tick *Trusted* for that place.
+- **Scheduled:** a background job of kind *crew* ("every Monday, have the crew check new listings…") hands its goal
+  to the crew each time.
+- Everything is owner only, and can be switched off in Settings → Features (Crew).
 
 ## The idea
 
@@ -27,7 +47,7 @@ Each role is a preset: which model, which tools, what it may change.
 | **Maker** | builds the thing | the design modes' tools: code, CAD, Blender, PCB, documents, pictures, schematics | only the crew board (its work folder) |
 | **Checker** | reviews against the brief and a checklist | real checks first: compile, run tests, validate a CAD/PCB file, render a preview, re-open sources; then its own reading | nothing: pass or fail with notes |
 | **Calculator** | arithmetic, tables, rankings | Python in the sandbox (no model) | only the crew board |
-| **Publisher** | puts the result somewhere | only the destinations you listed: a Forgejo repo (a branch, never the default branch), a share folder, Nextcloud, a local web folder, a screen | that destination, **after asking** |
+| **Publisher** | puts the result somewhere | only the destinations you listed: a Forgejo repo (a branch, never the default branch), a folder on the server, the phone *(0.55: no model at all; it copies the checked results. Nextcloud or a web folder work as a folder on the server)* | that destination, **after asking** |
 
 Rules that hold for every role:
 
@@ -106,7 +126,7 @@ context of the same one. The GPU queue (`gpu_turn`) keeps the crew from starving
   you've trusted that one destination.
 - Not endless: every job has a budget.
 
-## Pieces to build (0.55)
+## Pieces built (0.55)
 
 1. A new hub part, `server/hub/6x_crew.py` (in the 60s, since 70_main stays last). It holds the plan schema,
    planner prompt, step runner, roles, board, budget and routes (`/crew`, `/crew/<id>`, cancel, approve, send back).

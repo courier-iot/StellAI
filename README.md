@@ -75,7 +75,8 @@ above the desk and a tiny one on its gripper, and she picks things up by sight: 
 
 **⏰ Work while you're away**
 Reminders, morning briefings, background jobs, "in 20 minutes…", "every 15 minutes…", and "when the print
-finishes, turn the workshop lights off".
+finishes, turn the workshop lights off". For bigger jobs she runs a **crew** of simpler models: scouts research, makers
+build, checkers send work back until it's right, and nothing gets published without your OK.
 
 </td>
 </tr>
@@ -168,7 +169,8 @@ The setup's hardware rating tells you exactly where your machine lands before an
 | [Full guide](docs/guide.md) | Every feature, in detail |
 | [Install on Linux](docs/install-linux.md) · [Proxmox](docs/install-proxmox.md) · [Windows](windows/README.md) | Step by step |
 | [Integrations](docs/integrations.md) | Setting up each service, and who may use what |
-| [Accounts](docs/accounts.md) | Users, passwords, shared screens |
+| [Accounts](docs/accounts.md) | Users, passwords, shared screens, kiosk screens |
+| [The crew](docs/design-crew.md) | Larger jobs: plans, roles, checks, publishing |
 | [Devices and robot arms](docs/devices.md) · [Seeing](docs/vision.md) | Firmware, wiring, safety, cameras, the device protocol |
 | [Avatar screen on a Pi / CM5](docs/cm5-display.md) | A dedicated wall screen |
 | [Mocap Trainer S link](docs/mocap-link.md) · [App intents](docs/app-intents.md) | For other apps |

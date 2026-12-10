@@ -7,7 +7,7 @@
 # desk plug off at 23:00"); plain messages; and jobs that run when something happens ("when the print finishes, turn
 # the workshop lights off"; "when the front door opens after 22:00, tell me").
 JOB_REPEATS = ("once", "minutes", "hourly", "daily", "weekdays", "weekly", "event")
-JOB_KINDS = ("ask", "action", "notify")       # Stella works on a request / one tool, straight / just a message
+JOB_KINDS = ("ask", "action", "notify", "crew")   # Stella works on a request / one tool, straight / a message / her crew (0.55)
 EVENT_KINDS = ("device", "print", "monitor", "camera")  # a device changes, a print ends, a service goes down or comes
 # back, a camera notices something (its motion sensor; Frigate: person, car, dog…)
 EVERY_MIN, EVERY_MAX = 5, 720                  # minutes
@@ -91,7 +91,8 @@ def job_save(data):
     name = " ".join(str(data.get("name") or job.get("name") or "").split())[:60]
     kind = str(data.get("kind") or job.get("kind") or "ask").lower()
     if kind not in JOB_KINDS:
-        raise ValueError("kind is ask (Stella works on it), action (one tool, straight away) or notify (a message)")
+        raise ValueError("kind is ask (Stella works on it), action (one tool, straight away), notify (a message) or "
+                         "crew (a larger job for her crew; prompt is the goal)")
     prompt = str(data.get("prompt") or job.get("prompt") or "").strip()[:2000]
     if kind == "action":
         tool = str(data.get("tool") or job.get("tool") or "")
@@ -308,6 +309,24 @@ def run_job(jid, name="Stella", why=""):
             return "looked: " + said
         why = (why + "; " if why else "") + said
         job = dict(job, _picture=jpeg)
+    if job.get("kind") == "crew":           # 0.55: a larger job, planned and handed to the crew
+        try:
+            try:
+                cj = crew_start(job["prompt"], origin=f"job “{job['name']}”" + (f" ({why})" if why else ""))
+                result = f"crew job {cj['id']}: {cj['state']}"
+            except Exception as e:   # noqa: BLE001
+                result = "✗ " + str(e)[:200]
+                alert_add(f"{job['name']} didn't start", str(e)[:300], kind="job")
+            items = jobs_list()
+            for j in items:
+                if j["id"] == job["id"]:
+                    j.update(last_run=int(time.time() * 1000), last_result=result)
+                    if j.get("repeat") == "once":
+                        j["enabled"] = False
+            _jobs_save(items)
+            return result
+        finally:
+            JOBS["running"].discard(job["id"])
     if job.get("kind") in ("action", "notify"):
         try:
             try:
@@ -419,7 +438,8 @@ def tool_schedule_job(args):
     how = {"ask": f"The result goes into the chat 'Job: {j['name']}' and a reminder rings when it's done.",
            "action": f"It runs {tool_label(j.get('tool', ''))} straight away, no AI in between (asking first if that "
                      "tool always asks).",
-           "notify": "It sends the message as an alert (and to your phone, if notifications are set up)."}[j.get("kind", "ask")]
+           "notify": "It sends the message as an alert (and to your phone, if notifications are set up).",
+           "crew": "Each time, Stella plans the job and hands it to her crew; you get the report when it's done."}[j.get("kind", "ask")]
     return {"saved": j["name"], "repeat": j["repeat"], "kind": j.get("kind", "ask"), "first_run": when,
             "note": "Times are the server's. " + how}, f"Scheduled {j['name']} ({when})"
 
@@ -435,7 +455,7 @@ SERVER_TOOLS["schedule_job"] = (tool_schedule_job, _fn(
     "print come loose'). For a plain reminder use set_reminder instead.",
     {"action": _p("add (default), list, remove or run"),
      "name": _p("Short name, e.g. Morning briefing"),
-     "kind": {"type": "string", "enum": list(JOB_KINDS), "description": "ask (default), action or notify"},
+     "kind": {"type": "string", "enum": list(JOB_KINDS), "description": "ask (default), action, notify, or crew (a larger job for her crew)"},
      "prompt": _p("For ask: what to do each time, written as a full request to yourself"),
      "tool": _p("For action: the tool's name"), "tool_args": {"type": "object", "description": "For action: its arguments"},
      "text": _p("For notify: the message"),

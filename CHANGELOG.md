@@ -2,6 +2,32 @@
 
 Newest first. What's still open is in [TODO.md](TODO.md).
 
+## 0.55.0
+
+**Added**
+- **The crew** (docs/design-crew.md): for jobs bigger than one answer, Stella writes a plan and hands the steps to simpler workers. "Have your crew compare the fuel economy of used cars under $15k", "research what sells, design our own version, check it, publish it to the shop folder".
+  - **Roles:**
+    - **Scouts** find and read, with sources.
+    - **Makers** build with a design mode's tools (CAD, PCB, Blender, code, electronics).
+    - **Calculators** do the sums in code.
+    - **Checkers** give a verdict; failed work goes back with their notes (2 rounds by default), then to you (*Accept as it is* or *One more round*).
+    - **Publishers** use no model at all: they copy the checked results to a folder on the server, a Forgejo branch with a pull request, or your phone. They ask first unless you trust that place.
+  - Each worker is offered only its role's tools and is refused anything else. Workers never get the home, your memories or the crew itself; their chats are private.
+  - Independent steps run side by side. Every job has a budget of minutes, pages and rounds.
+  - Big plans (publishing, more than 5 steps or 30 minutes) wait for your OK in the approval inbox, so also on your phone.
+  - Every step's work is kept on a board, with versions. Stella writes the report at the end, and it goes to your phone.
+  - **Where it runs, detected and rated:** a crew host (another llama-server, like the Mint PC's 2060), the helper model, or the main model taking turns with chat (chat always goes first). The health check says what would help, including the exact command for a second graphics card.
+  - Settings → Crew in the web chat (jobs, steps and board, where it runs, where it may publish) and in the phone app (jobs, start one, answer it).
+  - Background jobs have a new kind, **crew**: a scheduled goal for the crew. Running jobs carry on after a restart.
+  - The `crew` tool for Stella (owner only), and a Crew switch in Settings → Features.
+
+**Changed**
+- Crew workers get no "load more tools" or skills, only their role's tools.
+- The README mentions the crew and links its page; docs/design-crew.md starts with how to use it.
+
+**Removed**
+- Nothing.
+
 ## 0.54.0
 
 **Added**

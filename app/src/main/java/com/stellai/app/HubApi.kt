@@ -651,6 +651,16 @@ object HubApi {
     fun integrationSave(serverUrl: String, apiKey: String, id: String, body: JSONObject): JSONObject =
         postJson(serverUrl, apiKey, "/integrations/" + java.net.URLEncoder.encode(id, "UTF-8"), body)
 
+    // ---- 0.55: the crew ------------------------------------------------------------------------------------------
+    fun crew(serverUrl: String, apiKey: String): JSONObject = getJson(serverUrl, apiKey, "/crew")
+
+    fun crewStart(serverUrl: String, apiKey: String, goal: String): JSONObject =
+        postJson(serverUrl, apiKey, "/crew", JSONObject().put("goal", goal))
+
+    /** what: cancel, approve, accept or send_back */
+    fun crewAction(serverUrl: String, apiKey: String, id: String, what: String): JSONObject =
+        postJson(serverUrl, apiKey, "/crew/$id/$what", JSONObject())
+
     // ---- 0.44: bug reports, the server's language -------------------------------------------------------------
     /** The report as {zip (base64), subject, body, email}: description, screenshots and the server's diagnostics. */
     fun bugReport(serverUrl: String, apiKey: String, body: JSONObject): JSONObject =

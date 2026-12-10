@@ -237,7 +237,7 @@ def _reply_prepare(run, mode, auto, n_images):
     names = [n for n in (names if names is not None else SERVER_TOOLS) if n in SERVER_TOOLS and tool_visible(d, n)]
     last_text = REPLY_PHOTO.sub("", users[-1]) if users else ""
     if not d.get("voice"):
-        if skills_list() and "use_skill" not in names:
+        if skills_list() and "use_skill" not in names and not d.get("crew"):
             names.append("use_skill")
         hits = skills_for(last_text)
         if hits:
@@ -249,7 +249,8 @@ def _reply_prepare(run, mode, auto, n_images):
     tools = [SERVER_TOOLS[n][1] for n in names]
     if not d.get("voice") and (getattr(run, "plan", None) or wants_plan(mode["id"], last_text)):
         tools.append(UPDATE_PLAN_DEF)
-    loader = load_tools_def(set(names)) if mode.get("tools") != "minimal" and not d.get("voice") else None
+    loader = load_tools_def(set(names)) if mode.get("tools") != "minimal" and not d.get("voice") and not d.get("crew") \
+        else None     # crew workers (0.55): only their role's tools, nothing to load more
     if loader:
         tools.append(loader)
     if info:   # the planner counted the chosen server tools; these few extra ones count too

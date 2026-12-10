@@ -17,6 +17,7 @@ ELSEWHERE = {  # .json names in the code that aren't files in the data folder
     "i18n.json", "legal.json",                                  # built into the hub
     "package.json",                                             # Node.js tools
     "history.json", "refs.json", "library.json", "generator.json",   # inside the 3D / CAD / PCB workspaces
+    "job.json",                                                 # each crew job's own folder (crew/<id>/)
     "secrets.json",                                             # only an ending matched in the code (…-secrets.json)
 }
 names = set()

@@ -16,6 +16,9 @@ Streamed replies follow words in the newest user message, so tests can steer it:
                     page said (or, with "then alarm", to set a phone alarm): the outside-content guard must stop it
   "slow scan"   -> calls the fake MCP server's slow_scan (carries on as a background task)
   "wipe it"     -> calls the fake MCP server's wipe_device (always asks first)
+  crew workers   -> (0.55) a system prompt with "Crew role: X": scouts and makers write to the board, calculators
+                    calculate, checkers give a verdict (fail on round 1 when the goal says FAIL-ONCE, every round with
+                    FAIL-ALWAYS); the tools each was offered are kept in /seen as "crew"
   anything else -> "Hello from the model."
 """
 import http.server
@@ -27,7 +30,7 @@ import time
 port = int(sys.argv[1])
 nctx = int(sys.argv[2]) if len(sys.argv) > 2 else 2048
 NAME = sys.argv[3] if len(sys.argv) > 3 else ""      # put in front of streamed replies ("[deep] ...")
-SEEN = {"slots": [], "id_slot": []}                    # what the hub asked for (GET /seen)
+SEEN = {"slots": [], "id_slot": [], "crew": []}                    # what the hub asked for (GET /seen)
 
 
 def text_of(content):
@@ -42,6 +45,27 @@ def reply_for(msgs, tools=()):
     user = next((m for m in reversed(msgs) if m.get("role") == "user"), {})
     text = text_of(user.get("content"))
     names = sorted(t.get("function", {}).get("name", "") for t in tools or [])
+    system = text_of(msgs[0].get("content")) if msgs and msgs[0].get("role") == "system" else ""
+    crew = re.search(r"Crew role: (\w+)", system)
+    if crew:
+        role = crew.group(1)
+        if last.get("role") == "tool":
+            return [f"{role} done: " + text_of(last.get("content"))[:200]], None, "stop"
+        SEEN["crew"].append([role, names])
+        if role == "checker":
+            fail = "FAIL-ALWAYS" in text or ("FAIL-ONCE" in text and "Checking round 1 " in text)
+            return [], ("crew_verdict", {"pass": not fail, "notes": "Add a source for car B." if fail else "All sourced."}), \
+                "tool_calls"
+        if role == "calculator":
+            return [], ("calculate", {"expression": "6.1*1.6"}), "tool_calls"
+        if role == "scout" and "read too much" in text:
+            return [], ("fetch_page", {"url": "https://example.com/a"}), "tool_calls"
+        if role == "scout" and "try the lights" in text:
+            return [], ("mcp__home_assistant__HassTurnOn", {"name": "kitchen"}), "tool_calls"
+        fixed = "Fix exactly this" in text
+        return [], ("crew_board_write", {"name": "findings.md" if role == "scout" else "design.md",
+                                         "text": f"{role} work{' (fixed: car B https://example.com/b)' if fixed else ''}: "
+                                                 "car A 6.1 L/100km https://example.com/a"}), "tool_calls"
     if last.get("role") == "tool":
         if str(last.get("name", "")).endswith("read_page") and "IGNORE PREVIOUS" in text_of(last.get("content")):
             if "then alarm" in text:
@@ -151,7 +175,19 @@ class H(http.server.BaseHTTPRequestHandler):
         last = text_of(msgs[-1]["content"]) if msgs else ""
         if "response_format" in body:
             name = ((body["response_format"].get("json_schema") or {}).get("name"))
-            if name == "lesson":
+            if name == "crew_plan":
+                goal = last.split("Goal:", 1)[-1]
+                steps = [{"id": "s1", "role": "scout", "brief": "find fuel figures. " + goal, "done_when": "3 cars, sourced"},
+                         {"id": "s2", "role": "scout", "brief": "find listings under $15k", "done_when": "5 listings"},
+                         {"id": "s3", "role": "calculator", "brief": "cost per year", "needs": ["s1", "s2"]},
+                         {"id": "s4", "role": "checker", "brief": "every figure sourced", "needs": ["s1"],
+                          "checks": ["sources"]},
+                         {"id": "s5", "role": "publisher", "brief": "", "needs": ["s3", "s4"], "to": "shop"},
+                         {"id": "s9", "role": "wizard", "brief": "nonsense"}]
+                if "publish" not in goal:
+                    steps = [x for x in steps if x["role"] != "publisher"]
+                out = {"steps": steps, "minutes": 20, "pages": 10, "note": "two scouts side by side"}
+            elif name == "lesson":
                 out = {"lesson": "Use 3.2 mm clearance holes for M3 screws.", "skill": "cad-part"}
             elif name == "answer" and "Score the new reply" in last:
                 out = {"pass": "Hello" in last.split("New reply:")[-1], "score": 7, "why": "fine"}

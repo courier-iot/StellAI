@@ -164,6 +164,10 @@ This list is made by `python3 server/stellai_hub.py --list-routes`; the tests fa
 | POST | `/mocap/clips` | API key |
 | POST | `/mocap/play` | API key |
 | GET | `/gpu` | API key |
+| GET | `/crew` | API key |
+| POST | `/crew` | API key |
+| GET | `/crew/([0-9a-f]{10})` | API key |
+| POST | `/crew/([0-9a-f]{10})/(cancel|approve|accept|send_back)` | API key |
 | GET | `/media/(navidrome|jellyfin)/([\w-]{1,80})` | API key |
 | GET | `/media/art/(navidrome|jellyfin)/([\w-]{1,80})` | API key |
 | POST | `/media/now` | API key |
