@@ -189,13 +189,13 @@ def device_seen(d, ip):
 
 def _device_public(d):
     p = profile_get(d.get("profile")) if d.get("profile") != "owner" else None
-    return {k: d.get(k) for k in ("id", "name", "profile", "created", "last_used", "last_ip")} | \
+    return {k: d.get(k) for k in ("id", "name", "profile", "created", "last_used", "last_ip", "scope")} | \
         {"person": p["name"] if p else "Owner", "restricted": bool(p), "kind": d.get("kind") or "device",
          "people": d.get("people") or []} | ({"kiosk": kiosk_public(p)} if p and p["role"] == "kiosk" else {})
 
 
 def device_restricted(d):
-    return bool(d) and d.get("profile", "owner") != "owner"
+    return bool(d) and (d.get("profile", "owner") != "owner" or bool(d.get("scope")))
 
 
 # A kiosk screen (a shop or front desk, 0.54): less again. Chatting, speech and its avatar; no household lists,
@@ -206,7 +206,15 @@ KIOSK_ROUTES = re.compile(r"^(/health|/prompts|/modes|/sync|/chats/[^/]+/reply|/
 KIOSK_READ = re.compile(r"^(/avatar(/.*)?|/wakewords(/.*)?)$")
 
 
+# A service key (0.60): another program of yours with one job, e.g. Starseed reading her training set each night.
+SERVICE_SCOPES = {"starseed": lambda path, method: path == "/health" or (method == "GET" and path == "/training/export")}
+
+
 def device_allows(d, path, method="GET"):
+    scope = (d or {}).get("scope")
+    if scope:
+        check = SERVICE_SCOPES.get(scope)
+        return bool(check and check(path, method))
     if not device_restricted(d):
         return True
     if kiosk_of_device(d):

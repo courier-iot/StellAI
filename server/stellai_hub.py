@@ -12379,7 +12379,7 @@ NOT_IN_BACKUP = {
     "github.json": "written into the backup without its token",
     "failover.json": "secret (the backup servers' keys)",
     # records that fill up again by themselves
-    "energy-log.json": "log", "outdated.json": "log", "restore-check.json": "log", "quiet-held.json": "log",
+    "energy-log.json": "log", "outdated.json": "log", "engine-status.json": "log (the engine script writes it)", "restore-check.json": "log", "quiet-held.json": "log",
     "calendar-today.json": "cache", "presence.json": "cache", "mode-tips-run.json": "log", "problems.json": "log",
     # moving Stella and the backup itself
     "move.json": "move", "moved.json": "move", "pending-move.json": "move", "arrived.json": "move",
@@ -18300,9 +18300,12 @@ async function openStarseed() {
     <p class="sub">Her own model, trained from scratch on your hardware (the Starseed project). <b>Shadow</b> lets it answer quietly beside her main model so you can compare; <b>Router</b> lets it answer small talk and quick personal replies, and hands everything else (tools, facts, code, photos, projects, long messages, anything it's unsure of) to her main model. Its replies are marked "⇄ Starseed answered".</p>
     <select id="ssMode">${[["off", "Off"], ["shadow", "Shadow: answer quietly, compare"], ["router", "Router: answer its kind of message"]].map(([v, l]) => `<option value="${v}" ${st.mode === v ? "selected" : ""}>${l}</option>`).join("")}</select>
     <p class="sub">${h ? `${icon("check", "solo")} Running: ${(h.params / 1e6).toFixed(0)}M parameters, step ${esc(String(h.step ?? "?"))}, on ${esc(h.device)} (loaded ${esc(h.loaded_at)})` : `${icon("warn", "solo")} Not answering at ${esc(st.url)}`}${pr.error ? ` · ${esc(pr.error)}` : ""}${pr.restarts ? ` · restarted ${pr.restarts}×` : ""}</p>
+    ${st.open ? `<p><a class="btn" id="ssOpen" target="_blank" rel="noopener" href="http://${location.hostname}:${st.open.port}/#key=${encodeURIComponent(st.open.key)}"><button class="primary" type="button">${icon("star")}Open Starseed</button></a> <span class="sub">its own page: ladder, training, data, chat (your network and Tailscale only)</span></p>` : ""}
+    ${!st.installed && !st.folder ? `<p class="sub">${icon("info", "solo")}Not installed yet: Settings → Setup checklist → <b>Starseed (her own model)</b> installs it in one click, connects it and starts it.</p>` : ""}
     ${inp("ssUrl", "Address", st.url, "http://127.0.0.1:8093")}
     ${inp("ssFolder", "Starseed's folder on this computer (StellAI starts it for you; leave empty to run it yourself)", st.folder, "/home/you/Starseed")}
-    ${chk("ssAuto", "Start Starseed with StellAI and restart it if it stops", st.autostart)}
+    ${chk("ssAuto", "Start Starseed with StellAI and restart it if it stops (StellAI also connects it for nightly training sync)", st.autostart)}
+    ${chk("ssNet", "Its page reachable from your other computers and phone (your network and Tailscale, never the open internet)", st.network)}
     <div class="row" style="gap:8px;flex-wrap:wrap"><label class="sub">Runs on <select id="ssDev" style="width:auto"><option value="cpu" ${st.device === "cpu" ? "selected" : ""}>CPU (leaves the graphics card to her main model)</option><option value="cuda" ${st.device === "cuda" ? "selected" : ""}>Graphics card</option></select></label>
       <label class="sub">Longest message it takes (words) <input id="ssWords" type="number" min="3" max="200" value="${st.max_words}" style="width:5em"></label>
       <label class="sub">How sure it must be <input id="ssConf" type="number" step="0.1" max="0" min="-20" value="${st.min_confidence}" style="width:5em"></label></div>
@@ -18317,7 +18320,7 @@ async function openStarseed() {
   d.querySelector("#ssRestart").onclick = async () => { try { await api("/starseed/restart", { method: "POST", json: {} }); d.remove(); notice("Starseed is restarting."); } catch (e) { alertBox(e.message); } };
   d.querySelector("#ssSave").onclick = async () => {
     const body = { mode: val("#ssMode"), url: val("#ssUrl"), folder: val("#ssFolder"), autostart: d.querySelector("#ssAuto").checked, device: val("#ssDev"),
-      max_words: +val("#ssWords"), min_confidence: +val("#ssConf"), rewrite: d.querySelector("#ssRew").checked };
+      max_words: +val("#ssWords"), min_confidence: +val("#ssConf"), rewrite: d.querySelector("#ssRew").checked, network: d.querySelector("#ssNet").checked };
     if (val("#ssKey")) body.key = val("#ssKey");
     try { await api("/starseed", { method: "POST", json: body }); d.remove(); notice("Saved: Starseed."); } catch (e) { alertBox(e.message); }
   };
@@ -18387,7 +18390,7 @@ async function openSettings() {
     <div class="btns" style="justify-content:flex-start;flex-wrap:wrap"><button class="ghost" id="skillsBtn">${icon("book")}Skills and lessons</button>
       <button class="ghost" id="deepBtn">${icon("brain")}Bigger brain</button><button class="ghost" id="evalBtn">${icon("check")}Test set</button>
       <button class="ghost" id="jobsBtn">${icon("clock")}Background jobs</button><button class="ghost" id="crewBtn">${icon("people")}Crew</button></div>
-    <div class="btns" style="justify-content:flex-start;flex-wrap:wrap;margin-top:0"><button class="ghost" id="mcpBtn">${icon("plug")}MCP servers</button><button class="ghost" id="sitesBtn">${icon("map")}Sites she visits</button><button class="ghost" id="seedBtn">${icon("star")}Starseed</button>
+    <div class="btns" style="justify-content:flex-start;flex-wrap:wrap;margin-top:0"><button class="ghost" id="mcpBtn">${icon("plug")}MCP servers</button><button class="ghost" id="sitesBtn">${icon("map")}Sites she visits</button><button class="ghost" id="seedBtn">${icon("star")}Starseed</button><button class="ghost" id="adminBtn">${icon("server")}Admin page</button>
       <button class="ghost" id="setupBtn">${icon("wrench")}Setup checklist</button><button class="ghost" id="featBtn">${icon("bolt")}Features</button>
       <button class="ghost" id="tlBtn">${icon("scroll")}Activity timeline</button><button class="ghost" id="gameBtn">${icon("game")}Game mode</button>
       <button class="ghost" id="foBtn">${icon("server")}Backup servers</button></div>
@@ -18430,6 +18433,7 @@ async function openSettings() {
   d.querySelector("#close").onclick = () => d.remove();
   d.querySelector("#persPreset").onchange = e => { const p = (pers.presets || []).find(x => x.id === e.target.value); if (p) d.querySelector("#pers").value = p.text; };
   d.querySelector("#persEx").onclick = () => openPersonaExamples(pers);
+  d.querySelector("#adminBtn").onclick = () => window.open("/admin#key=" + encodeURIComponent(KEY), "_blank", "noopener");
   d.querySelector("#skillsBtn").onclick = () => { d.remove(); openSkills(); };
   d.querySelector("#deepBtn").onclick = () => { d.remove(); openDeep(); };
   d.querySelector("#evalBtn").onclick = () => { d.remove(); openEvals(); };
@@ -28128,13 +28132,13 @@ def device_seen(d, ip):
 
 def _device_public(d):
     p = profile_get(d.get("profile")) if d.get("profile") != "owner" else None
-    return {k: d.get(k) for k in ("id", "name", "profile", "created", "last_used", "last_ip")} | \
+    return {k: d.get(k) for k in ("id", "name", "profile", "created", "last_used", "last_ip", "scope")} | \
         {"person": p["name"] if p else "Owner", "restricted": bool(p), "kind": d.get("kind") or "device",
          "people": d.get("people") or []} | ({"kiosk": kiosk_public(p)} if p and p["role"] == "kiosk" else {})
 
 
 def device_restricted(d):
-    return bool(d) and d.get("profile", "owner") != "owner"
+    return bool(d) and (d.get("profile", "owner") != "owner" or bool(d.get("scope")))
 
 
 # A kiosk screen (a shop or front desk, 0.54): less again. Chatting, speech and its avatar; no household lists,
@@ -28145,7 +28149,15 @@ KIOSK_ROUTES = re.compile(r"^(/health|/prompts|/modes|/sync|/chats/[^/]+/reply|/
 KIOSK_READ = re.compile(r"^(/avatar(/.*)?|/wakewords(/.*)?)$")
 
 
+# A service key (0.60): another program of yours with one job, e.g. Starseed reading her training set each night.
+SERVICE_SCOPES = {"starseed": lambda path, method: path == "/health" or (method == "GET" and path == "/training/export")}
+
+
 def device_allows(d, path, method="GET"):
+    scope = (d or {}).get("scope")
+    if scope:
+        check = SERVICE_SCOPES.get(scope)
+        return bool(check and check(path, method))
     if not device_restricted(d):
         return True
     if kiosk_of_device(d):
@@ -34486,6 +34498,395 @@ def _gpu_routes(routes, cfg, chats):
 
 
 EXTRA_ROUTES.append(_gpu_routes)
+# ---- The admin page (0.60): http://SERVER:8092/admin, for a server with no screen ---------------------------------
+# Everything the Linux StellAI window does that the web chat couldn't, in a browser: how the computer is doing
+# (processor, memory, graphics cards, disk, temperature), which parts are running with Restart buttons, every log
+# (live, searchable), updates for StellAI and the engine, and links to the settings that already exist.
+# Owner only (the main key, or an owner's device or sign-in), and only from your own network and Tailscale.
+import ipaddress as _ipaddress
+import platform as _platform
+
+ADMIN_NETS = [_ipaddress.ip_network(n) for n in (
+    "127.0.0.0/8", "10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "100.64.0.0/10", "169.254.0.0/16",
+    "::1/128", "fc00::/7", "fe80::/10")]
+ADMIN = {"engine": None}
+
+
+def admin_address_ok(addr):
+    try:
+        ip = _ipaddress.ip_address(str(addr).split("%")[0])
+    except ValueError:
+        return False
+    if ip.version == 6 and ip.ipv4_mapped:
+        ip = ip.ipv4_mapped
+    return any(ip in n for n in ADMIN_NETS if n.version == ip.version)
+
+
+def _admin_cpu_percent():
+    def snap():
+        with open("/proc/stat") as f:
+            v = [int(x) for x in f.readline().split()[1:]]
+        return sum(v), v[3] + (v[4] if len(v) > 4 else 0)
+    try:
+        t1, i1 = snap()
+        time.sleep(0.25)
+        t2, i2 = snap()
+        return round(100 * (1 - (i2 - i1) / max(1, t2 - t1)), 1)
+    except (OSError, ValueError, IndexError):
+        return None
+
+
+def _admin_meminfo():
+    try:
+        with open("/proc/meminfo") as f:
+            m = {ln.split(":")[0]: int(ln.split()[1]) for ln in f if ":" in ln}
+        return {"total_gb": round(m["MemTotal"] / 1048576, 1),
+                "used_gb": round((m["MemTotal"] - m.get("MemAvailable", m["MemFree"])) / 1048576, 1)}
+    except (OSError, KeyError, ValueError):
+        ram, _ = detect_memory()
+        return {"total_gb": ram, "used_gb": None}
+
+
+def _admin_cpu_temp():
+    best = None
+    for p in glob.glob("/sys/class/thermal/thermal_zone*/temp") + glob.glob("/sys/class/hwmon/hwmon*/temp*_input"):
+        try:
+            with open(p) as f:
+                t = int(f.read().strip()) / 1000
+            if 0 < t < 130:
+                best = max(best or 0, t)
+        except (OSError, ValueError):
+            continue
+    return round(best, 1) if best else None
+
+
+def admin_gpus():
+    exe = shutil.which("nvidia-smi")
+    if not exe:
+        return []
+    try:
+        out = subprocess.run([exe, "--query-gpu=index,name,memory.used,memory.total,utilization.gpu,temperature.gpu,"
+                              "power.draw", "--format=csv,noheader,nounits"], capture_output=True, text=True,
+                             timeout=10).stdout
+    except (OSError, subprocess.TimeoutExpired):
+        return []
+    cards = []
+    for line in out.strip().splitlines():
+        p = [x.strip() for x in line.split(",")]
+        if len(p) < 6:
+            continue
+        num = lambda x: float(x) if re.fullmatch(r"[\d.]+", x or "") else None   # noqa: E731
+        cards.append({"index": p[0], "name": p[1], "mem_used_mb": num(p[2]), "mem_total_mb": num(p[3]),
+                      "util": num(p[4]), "temp": num(p[5]), "power_w": num(p[6]) if len(p) > 6 else None})
+    return cards
+
+
+def admin_system():
+    base = MOVE["base"] or "."
+    try:
+        du = shutil.disk_usage(base)
+        disk = {"total_gb": round(du.total / 2**30, 1), "used_gb": round(du.used / 2**30, 1),
+                "free_gb": round(du.free / 2**30, 1)}
+    except OSError:
+        disk = None
+    try:
+        with open("/proc/uptime") as f:
+            up = int(float(f.read().split()[0]))
+    except (OSError, ValueError):
+        up = None
+    try:
+        load = [round(x, 2) for x in os.getloadavg()]
+    except (OSError, AttributeError):
+        load = None
+    return {"host": socket.gethostname(), "os": _platform.platform(terse=True), "python": _platform.python_version(),
+            "cpus": os.cpu_count(), "cpu_percent": _admin_cpu_percent(), "load": load, "memory": _admin_meminfo(),
+            "cpu_temp": _admin_cpu_temp(), "disk": disk, "uptime_s": up, "gpus": admin_gpus()}
+
+
+def admin_log_dir():
+    d = _llm_dir()
+    return os.path.join(d, "logs") if d else ""
+
+
+def admin_logs():
+    """{name: path} for every log there is: the launcher's runs, the engine's, Starseed's."""
+    out = {}
+    d = admin_log_dir()
+    if d and os.path.isdir(d):
+        for f in sorted(os.listdir(d)):
+            p = os.path.join(d, f)
+            if os.path.isfile(p) and (f.endswith(".log") or f in ("last-exit", "engine-rollback")):
+                out[f] = p
+    sl = tools_dir("starseed.log")
+    if os.path.isfile(sl):
+        out["starseed.log"] = sl
+    return out
+
+
+def _admin_redact(text):
+    for secret in {API_KEY, starseed_settings().get("key", ""), _starseed_secrets().get("device_key", "")}:
+        if secret and len(secret) > 6:
+            text = text.replace(secret, "[key hidden]")
+    return re.sub(r"(Bearer\s+)\S+", r"\1[hidden]", text)
+
+
+def admin_log_tail(name, lines=400):
+    logs = admin_logs()
+    if name not in logs:
+        raise KeyError(name)
+    p = logs[name]
+    size = os.path.getsize(p)
+    with open(p, "rb") as f:
+        f.seek(max(0, size - 600_000))
+        text = f.read().decode("utf-8", "replace")
+    rows = text.replace("\r", "\n").splitlines()
+    return {"name": name, "size": size, "modified": int(os.path.getmtime(p)),
+            "lines": [_admin_redact(r) for r in rows[-max(10, min(5000, lines)):]]}
+
+
+def admin_last_exit():
+    d = admin_log_dir()
+    try:
+        with open(os.path.join(d, "last-exit")) as f:
+            return f.read().strip()
+    except (OSError, TypeError):
+        return ""
+
+
+def _admin_linux_launcher():
+    return bool(SERVER_CONTROL) and hasattr(SERVER_CONTROL, "pid_file") and bool(_llm_dir())
+
+
+def admin_services():
+    st = server_status()
+    ss = starseed_settings()
+    eng = None
+    try:
+        with open(os.path.join(admin_log_dir(), "engine-status.json")) as f:
+            eng = json.load(f)
+    except (OSError, ValueError, TypeError):
+        pass
+    return {
+        "hub": {"running": True, "uptime_s": int(time.time() - STARTED_AT), "can_restart": _admin_linux_launcher()},
+        "model": {"running": bool(st.get("loaded")), "sleeping": bool(st.get("sleeping")),
+                  "name": st.get("model_path") or st.get("file") or "", "context": st.get("context"),
+                  "can_restart": _admin_linux_launcher(), "last_exit": admin_last_exit()},
+        "starseed": {"mode": ss["mode"], "status": STARSEED["status"], "error": STARSEED["error"],
+                     "restarts": STARSEED["restarts"], "health": starseed_health(ss) if ss["mode"] != "off" else None,
+                     "open": starseed_payload()["open"]},
+        "engine": {"status": eng, "job": ADMIN["engine"], "can_update": bool(_admin_engine_script())},
+        "updates": {k: UPDATER.get(k) for k in ("repo", "last_check", "last_result", "release")},
+    }
+
+
+def _admin_engine_script():
+    p = os.path.join(_llm_dir(), "stellai-engine.sh") if _llm_dir() else ""
+    return p if p and os.path.isfile(p) and not _win() else ""
+
+
+def admin_restart(what):
+    if what == "starseed":
+        starseed_supervise(restart=True)
+        return "Starseed is restarting."
+    if not _admin_linux_launcher():
+        raise ValueError("restarting this part is only possible on a Linux server started by StellAI's launcher; "
+                         "on Windows, use the StellAI window")
+    if what == "model":
+        open(os.path.join(_llm_dir(), ".switch-model"), "w").close()     # the launcher loads it again right away
+        try:
+            with open(SERVER_CONTROL.pid_file) as f:
+                os.kill(int(f.read().strip()), 15)
+        except (OSError, ValueError):
+            os.remove(os.path.join(_llm_dir(), ".switch-model"))
+            raise ValueError("couldn't find the model's process (is it running?)")
+        timeline_add("settings", "Restarted her model from the admin page")
+        return "Her model is reloading (a minute or so)."
+    if what == "hub":
+        timeline_add("settings", "Restarted the hub from the admin page")
+        log("admin: restarting the hub (the launcher starts it again)")
+        threading.Timer(1.0, lambda: os._exit(1)).start()
+        return "The hub restarts now and is back in a few seconds."
+    raise ValueError("restart the model, the hub or starseed")
+
+
+def admin_engine_update():
+    script = _admin_engine_script()
+    if not script:
+        raise ValueError("the engine's update script isn't on this server (Linux servers set up by stellai-setup.sh)")
+    job = ADMIN["engine"]
+    if job and job.get("running"):
+        raise ValueError("the engine is already being updated")
+    log_path = os.path.join(admin_log_dir(), "engine-update.log")
+    logf = open(log_path, "ab")
+    p = subprocess.Popen(["nice", "-n", "15", "bash", script, "update"], stdout=logf, stderr=subprocess.STDOUT,
+                         stdin=subprocess.DEVNULL, start_new_session=True)   # carries on even if the hub restarts
+    ADMIN["engine"] = {"running": True, "started": _now_ms(), "log": "engine-update.log"}
+
+    def watch():
+        code = p.wait()
+        logf.close()
+        ADMIN["engine"].update(running=False, code=code, ended=_now_ms())
+        alert_add("The engine update finished" if code == 0 else "The engine update didn't finish",
+                  "See logs/engine-update.log on the admin page.", kind="info" if code == 0 else "error")
+    threading.Thread(target=watch, daemon=True).start()
+    timeline_add("settings", "Started an engine update from the admin page")
+    return "Building the newest engine next to the current one; Stella keeps running. Follow it in engine-update.log."
+
+
+def _admin_allowed(handler):
+    if not admin_address_ok(handler.client_address[0]):
+        handler.send_json(403, {"error": "the admin page only answers your own network and Tailscale"})
+        return False
+    dev = getattr(handler, "device", None)
+    if dev and device_restricted(dev):
+        handler.send_json(403, {"error": "only the owner can use the admin page"})
+        return False
+    return True
+
+
+def _admin_routes(routes, cfg, chats):
+    @routes.add("GET", "/admin", access="open")
+    def get_admin_page(self, path, m):
+        if not admin_address_ok(self.client_address[0]):
+            return self.send_json(403, {"error": "the admin page only answers your own network and Tailscale"})
+        body = ADMIN_PAGE.encode("utf-8")
+        self.send_response(200)
+        self.send_header("Content-Type", "text/html; charset=utf-8")
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Cache-Control", "no-store")
+        self.end_headers()
+        self.wfile.write(body)
+
+    @routes.add("GET", "/admin/overview")
+    def get_admin_overview(self, path, m):
+        if not _admin_allowed(self):
+            return
+        return self.send_json(200, {"system": admin_system(), "services": admin_services(),
+                                    "logs": sorted(admin_logs()), "version": UPDATER.get("release") or ""})
+
+    @routes.add("GET", "/admin/log")      # ?name=server.log&lines=400
+    def get_admin_log(self, path, m):
+        if not _admin_allowed(self):
+            return
+        q = parse_qs(urlparse(self.path).query)
+        try:
+            return self.send_json(200, admin_log_tail((q.get("name") or [""])[0], int((q.get("lines") or [400])[0])))
+        except KeyError:
+            return self.send_json(404, {"error": "no such log"})
+
+    @routes.add("POST", "/admin/restart")   # {what: model|hub|starseed}
+    def post_admin_restart(self, path, m):
+        if not _admin_allowed(self):
+            return
+        try:
+            return self.send_json(200, {"message": admin_restart(str(json_body(self, 1000).get("what")))})
+        except (ValueError, TypeError) as e:
+            return self.send_json(400, {"error": str(e)})
+
+    @routes.add("POST", "/admin/engine-update")
+    def post_admin_engine(self, path, m):
+        if not _admin_allowed(self):
+            return
+        try:
+            return self.send_json(200, {"message": admin_engine_update()})
+        except (ValueError, OSError) as e:
+            return self.send_json(400, {"error": str(e)})
+
+
+EXTRA_ROUTES.append(_admin_routes)
+
+ADMIN_PAGE = r"""<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>StellAI admin</title>
+<style>
+:root{--bg:#05070d;--card:#0a0e1a;--line:#1c2340;--ink:#e8ecff;--sub:#8e97c0;--cyan:#2be4ff;--purple:#8a7dff;--green:#2fdc8f;--gold:#ffc857;--red:#ff5c7a}
+*{box-sizing:border-box}html,body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+header{display:flex;align-items:center;gap:14px;padding:18px 22px;border-bottom:1px solid var(--line);position:sticky;top:0;background:#05070dee;z-index:3}
+header h1{margin:0;font-size:22px}header .sub{margin-left:auto}
+main{padding:16px 22px 60px;max-width:1150px;margin:0 auto}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:14px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:20px;padding:16px 18px;margin-bottom:14px}
+.card.cyan{border-color:#2be4ff88}.card.purple{border-color:#8a7dff88}.card.green{border-color:#2fdc8f77}.card.gold{border-color:#ffc85777}
+.label{font:600 13px/1 ui-monospace,Consolas,monospace;letter-spacing:3px;text-transform:uppercase;color:var(--cyan);margin:0 0 10px}
+.card.purple .label{color:var(--purple)}.card.green .label{color:var(--green)}.card.gold .label{color:var(--gold)}
+.big{font-size:26px;font-weight:700}.sub{color:var(--sub);font-size:13.5px}
+.bar{height:8px;border-radius:99px;background:#141a30;overflow:hidden;margin:6px 0 2px}.bar>i{display:block;height:100%;background:var(--cyan)}
+.bar.hot>i{background:var(--gold)}.bar.red>i{background:var(--red)}
+.pill{display:inline-block;border:1px solid currentColor;border-radius:99px;padding:2px 11px;font:600 12px ui-monospace,monospace;letter-spacing:1.5px;text-transform:uppercase}
+.ok{color:var(--green)}.bad{color:var(--red)}.idle{color:var(--sub)}.run{color:var(--cyan)}
+button,a.b{background:none;border:1px solid var(--cyan);color:var(--cyan);border-radius:99px;padding:7px 16px;font:600 13.5px inherit;cursor:pointer;text-decoration:none;display:inline-block}
+button.red{border-color:var(--red);color:var(--red)}button:disabled{opacity:.4}
+.row{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin:6px 0}
+input,select{background:#060912;border:1px solid var(--line);color:var(--ink);border-radius:12px;padding:8px 12px;font:inherit}
+pre{background:#03050a;border:1px solid var(--line);border-radius:12px;padding:12px;height:420px;overflow:auto;font:12.5px/1.5 ui-monospace,Consolas,monospace;white-space:pre-wrap;margin:8px 0 0}
+mark{background:#ffc85755;color:inherit}.overlay{position:fixed;inset:0;background:#000b;display:flex;align-items:center;justify-content:center;z-index:9}
+</style></head><body>
+<header><h1>StellAI admin</h1><span class="sub" id="who"></span></header>
+<main id="main"><p class="sub">Loading…</p></main>
+<script>
+const $ = s => document.querySelector(s), esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+let KEY = ""; try { const m = location.hash.match(/key=([^&]+)/); if (m) { KEY = decodeURIComponent(m[1]); localStorage.setItem("stellai-key", KEY); history.replaceState(null, "", location.pathname); } else KEY = localStorage.getItem("stellai-key") || ""; } catch {}
+async function api(path, body) {
+  const r = await fetch(path, { method: body === undefined ? "GET" : "POST", headers: { Authorization: "Bearer " + KEY, "Content-Type": "application/json" }, body: body === undefined ? undefined : JSON.stringify(body) });
+  const j = await r.json().catch(() => ({})); if (r.status === 401) { askKey(); throw new Error("needs the key"); }
+  if (!r.ok) throw new Error(j.error || ("HTTP " + r.status)); return j;
+}
+function askKey() { if ($(".overlay")) return; const o = document.createElement("div"); o.className = "overlay";
+  o.innerHTML = `<div class="card cyan" style="width:min(420px,92vw)"><p class="label">StellAI key</p><p class="sub">Your API key (the same one the web chat uses), or an owner's device key.</p><div class="row"><input id="k" type="password" style="flex:1" autofocus><button id="go">Open</button></div></div>`;
+  document.body.append(o); const go = () => { KEY = $("#k").value.trim(); try { localStorage.setItem("stellai-key", KEY); } catch {} o.remove(); load(); };
+  $("#go").onclick = go; $("#k").onkeydown = e => { if (e.key === "Enter") go(); }; }
+const dur = s => s == null ? "–" : s < 3600 ? Math.round(s / 60) + " min" : s < 172800 ? Math.round(s / 3600) + " h" : Math.round(s / 86400) + " days";
+const bar = (v, max) => { const p = max ? Math.min(100, 100 * v / max) : 0; return `<div class="bar ${p > 90 ? "red" : p > 75 ? "hot" : ""}"><i style="width:${p.toFixed(0)}%"></i></div>`; };
+const pill = (on, a = "running", b = "stopped") => `<span class="pill ${on ? "ok" : "bad"}">${on ? a : b}</span>`;
+let LOG = "server.log", LINES = 400, timer = 0, follow = true;
+async function load() {
+  let o; try { o = await api("/admin/overview"); } catch (e) { $("#main").innerHTML = `<div class="card"><p class="bad">${esc(e.message)}</p></div>`; return; }
+  const s = o.system, v = o.services, m = s.memory || {};
+  $("#who").textContent = `${s.host}${o.version ? " · StellAI " + o.version : ""} · up ${dur(s.uptime_s)}`;
+  if (!o.logs.includes(LOG)) LOG = o.logs[0] || "";
+  $("#main").innerHTML = `<div class="grid">
+   <div class="card cyan"><p class="label">Processor</p><div class="big">${s.cpu_percent ?? "–"}%</div>${bar(s.cpu_percent || 0, 100)}<p class="sub">${s.cpus} threads${s.load ? " · load " + s.load.join(" / ") : ""}${s.cpu_temp ? " · " + s.cpu_temp + " °C" : ""}</p></div>
+   <div class="card cyan"><p class="label">Memory</p><div class="big">${m.used_gb ?? "–"} / ${m.total_gb ?? "–"} GB</div>${bar(m.used_gb || 0, m.total_gb)}<p class="sub">${esc(s.os)}</p></div>
+   <div class="card cyan"><p class="label">Disk</p>${s.disk ? `<div class="big">${s.disk.free_gb} GB free</div>${bar(s.disk.used_gb, s.disk.total_gb)}<p class="sub">${s.disk.used_gb} of ${s.disk.total_gb} GB used</p>` : "<p class='sub'>Unknown</p>"}</div>
+   ${s.gpus.map(g => `<div class="card purple"><p class="label">GPU ${esc(g.index)}</p><div class="big">${g.util ?? "–"}%</div>${bar(g.util || 0, 100)}<p class="sub">${esc(g.name)} · ${Math.round((g.mem_used_mb || 0) / 1024 * 10) / 10} / ${Math.round((g.mem_total_mb || 0) / 1024)} GB${g.temp ? " · " + g.temp + " °C" : ""}${g.power_w ? " · " + Math.round(g.power_w) + " W" : ""}</p>${bar(g.mem_used_mb || 0, g.mem_total_mb)}</div>`).join("") || `<div class="card purple"><p class="label">GPU</p><p class="sub">No NVIDIA card found (nvidia-smi).</p></div>`}
+  </div>
+  <div class="card green"><p class="label">Running</p>
+   <div class="row"><b style="min-width:150px">The hub</b>${pill(true)}<span class="sub">up ${dur(v.hub.uptime_s)}</span>${v.hub.can_restart ? `<button data-restart="hub">Restart</button>` : ""}</div>
+   <div class="row"><b style="min-width:150px">Her model</b>${pill(v.model.running, v.model.sleeping ? "sleeping" : "running")}<span class="sub">${esc(v.model.name)}${v.model.context ? " · " + v.model.context.toLocaleString() + " tokens" : ""}${v.model.last_exit ? " · last stop: " + esc(v.model.last_exit) : ""}</span>${v.model.can_restart ? `<button data-restart="model">Restart</button>` : ""}</div>
+   <div class="row"><b style="min-width:150px">Starseed</b>${v.starseed.mode === "off" ? `<span class="pill idle">off</span>` : pill(!!v.starseed.health)}<span class="sub">${esc(v.starseed.mode)}${v.starseed.error ? " · " + esc(v.starseed.error) : ""}${v.starseed.restarts ? " · restarted " + v.starseed.restarts + "×" : ""}</span>${v.starseed.mode !== "off" ? `<button data-restart="starseed">Restart</button>` : ""}${v.starseed.open ? `<a class="b" target="_blank" rel="noopener" href="http://${location.hostname}:${v.starseed.open.port}/#key=${encodeURIComponent(v.starseed.open.key)}">Open Starseed</a>` : ""}</div>
+   ${v.hub.can_restart ? "" : `<p class="sub">Restarting the hub and her model works on Linux servers started by StellAI's launcher; on Windows, use the StellAI window.</p>`}
+  </div>
+  <div class="card gold"><p class="label">Updates</p>
+   <div class="row"><b style="min-width:150px">StellAI</b><span class="sub">${esc(v.updates.last_result || "not checked yet")}${v.updates.last_check ? " · " + new Date(v.updates.last_check * 1000).toLocaleString() : ""}</span><button id="upd">Check now</button></div>
+   <div class="row"><b style="min-width:150px">The engine</b><span class="sub">${v.engine.status ? esc(v.engine.status.summary || v.engine.status.built || JSON.stringify(v.engine.status).slice(0, 120)) : "llama.cpp and whisper.cpp"}${v.engine.job ? (v.engine.job.running ? " · updating now…" : " · last update " + (v.engine.job.code === 0 ? "finished" : "failed")) : ""}</span>${v.engine.can_update ? `<button id="eng" ${v.engine.job && v.engine.job.running ? "disabled" : ""}>Update the engine</button>` : ""}</div>
+   <p class="sub">Models, backups, devices, the setup checklist and problems live in the web chat: <a class="b" href="/">Open the web chat</a></p>
+  </div>
+  <div class="card"><p class="label">Logs</p><div class="row"><select id="lg">${o.logs.map(n => `<option ${n === LOG ? "selected" : ""}>${esc(n)}</option>`).join("")}</select>
+   <select id="ln">${[200, 400, 1000, 3000].map(n => `<option ${n === LINES ? "selected" : ""}>${n}</option>`).join("")}</select>
+   <input id="q" placeholder="Search" style="flex:1;min-width:140px"><label class="sub"><input type="checkbox" id="fol" ${follow ? "checked" : ""}> follow</label><button id="cp">Copy</button></div><pre id="out"></pre></div>`;
+  $("#main").onclick = async e => { const b = e.target.closest("[data-restart]"); if (!b) return;
+    if (!confirm(`Restart ${b.dataset.restart === "hub" ? "the hub" : b.dataset.restart === "model" ? "her model" : "Starseed"}?`)) return;
+    try { alert((await api("/admin/restart", { what: b.dataset.restart })).message); } catch (er) { alert(er.message); } setTimeout(load, 4000); };
+  $("#upd").onclick = async () => { try { await api("/server/update", {}); alert("Checking for updates…"); } catch (e) { alert(e.message); } setTimeout(load, 5000); };
+  const eb = $("#eng"); if (eb) eb.onclick = async () => { if (!confirm("Build the newest engine next to the current one? Stella keeps running; only a build that works is switched in.")) return; try { alert((await api("/admin/engine-update", {})).message); LOG = "engine-update.log"; } catch (e) { alert(e.message); } load(); };
+  $("#lg").onchange = e => { LOG = e.target.value; showLog(); }; $("#ln").onchange = e => { LINES = +e.target.value; showLog(); };
+  $("#q").oninput = () => showLog(false); $("#fol").onchange = e => { follow = e.target.checked; };
+  $("#cp").onclick = () => navigator.clipboard.writeText($("#out").innerText);
+  showLog();
+}
+let LAST = [];
+async function showLog(fetchIt = true) {
+  clearTimeout(timer); if (!LOG) { $("#out").textContent = "No logs on this server yet."; return; }
+  if (fetchIt) { try { LAST = (await api(`/admin/log?name=${encodeURIComponent(LOG)}&lines=${LINES}`)).lines; } catch (e) { $("#out").textContent = e.message; return; } }
+  const q = ($("#q") || {}).value || "", out = $("#out"); if (!out) return;
+  const rows = q ? LAST.filter(l => l.toLowerCase().includes(q.toLowerCase())) : LAST;
+  out.innerHTML = rows.map(l => q ? esc(l).replace(new RegExp(q.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "gi"), x => `<mark>${x}</mark>`) : esc(l)).join("\n");
+  if (follow) out.scrollTop = out.scrollHeight;
+  timer = setTimeout(() => follow && showLog(), 5000);
+}
+load();
+</script></body></html>
+"""
 # ---- The crew (0.55): Stella plans a larger job and hands the steps to simpler workers --------------------------------
 # Design: docs/design-crew.md. In short:
 #  · Stella writes a plan (steps with a role, a brief, "done when", what each needs) and a budget (minutes, pages,
@@ -36304,7 +36705,7 @@ service("signal", "Signal", "Chat with Stella from Signal, through a signal-cli 
 STARSEED_MODES = ("off", "shadow", "router")
 STARSEED_DEFAULTS = {"mode": "off", "url": "http://127.0.0.1:8093", "key": "", "folder": "", "autostart": True,
                      "device": "cpu", "threads": 0, "max_words": 30, "min_confidence": -2.5, "rewrite": False,
-                     "timeout": 25}
+                     "timeout": 25, "network": True}
 STARSEED = {"lock": threading.Lock(), "proc": None, "status": "stopped", "error": "", "started": 0, "restarts": 0,
             "thread": None, "stop": threading.Event()}
 STARSEED_NEEDS_MAIN = re.compile(
@@ -36325,8 +36726,53 @@ def starseed_settings():
             s[k] = v
     if s["mode"] not in STARSEED_MODES:
         s["mode"] = "off"
-    s["key"] = str(_read_json("starseed-secrets.json", {}).get("key") or "")   # kept apart, out of backups
+    s["key"] = str(_starseed_secrets().get("key") or "")   # kept apart, out of backups
     return s
+
+
+# ---- keys (0.60): Starseed's own key (its page and its replies), and a service key it reads her training set with
+def _starseed_secrets():
+    return _read_json("starseed-secrets.json", {})
+
+
+def _starseed_secrets_update(**kv):
+    cur = _starseed_secrets()
+    cur.update(kv)
+    _write_json("starseed-secrets.json", cur)
+    return cur
+
+
+def starseed_ensure_key():
+    """Starseed's own key: made once (its page is reachable on your network, so it always has one)."""
+    import secrets as _s
+    key = str(_starseed_secrets().get("key") or "")
+    if not key:
+        key = "ss-" + _s.token_urlsafe(24)
+        _starseed_secrets_update(key=key)
+    return key
+
+
+def starseed_sync_key():
+    """A service key that can only read her training set (Settings → Security and devices shows it; removing it
+    there cuts Starseed off, and a new one is made the next time StellAI starts Starseed)."""
+    sec = _starseed_secrets()
+    did, key = sec.get("device_id"), sec.get("device_key")
+    if did and key and any(d["id"] == did for d in devices()):
+        return key
+    made = device_add("Starseed (training sync)", "owner")
+    with DEVICES["lock"]:
+        items = devices()
+        for d in items:
+            if d["id"] == made["id"]:
+                d["scope"] = "starseed"
+        _write_json("devices.json", items, private=True)
+    _starseed_secrets_update(device_id=made["id"], device_key=made["key"])
+    return made["key"]
+
+
+def starseed_env():
+    """What StellAI tells Starseed when it starts it: where StellAI is, and the key to read her training set with."""
+    return {"STARSEED_HUB": f"http://127.0.0.1:{_hub_port()}", "STARSEED_HUB_KEY": starseed_sync_key()}
 
 
 def save_starseed(data):
@@ -36342,7 +36788,7 @@ def save_starseed(data):
             cur[k] = str(data[k] or "").strip()
     if "key" in data:
         _write_json("starseed-secrets.json", {"key": str(data["key"] or "").strip()})
-    for k in ("autostart", "rewrite"):
+    for k in ("autostart", "rewrite", "network"):
         if k in data:
             cur[k] = bool(data[k])
     if "threads" in data:
@@ -36552,6 +36998,8 @@ def starseed_command(s):
     if (u.hostname or "") not in ("127.0.0.1", "localhost", "::1"):
         return None, "the address isn't on this computer, so StellAI doesn't start it"
     cmd = [py, "-m", "starseed", "serve", "--port", str(u.port or 8093), "--device", s["device"]]
+    if s.get("network", True):
+        cmd.append("--network")      # its page on your network and Tailscale (never the open internet)
     if s["threads"]:
         cmd += ["--threads", str(s["threads"])]
     if s["key"]:
@@ -36563,6 +37011,9 @@ def _starseed_loop():
     backoff = 5
     while not STARSEED["stop"].is_set():
         s = starseed_settings()
+        if s["mode"] != "off" and s["autostart"] and not s["key"]:
+            starseed_ensure_key()
+            s = starseed_settings()
         cmd, why = starseed_command(s)
         if s["mode"] == "off" or not s["autostart"] or not cmd:
             STARSEED["status"], STARSEED["error"] = "stopped", why if s["mode"] != "off" and s["autostart"] else ""
@@ -36574,8 +37025,9 @@ def _starseed_loop():
         with open(log_path, "ab") as logf:
             try:
                 p = subprocess.Popen(cmd, cwd=s["folder"], stdout=logf, stderr=subprocess.STDOUT,
-                                     stdin=subprocess.DEVNULL, creationflags=0x08000000 if os.name == "nt" else 0)
-            except OSError as e:
+                                     stdin=subprocess.DEVNULL, env=dict(os.environ, **starseed_env()),
+                                     creationflags=0x08000000 if os.name == "nt" else 0)
+            except (OSError, ValueError) as e:
                 STARSEED["status"], STARSEED["error"] = "failed", str(e)
                 break
             STARSEED.update(proc=p, status="running", error="", started=_now_ms())
@@ -36628,7 +37080,12 @@ def starseed_supervise(restart=False):
 def starseed_payload():
     s = starseed_settings()
     cmd, why = starseed_command(s)
+    u = urlparse(s["url"])
+    local = (u.hostname or "") in ("127.0.0.1", "localhost", "::1")
     out = {**{k: v for k, v in s.items() if k != "key"}, "has_key": bool(s["key"]), "modes": list(STARSEED_MODES),
+           # Open Starseed: its page on this server's address (the browser fills in the host it used for StellAI)
+           "open": {"port": u.port or 8093, "key": s["key"]} if local and s.get("network", True) else None,
+           "installed": bool(starseed_installed_version()),
            "process": {"status": STARSEED["status"], "error": STARSEED["error"] or (why if s["autostart"] else ""),
                        "restarts": STARSEED["restarts"], "can_start": cmd is not None},
            "health": starseed_health(s) if s["mode"] != "off" else None}
@@ -36660,6 +37117,97 @@ def starseed_log(limit=50, kind=""):
             counts.setdefault(kind_, {})[outcome.split(":")[0]] = counts.setdefault(kind_, {}).get(
                 outcome.split(":")[0], 0) + n
     return {"entries": out, "week": counts}
+
+
+# ---- installing Starseed from the Setup checklist (0.60) ----------------------------------------------------------
+# One click: the newest Starseed release from GitHub (its checksum checked) into StellAI's own tools folder, its own
+# Python environment with PyTorch (with CUDA when there's an NVIDIA card), then StellAI connects and starts it.
+# Works the same in a Proxmox container, on a Linux server or on a Windows PC. Updating keeps your data, runs, ladder
+# and configs: only Starseed's own code is replaced.
+STARSEED_REPO = "courier-iot/Starseed"
+STARSEED_KEEP = {"data", "runs", "ladder", ".starseed", ".venv", "configs"}
+
+
+def starseed_dir():
+    return tools_dir("starseed")
+
+
+def starseed_installed_version(folder=None):
+    folder = folder or starseed_dir()
+    try:
+        with open(os.path.join(folder, "VERSION")) as f:
+            v = f.read().strip()
+    except OSError:
+        return ""
+    return v if os.path.isfile(os.path.join(folder, "starseed", "__init__.py")) and starseed_python(folder) else ""
+
+
+def _starseed_merge(new_dir, dest):
+    """Starseed's code from new_dir into dest; your data, runs, ladder and environment stay, configs only gain files."""
+    os.makedirs(dest, exist_ok=True)
+    for name in os.listdir(new_dir):
+        src, dst = os.path.join(new_dir, name), os.path.join(dest, name)
+        if name in STARSEED_KEEP:
+            if name == "configs" and os.path.isdir(src):
+                os.makedirs(dst, exist_ok=True)
+                for f in os.listdir(src):
+                    if not os.path.exists(os.path.join(dst, f)):
+                        shutil.copy2(os.path.join(src, f), os.path.join(dst, f))
+            continue
+        if os.path.isdir(dst) and not os.path.islink(dst):
+            shutil.rmtree(dst)
+        elif os.path.exists(dst):
+            os.remove(dst)
+        shutil.move(src, dst)
+
+
+def install_starseed(task=None):
+    rel = _http_json(f"{GH_API}/repos/{STARSEED_REPO}/releases/latest")
+    asset = next((a for a in rel.get("assets") or [] if re.fullmatch(r"Starseed-v[\d.]+\.zip", a.get("name", ""))), None)
+    if not asset:
+        raise RuntimeError("couldn't find Starseed's download in its newest release (it needs v0.3.0 or newer)")
+    digest = str(asset.get("digest") or "")
+    if not digest:
+        raise RuntimeError("Starseed's release doesn't list a checksum, so it wasn't installed")
+    arc = download_checked(asset["browser_download_url"], tools_dir("downloads", asset["name"]), digest, task, "Starseed")
+    if task is not None:
+        task_check(task, None, "Unpacking Starseed…")
+    tmp = tools_dir("starseed.new")
+    extract_into(arc, tmp)
+    os.remove(arc)
+    _starseed_merge(tmp, starseed_dir())
+    shutil.rmtree(tmp, ignore_errors=True)
+    folder = starseed_dir()
+    if not starseed_python(folder):
+        uv = uv_exe() or install_uv(task)
+        if task is not None:
+            task_check(task, None, "Making Starseed's Python environment (PyTorch: about 3 GB)…")
+        _run([uv, "venv", "--python", "3.11", os.path.join(folder, ".venv")], timeout=1800)
+    py = starseed_python(folder)
+    uv = uv_exe() or install_uv(task)
+    gpu = bool(shutil.which("nvidia-smi"))
+    if task is not None:
+        task_check(task, None, f"Installing PyTorch ({'with CUDA' if gpu else 'for the CPU'}) and Starseed's parts…")
+    index = "https://download.pytorch.org/whl/cu124" if gpu else "https://download.pytorch.org/whl/cpu"
+    _run([uv, "pip", "install", "--python", py, "torch", "--index-url", index], timeout=7200)
+    _run([uv, "pip", "install", "--python", py, "-r", os.path.join(folder, "requirements.txt"), "pyarrow"], timeout=3600)
+    cur = starseed_settings()
+    if not cur["folder"] or cur["folder"] == folder:
+        data = {"folder": folder, "autostart": True}
+        if cur["mode"] == "off":
+            data["mode"] = "shadow"       # installed to be used: it starts listening (shadow shows nothing)
+        save_starseed(data)
+    starseed_supervise(restart=True)
+    return f"Starseed {starseed_installed_version(folder)}"
+
+
+DEPS["starseed"] = {"label": "Starseed (her own model)",
+                    "for": "her own from-scratch model, beside her main one (Settings → Starseed)",
+                    "size": "about 3 GB with PyTorch", "needs": ["uv"],
+                    "check": lambda: (bool(starseed_installed_version()),
+                                      ("Starseed " + starseed_installed_version()) if starseed_installed_version()
+                                      else "not installed"),
+                    "install": install_starseed}
 
 
 def _starseed_startup(cfg):

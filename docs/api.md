@@ -168,6 +168,11 @@ This list is made by `python3 server/stellai_hub.py --list-routes`; the tests fa
 | POST | `/mocap/clips` | API key |
 | POST | `/mocap/play` | API key |
 | GET | `/gpu` | API key |
+| GET | `/admin` | no key |
+| GET | `/admin/overview` | API key |
+| GET | `/admin/log` | API key |
+| POST | `/admin/restart` | API key |
+| POST | `/admin/engine-update` | API key |
 | GET | `/crew` | API key |
 | POST | `/crew` | API key |
 | GET | `/crew/([0-9a-f]{10})` | API key |

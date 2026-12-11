@@ -136,9 +136,12 @@ async function openStarseed() {
     <p class="sub">Her own model, trained from scratch on your hardware (the Starseed project). <b>Shadow</b> lets it answer quietly beside her main model so you can compare; <b>Router</b> lets it answer small talk and quick personal replies, and hands everything else (tools, facts, code, photos, projects, long messages, anything it's unsure of) to her main model. Its replies are marked "⇄ Starseed answered".</p>
     <select id="ssMode">${[["off", "Off"], ["shadow", "Shadow: answer quietly, compare"], ["router", "Router: answer its kind of message"]].map(([v, l]) => `<option value="${v}" ${st.mode === v ? "selected" : ""}>${l}</option>`).join("")}</select>
     <p class="sub">${h ? `${icon("check", "solo")} Running: ${(h.params / 1e6).toFixed(0)}M parameters, step ${esc(String(h.step ?? "?"))}, on ${esc(h.device)} (loaded ${esc(h.loaded_at)})` : `${icon("warn", "solo")} Not answering at ${esc(st.url)}`}${pr.error ? ` · ${esc(pr.error)}` : ""}${pr.restarts ? ` · restarted ${pr.restarts}×` : ""}</p>
+    ${st.open ? `<p><a class="btn" id="ssOpen" target="_blank" rel="noopener" href="http://${location.hostname}:${st.open.port}/#key=${encodeURIComponent(st.open.key)}"><button class="primary" type="button">${icon("star")}Open Starseed</button></a> <span class="sub">its own page: ladder, training, data, chat (your network and Tailscale only)</span></p>` : ""}
+    ${!st.installed && !st.folder ? `<p class="sub">${icon("info", "solo")}Not installed yet: Settings → Setup checklist → <b>Starseed (her own model)</b> installs it in one click, connects it and starts it.</p>` : ""}
     ${inp("ssUrl", "Address", st.url, "http://127.0.0.1:8093")}
     ${inp("ssFolder", "Starseed's folder on this computer (StellAI starts it for you; leave empty to run it yourself)", st.folder, "/home/you/Starseed")}
-    ${chk("ssAuto", "Start Starseed with StellAI and restart it if it stops", st.autostart)}
+    ${chk("ssAuto", "Start Starseed with StellAI and restart it if it stops (StellAI also connects it for nightly training sync)", st.autostart)}
+    ${chk("ssNet", "Its page reachable from your other computers and phone (your network and Tailscale, never the open internet)", st.network)}
     <div class="row" style="gap:8px;flex-wrap:wrap"><label class="sub">Runs on <select id="ssDev" style="width:auto"><option value="cpu" ${st.device === "cpu" ? "selected" : ""}>CPU (leaves the graphics card to her main model)</option><option value="cuda" ${st.device === "cuda" ? "selected" : ""}>Graphics card</option></select></label>
       <label class="sub">Longest message it takes (words) <input id="ssWords" type="number" min="3" max="200" value="${st.max_words}" style="width:5em"></label>
       <label class="sub">How sure it must be <input id="ssConf" type="number" step="0.1" max="0" min="-20" value="${st.min_confidence}" style="width:5em"></label></div>
@@ -153,7 +156,7 @@ async function openStarseed() {
   d.querySelector("#ssRestart").onclick = async () => { try { await api("/starseed/restart", { method: "POST", json: {} }); d.remove(); notice("Starseed is restarting."); } catch (e) { alertBox(e.message); } };
   d.querySelector("#ssSave").onclick = async () => {
     const body = { mode: val("#ssMode"), url: val("#ssUrl"), folder: val("#ssFolder"), autostart: d.querySelector("#ssAuto").checked, device: val("#ssDev"),
-      max_words: +val("#ssWords"), min_confidence: +val("#ssConf"), rewrite: d.querySelector("#ssRew").checked };
+      max_words: +val("#ssWords"), min_confidence: +val("#ssConf"), rewrite: d.querySelector("#ssRew").checked, network: d.querySelector("#ssNet").checked };
     if (val("#ssKey")) body.key = val("#ssKey");
     try { await api("/starseed", { method: "POST", json: body }); d.remove(); notice("Saved: Starseed."); } catch (e) { alertBox(e.message); }
   };
@@ -223,7 +226,7 @@ async function openSettings() {
     <div class="btns" style="justify-content:flex-start;flex-wrap:wrap"><button class="ghost" id="skillsBtn">${icon("book")}Skills and lessons</button>
       <button class="ghost" id="deepBtn">${icon("brain")}Bigger brain</button><button class="ghost" id="evalBtn">${icon("check")}Test set</button>
       <button class="ghost" id="jobsBtn">${icon("clock")}Background jobs</button><button class="ghost" id="crewBtn">${icon("people")}Crew</button></div>
-    <div class="btns" style="justify-content:flex-start;flex-wrap:wrap;margin-top:0"><button class="ghost" id="mcpBtn">${icon("plug")}MCP servers</button><button class="ghost" id="sitesBtn">${icon("map")}Sites she visits</button><button class="ghost" id="seedBtn">${icon("star")}Starseed</button>
+    <div class="btns" style="justify-content:flex-start;flex-wrap:wrap;margin-top:0"><button class="ghost" id="mcpBtn">${icon("plug")}MCP servers</button><button class="ghost" id="sitesBtn">${icon("map")}Sites she visits</button><button class="ghost" id="seedBtn">${icon("star")}Starseed</button><button class="ghost" id="adminBtn">${icon("server")}Admin page</button>
       <button class="ghost" id="setupBtn">${icon("wrench")}Setup checklist</button><button class="ghost" id="featBtn">${icon("bolt")}Features</button>
       <button class="ghost" id="tlBtn">${icon("scroll")}Activity timeline</button><button class="ghost" id="gameBtn">${icon("game")}Game mode</button>
       <button class="ghost" id="foBtn">${icon("server")}Backup servers</button></div>
@@ -266,6 +269,7 @@ async function openSettings() {
   d.querySelector("#close").onclick = () => d.remove();
   d.querySelector("#persPreset").onchange = e => { const p = (pers.presets || []).find(x => x.id === e.target.value); if (p) d.querySelector("#pers").value = p.text; };
   d.querySelector("#persEx").onclick = () => openPersonaExamples(pers);
+  d.querySelector("#adminBtn").onclick = () => window.open("/admin#key=" + encodeURIComponent(KEY), "_blank", "noopener");
   d.querySelector("#skillsBtn").onclick = () => { d.remove(); openSkills(); };
   d.querySelector("#deepBtn").onclick = () => { d.remove(); openDeep(); };
   d.querySelector("#evalBtn").onclick = () => { d.remove(); openEvals(); };

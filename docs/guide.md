@@ -498,6 +498,18 @@ All tools live in `app/src/main/java/com/stellai/app/PhoneTools.kt`: add a defin
 - **Settings → Personality** (every device): describe her in your own words, or start from a preset (Soft-spoken and thoughtful, Bold and direct, Playful and upbeat, Patient mentor) and edit it.
 - **How she talks:** up to 6 short example exchanges in the tone you want. She reads them as a sample of her manner, not as things that happened.
 
+## The admin page (a server with no screen)
+
+**http://SERVER:8092/admin** (or *Settings → Admin page* in the web chat) shows:
+
+- **How the computer is doing:** processor, memory, disk, temperature, and each graphics card's use, memory, temperature and power.
+- **What's running:** the hub, her model (and why it last stopped) and Starseed, each with **Restart**.
+- **Every log:** live, searchable and copyable, with keys hidden.
+- **Updates:** check StellAI for updates, and **Update the engine** (it builds the newest llama.cpp and whisper.cpp beside the running one; Stella keeps answering).
+- **Links:** to the settings that already live in the web chat.
+
+Only the owner can open it (the main key, or an owner's device or sign-in), and only from your own network and Tailscale. Restarting the hub and her model works on Linux servers started by StellAI's launcher (including a Proxmox container); on Windows, use the StellAI window.
+
 ## Starseed, her own model
 
 [Starseed](https://github.com/courier-iot/Starseed) is a model you train from scratch on your own hardware. Its `python -m starseed serve` answers the same way her main model does, so StellAI can use it beside that model.
@@ -510,7 +522,13 @@ All tools live in `app/src/main/java/com/stellai/app/PhoneTools.kt`: add a defin
 
 **Voice rewrite** (Router only, off by default): Starseed rewords her main model's short, plain answers in her voice. A rewording is kept only if every number and name survived and the length stayed close. Code, links, lists, tables, answers after tools and long answers are never reworded.
 
-**Starting it:** give StellAI Starseed's folder (the one with `.venv`) and it starts `python -m starseed serve` there and restarts it if it stops. This works the same on a PC or a server. It runs on the CPU by default, which leaves the graphics card to her main model. If Starseed runs on another computer, give its address instead and start it there yourself.
+**Installing it:** Settings → Setup checklist → **Starseed (her own model)**. It downloads the newest Starseed release (with its checksum checked) into StellAI's own tools folder, makes its Python environment with PyTorch, then connects and starts it. This works the same in a Proxmox container, on a Linux server or on a Windows PC. Installing again updates Starseed's code and keeps your data, runs, ladder and configs.
+
+**Open Starseed:** opens its own page (ladder, training, data, chat) on this server's address, with its key filled in. It's reachable from your network and Tailscale only.
+
+**Nightly training sync:** when StellAI starts Starseed, it gives Starseed its own service key, which can only read her training set. Starseed syncs every night by itself. The key shows in Security and devices as *Starseed (training sync)*; removing it cuts Starseed off, and a new one is made the next time StellAI starts Starseed.
+
+**Starting it yourself:** give StellAI Starseed's folder (the one with `.venv`) and it starts `python -m starseed serve` there and restarts it if it stops. This works the same on a PC or a server. It runs on the CPU by default, which leaves the graphics card to her main model. If Starseed runs on another computer, give its address instead and start it there yourself.
 
 **Learning loop:** thumbs up and down on Starseed's replies work like any other, and `starseed sync` brings them into its training.
 

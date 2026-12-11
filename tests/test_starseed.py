@@ -179,6 +179,8 @@ open(os.path.join(folder, "starseed", "__main__.py"), "w").write(
     "    def do_GET(self):\n"
     "        self.send_response(200); self.send_header('Content-Type', 'application/json'); self.end_headers()\n"
     "        self.wfile.write(b'{\"ok\": true, \"params\": 1, \"step\": 1, \"device\": \"cpu\", \"loaded_at\": \"x\"}')\n"
+    "import json, os\n"
+    "json.dump({k: os.environ.get(k, '') for k in ('STARSEED_HUB', 'STARSEED_HUB_KEY')}, open('env.json', 'w'))\n"
     "http.server.HTTPServer(('127.0.0.1', port), H).serve_forever()\n")
 st, r = call(port, "POST", "/starseed", {"folder": folder, "url": "http://127.0.0.1:18994", "autostart": True,
                                          "mode": "shadow"})
@@ -189,6 +191,24 @@ for _ in range(60):
     time.sleep(0.2)
 check(r["process"]["status"] == "running" and r["health"] and r["health"]["ok"],
       "StellAI starts Starseed and it answers", r["process"])
+# 0.60: it's started with its page on the network, its own key, and a service key for the nightly sync
+check("--network" in h.starseed_command(h.starseed_settings())[0], "its page is reachable on your network")
+env = json.load(open(os.path.join(folder, "env.json")))
+check(env["STARSEED_HUB"].startswith("http://127.0.0.1:") and env["STARSEED_HUB_KEY"].startswith(h.DEVICE_KEY_PREFIX),
+      "StellAI tells Starseed where it is and gives it a key", env)
+dev = h.device_for_key(env["STARSEED_HUB_KEY"])
+check(dev and dev["scope"] == "starseed" and dev["name"].startswith("Starseed"), "the key is Starseed's own service key", dev)
+sk = env["STARSEED_HUB_KEY"]
+st, raw = call(port, "GET", "/training/export?format=starseed", key=sk)
+check(st == 200, "with it Starseed can read her training set", st)
+for path in ("/starseed", "/admin/overview", "/memories", "/devices"):
+    st, r = call(port, "GET", path, key=sk)
+    check(st == 403, f"and nothing else ({path})", (st, r))
+st, r = call(port, "POST", "/training", {"base": "x/y"}, key=sk)
+check(st == 403, "and it can't change anything", st)
+r = call(port, "GET", "/starseed")[1]
+check(r["open"] and r["open"]["port"] == 18994 and r["open"]["key"] == h.starseed_settings()["key"] and r["open"]["key"],
+      "Open Starseed: its port and its own key (made by itself)", r["open"])
 h.STARSEED["proc"].kill()
 for _ in range(80):
     r = call(port, "GET", "/starseed")[1]
@@ -200,6 +220,31 @@ call(port, "POST", "/starseed", {"mode": "off"})
 time.sleep(0.5)
 check(h.STARSEED["proc"] is None and call(port, "GET", "/starseed")[1]["process"]["status"] == "stopped",
       "switched off, it's stopped")
+
+# ---- installing: an update keeps your data, runs, ladder and environment ----------------------------------------
+dest = os.path.join(tmp, "ss-install")
+for d in ("data/stella", "ladder", ".venv/bin", "configs", "starseed"):
+    os.makedirs(os.path.join(dest, d))
+open(os.path.join(dest, "data/stella/stella.txt"), "w").write("mine")
+open(os.path.join(dest, "configs/my-run.toml"), "w").write("[train]\n")
+open(os.path.join(dest, "configs/ember-2060.toml"), "w").write("# edited by me\n")
+open(os.path.join(dest, "starseed/old.py"), "w").write("old")
+new = os.path.join(tmp, "ss-new")
+for d in ("starseed", "configs", "scripts"):
+    os.makedirs(os.path.join(new, d))
+open(os.path.join(new, "starseed/__init__.py"), "w").write("")
+open(os.path.join(new, "configs/ember-2060.toml"), "w").write("# new default\n")
+open(os.path.join(new, "configs/knowledge-ada.toml"), "w").write("# new\n")
+open(os.path.join(new, "VERSION"), "w").write("0.6.0\n")
+h._starseed_merge(new, dest)
+check(open(os.path.join(dest, "data/stella/stella.txt")).read() == "mine" and os.path.isdir(os.path.join(dest, ".venv"))
+      and os.path.isdir(os.path.join(dest, "ladder")), "your data, ladder and environment stay")
+check(not os.path.exists(os.path.join(dest, "starseed/old.py")) and os.path.isfile(os.path.join(dest, "starseed/__init__.py")),
+      "Starseed's own code is replaced")
+check(open(os.path.join(dest, "configs/ember-2060.toml")).read() == "# edited by me\n" and
+      os.path.isfile(os.path.join(dest, "configs/knowledge-ada.toml")) and os.path.isfile(os.path.join(dest, "configs/my-run.toml")),
+      "your configs stay as you left them; new ones are added")
+check("starseed" in h.DEPS and h.DEPS["starseed"]["label"].startswith("Starseed"), "Starseed installs from the setup checklist")
 
 srv.shutdown()
 fl.terminate()

@@ -18,7 +18,7 @@
 STARSEED_MODES = ("off", "shadow", "router")
 STARSEED_DEFAULTS = {"mode": "off", "url": "http://127.0.0.1:8093", "key": "", "folder": "", "autostart": True,
                      "device": "cpu", "threads": 0, "max_words": 30, "min_confidence": -2.5, "rewrite": False,
-                     "timeout": 25}
+                     "timeout": 25, "network": True}
 STARSEED = {"lock": threading.Lock(), "proc": None, "status": "stopped", "error": "", "started": 0, "restarts": 0,
             "thread": None, "stop": threading.Event()}
 STARSEED_NEEDS_MAIN = re.compile(
@@ -39,8 +39,53 @@ def starseed_settings():
             s[k] = v
     if s["mode"] not in STARSEED_MODES:
         s["mode"] = "off"
-    s["key"] = str(_read_json("starseed-secrets.json", {}).get("key") or "")   # kept apart, out of backups
+    s["key"] = str(_starseed_secrets().get("key") or "")   # kept apart, out of backups
     return s
+
+
+# ---- keys (0.60): Starseed's own key (its page and its replies), and a service key it reads her training set with
+def _starseed_secrets():
+    return _read_json("starseed-secrets.json", {})
+
+
+def _starseed_secrets_update(**kv):
+    cur = _starseed_secrets()
+    cur.update(kv)
+    _write_json("starseed-secrets.json", cur)
+    return cur
+
+
+def starseed_ensure_key():
+    """Starseed's own key: made once (its page is reachable on your network, so it always has one)."""
+    import secrets as _s
+    key = str(_starseed_secrets().get("key") or "")
+    if not key:
+        key = "ss-" + _s.token_urlsafe(24)
+        _starseed_secrets_update(key=key)
+    return key
+
+
+def starseed_sync_key():
+    """A service key that can only read her training set (Settings → Security and devices shows it; removing it
+    there cuts Starseed off, and a new one is made the next time StellAI starts Starseed)."""
+    sec = _starseed_secrets()
+    did, key = sec.get("device_id"), sec.get("device_key")
+    if did and key and any(d["id"] == did for d in devices()):
+        return key
+    made = device_add("Starseed (training sync)", "owner")
+    with DEVICES["lock"]:
+        items = devices()
+        for d in items:
+            if d["id"] == made["id"]:
+                d["scope"] = "starseed"
+        _write_json("devices.json", items, private=True)
+    _starseed_secrets_update(device_id=made["id"], device_key=made["key"])
+    return made["key"]
+
+
+def starseed_env():
+    """What StellAI tells Starseed when it starts it: where StellAI is, and the key to read her training set with."""
+    return {"STARSEED_HUB": f"http://127.0.0.1:{_hub_port()}", "STARSEED_HUB_KEY": starseed_sync_key()}
 
 
 def save_starseed(data):
@@ -56,7 +101,7 @@ def save_starseed(data):
             cur[k] = str(data[k] or "").strip()
     if "key" in data:
         _write_json("starseed-secrets.json", {"key": str(data["key"] or "").strip()})
-    for k in ("autostart", "rewrite"):
+    for k in ("autostart", "rewrite", "network"):
         if k in data:
             cur[k] = bool(data[k])
     if "threads" in data:
@@ -266,6 +311,8 @@ def starseed_command(s):
     if (u.hostname or "") not in ("127.0.0.1", "localhost", "::1"):
         return None, "the address isn't on this computer, so StellAI doesn't start it"
     cmd = [py, "-m", "starseed", "serve", "--port", str(u.port or 8093), "--device", s["device"]]
+    if s.get("network", True):
+        cmd.append("--network")      # its page on your network and Tailscale (never the open internet)
     if s["threads"]:
         cmd += ["--threads", str(s["threads"])]
     if s["key"]:
@@ -277,6 +324,9 @@ def _starseed_loop():
     backoff = 5
     while not STARSEED["stop"].is_set():
         s = starseed_settings()
+        if s["mode"] != "off" and s["autostart"] and not s["key"]:
+            starseed_ensure_key()
+            s = starseed_settings()
         cmd, why = starseed_command(s)
         if s["mode"] == "off" or not s["autostart"] or not cmd:
             STARSEED["status"], STARSEED["error"] = "stopped", why if s["mode"] != "off" and s["autostart"] else ""
@@ -288,8 +338,9 @@ def _starseed_loop():
         with open(log_path, "ab") as logf:
             try:
                 p = subprocess.Popen(cmd, cwd=s["folder"], stdout=logf, stderr=subprocess.STDOUT,
-                                     stdin=subprocess.DEVNULL, creationflags=0x08000000 if os.name == "nt" else 0)
-            except OSError as e:
+                                     stdin=subprocess.DEVNULL, env=dict(os.environ, **starseed_env()),
+                                     creationflags=0x08000000 if os.name == "nt" else 0)
+            except (OSError, ValueError) as e:
                 STARSEED["status"], STARSEED["error"] = "failed", str(e)
                 break
             STARSEED.update(proc=p, status="running", error="", started=_now_ms())
@@ -342,7 +393,12 @@ def starseed_supervise(restart=False):
 def starseed_payload():
     s = starseed_settings()
     cmd, why = starseed_command(s)
+    u = urlparse(s["url"])
+    local = (u.hostname or "") in ("127.0.0.1", "localhost", "::1")
     out = {**{k: v for k, v in s.items() if k != "key"}, "has_key": bool(s["key"]), "modes": list(STARSEED_MODES),
+           # Open Starseed: its page on this server's address (the browser fills in the host it used for StellAI)
+           "open": {"port": u.port or 8093, "key": s["key"]} if local and s.get("network", True) else None,
+           "installed": bool(starseed_installed_version()),
            "process": {"status": STARSEED["status"], "error": STARSEED["error"] or (why if s["autostart"] else ""),
                        "restarts": STARSEED["restarts"], "can_start": cmd is not None},
            "health": starseed_health(s) if s["mode"] != "off" else None}
@@ -374,6 +430,97 @@ def starseed_log(limit=50, kind=""):
             counts.setdefault(kind_, {})[outcome.split(":")[0]] = counts.setdefault(kind_, {}).get(
                 outcome.split(":")[0], 0) + n
     return {"entries": out, "week": counts}
+
+
+# ---- installing Starseed from the Setup checklist (0.60) ----------------------------------------------------------
+# One click: the newest Starseed release from GitHub (its checksum checked) into StellAI's own tools folder, its own
+# Python environment with PyTorch (with CUDA when there's an NVIDIA card), then StellAI connects and starts it.
+# Works the same in a Proxmox container, on a Linux server or on a Windows PC. Updating keeps your data, runs, ladder
+# and configs: only Starseed's own code is replaced.
+STARSEED_REPO = "courier-iot/Starseed"
+STARSEED_KEEP = {"data", "runs", "ladder", ".starseed", ".venv", "configs"}
+
+
+def starseed_dir():
+    return tools_dir("starseed")
+
+
+def starseed_installed_version(folder=None):
+    folder = folder or starseed_dir()
+    try:
+        with open(os.path.join(folder, "VERSION")) as f:
+            v = f.read().strip()
+    except OSError:
+        return ""
+    return v if os.path.isfile(os.path.join(folder, "starseed", "__init__.py")) and starseed_python(folder) else ""
+
+
+def _starseed_merge(new_dir, dest):
+    """Starseed's code from new_dir into dest; your data, runs, ladder and environment stay, configs only gain files."""
+    os.makedirs(dest, exist_ok=True)
+    for name in os.listdir(new_dir):
+        src, dst = os.path.join(new_dir, name), os.path.join(dest, name)
+        if name in STARSEED_KEEP:
+            if name == "configs" and os.path.isdir(src):
+                os.makedirs(dst, exist_ok=True)
+                for f in os.listdir(src):
+                    if not os.path.exists(os.path.join(dst, f)):
+                        shutil.copy2(os.path.join(src, f), os.path.join(dst, f))
+            continue
+        if os.path.isdir(dst) and not os.path.islink(dst):
+            shutil.rmtree(dst)
+        elif os.path.exists(dst):
+            os.remove(dst)
+        shutil.move(src, dst)
+
+
+def install_starseed(task=None):
+    rel = _http_json(f"{GH_API}/repos/{STARSEED_REPO}/releases/latest")
+    asset = next((a for a in rel.get("assets") or [] if re.fullmatch(r"Starseed-v[\d.]+\.zip", a.get("name", ""))), None)
+    if not asset:
+        raise RuntimeError("couldn't find Starseed's download in its newest release (it needs v0.3.0 or newer)")
+    digest = str(asset.get("digest") or "")
+    if not digest:
+        raise RuntimeError("Starseed's release doesn't list a checksum, so it wasn't installed")
+    arc = download_checked(asset["browser_download_url"], tools_dir("downloads", asset["name"]), digest, task, "Starseed")
+    if task is not None:
+        task_check(task, None, "Unpacking Starseed…")
+    tmp = tools_dir("starseed.new")
+    extract_into(arc, tmp)
+    os.remove(arc)
+    _starseed_merge(tmp, starseed_dir())
+    shutil.rmtree(tmp, ignore_errors=True)
+    folder = starseed_dir()
+    if not starseed_python(folder):
+        uv = uv_exe() or install_uv(task)
+        if task is not None:
+            task_check(task, None, "Making Starseed's Python environment (PyTorch: about 3 GB)…")
+        _run([uv, "venv", "--python", "3.11", os.path.join(folder, ".venv")], timeout=1800)
+    py = starseed_python(folder)
+    uv = uv_exe() or install_uv(task)
+    gpu = bool(shutil.which("nvidia-smi"))
+    if task is not None:
+        task_check(task, None, f"Installing PyTorch ({'with CUDA' if gpu else 'for the CPU'}) and Starseed's parts…")
+    index = "https://download.pytorch.org/whl/cu124" if gpu else "https://download.pytorch.org/whl/cpu"
+    _run([uv, "pip", "install", "--python", py, "torch", "--index-url", index], timeout=7200)
+    _run([uv, "pip", "install", "--python", py, "-r", os.path.join(folder, "requirements.txt"), "pyarrow"], timeout=3600)
+    cur = starseed_settings()
+    if not cur["folder"] or cur["folder"] == folder:
+        data = {"folder": folder, "autostart": True}
+        if cur["mode"] == "off":
+            data["mode"] = "shadow"       # installed to be used: it starts listening (shadow shows nothing)
+        save_starseed(data)
+    starseed_supervise(restart=True)
+    return f"Starseed {starseed_installed_version(folder)}"
+
+
+DEPS["starseed"] = {"label": "Starseed (her own model)",
+                    "for": "her own from-scratch model, beside her main one (Settings → Starseed)",
+                    "size": "about 3 GB with PyTorch", "needs": ["uv"],
+                    "check": lambda: (bool(starseed_installed_version()),
+                                      ("Starseed " + starseed_installed_version()) if starseed_installed_version()
+                                      else "not installed"),
+                    "install": install_starseed}
 
 
 def _starseed_startup(cfg):

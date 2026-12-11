@@ -26,7 +26,7 @@ NOT_IN_BACKUP = {
     "github.json": "written into the backup without its token",
     "failover.json": "secret (the backup servers' keys)",
     # records that fill up again by themselves
-    "energy-log.json": "log", "outdated.json": "log", "restore-check.json": "log", "quiet-held.json": "log",
+    "energy-log.json": "log", "outdated.json": "log", "engine-status.json": "log (the engine script writes it)", "restore-check.json": "log", "quiet-held.json": "log",
     "calendar-today.json": "cache", "presence.json": "cache", "mode-tips-run.json": "log", "problems.json": "log",
     # moving Stella and the backup itself
     "move.json": "move", "moved.json": "move", "pending-move.json": "move", "arrived.json": "move",

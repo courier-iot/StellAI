@@ -2,6 +2,29 @@
 
 Newest first. What's still open is in [TODO.md](TODO.md).
 
+## 0.60.0
+
+**Added**
+- **The admin page** (http://SERVER:8092/admin, or *Settings → Admin page*), for a server with no screen:
+  - Processor, memory, disk and temperature, plus each graphics card's use, memory, temperature and power.
+  - The hub, her model (and why it last stopped) and Starseed, each with Restart.
+  - Every log, live and searchable, with keys hidden.
+  - Update checks, and the engine update (built beside the running one).
+  - Only the owner can open it, and only from your own network and Tailscale.
+- **Starseed in one click:** Settings → Setup checklist → *Starseed (her own model)*.
+  - It downloads the newest release (with its checksum checked) into StellAI's own tools folder, makes its Python environment with PyTorch (CUDA when there's an NVIDIA card), then connects and starts it.
+  - It works in a Proxmox container, on a Linux server or on a Windows PC.
+  - Installing again updates Starseed's code and keeps your data, runs, ladder and configs.
+- **Open Starseed:** a button that opens Starseed's own page on this server's address with its key filled in, in Settings → Starseed and on the admin page.
+- **Nightly training sync without setup:** StellAI starts Starseed with its address and a service key that can only read her training set (`/training/export`), and Starseed syncs every night. The key is listed in Security and devices as *Starseed (training sync)*.
+- **Service keys:** device keys limited to one job (starting with Starseed's).
+
+**Changed**
+- StellAI starts Starseed with its page on your network (`--network`) and its own key, made automatically. A switch in Settings → Starseed keeps the page on this computer only.
+
+**Removed**
+- Nothing.
+
 ## 0.59.0
 
 **Added**
