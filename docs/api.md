@@ -117,6 +117,8 @@ This list is made by `python3 server/stellai_hub.py --list-routes`; the tests fa
 | GET | `/security` | API key |
 | POST | `/security/https` | API key |
 | POST | `/security/release-key` | API key |
+| GET | `/training/export` | API key |
+| POST | `/training/export` | API key |
 | GET | `/training` | API key |
 | POST | `/training` | API key |
 | POST | `/training/start` | API key |

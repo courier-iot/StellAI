@@ -235,6 +235,22 @@ check(len(ex) == 4 and "You're right: 2+2 is 4." in texts and "5" not in texts a
 check(ex[0]["messages"][0]["role"] == "system" and ex[0]["messages"][-2]["role"] == "user", "in chat format")
 check(h.guess_base_model("Qwen3-8B-Q4_K_M.gguf") == "Qwen/Qwen3-8B" and
       h.guess_base_model("gemma-3-12b-it-UD-Q4_K_XL.gguf") == "google/gemma-3-12b-it", "the base model is guessed")
+txt = h.starseed_text(ex)
+check(txt.count("<|endoftext|>") == len(ex) and "Stella: You're right: 2+2 is 4." in txt and "User: " in txt
+      and "You are Stella" not in txt and "noted" not in txt,
+      "the Starseed export has one chat per example, User/Stella lines, no system prompt, no private chats", txt[:300])
+st, raw = call(port, "GET", "/training/export?format=starseed")
+check(st == 200 and isinstance(raw, bytes) and raw.decode().count("<|endoftext|>") == 4,
+      "the Starseed export downloads as text", raw[:200])
+st, raw = call(port, "GET", "/training/export?format=chat")
+rows = [json.loads(line) for line in (raw.decode() if isinstance(raw, bytes) else "").splitlines() if line.strip()]
+check(st == 200 and len(rows) == 4 and rows[0]["messages"][0]["role"] == "system",
+      "the chat-format export downloads as JSONL")
+st, r = call(port, "GET", "/training/export?format=pdf")
+check(st == 400, "an unknown export format is refused", r)
+st, r = call(port, "POST", "/training/export", {"format": "starseed"})
+check(st == 200 and r["examples"] == 4 and os.path.isfile(r["path"]) and r["path"].endswith(".txt"),
+      "the export can be saved on the server for Starseed", r)
 st, r = call(port, "POST", "/training", {"base": "not a name"})
 check(st == 400, "a wrong base model name is refused")
 st, r = call(port, "POST", "/training/start", {})

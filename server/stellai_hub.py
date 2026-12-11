@@ -18714,6 +18714,7 @@ async function openTraining() {
     ${chk("tAll", "Also learn from every reply in your chats you didn't mark bad", t.include_all)}
     <div id="tJob" class="sub" style="margin-top:10px">${job ? `${running ? "Now" : "Last run"}: ${esc(job.text)}${job.progress != null && running ? ` (${Math.round(job.progress * 100)}%)` : ""}` : ""}</div>
     ${mc.job ? `<p class="sub">Last model switch: ${esc(mc.job.text)}</p>` : ""}
+    <p class="sub">Take this set elsewhere: <button class="ghost" id="expS">For Starseed (.txt)</button> <button class="ghost" id="expC">Chat format (.jsonl)</button></p>
     <div class="btns"><button id="peek">See examples</button><button id="close">Close</button>${running ? `<button id="cancel">Stop training</button>` : `<button class="primary" id="go" ${t.can_train && t.installed ? "" : "disabled"}>Save and train</button>`}</div>
     ${t.installed ? "" : `<p class="sub">Install the trainer first: Settings → Setup checklist → Personality trainer (about 5 GB).</p>`}`);
   const save = () => api("/training", { method: "POST", json: { base: d.querySelector("#tBase").value.trim(), epochs: +d.querySelector("#tEp").value, rank: +d.querySelector("#tRank").value, include_all: d.querySelector("#tAll").checked } });
@@ -18723,6 +18724,12 @@ async function openTraining() {
       if (b.id === "go") { await save(); if (!(await confirmBox("Train now? Her model pauses while the graphics card trains (minutes to an hour); she's back as soon as it's done."))) return; await api("/training/start", { method: "POST", json: {} }); d.remove(); notice("Training started; you'll get an alert when it's checked."); }
       else if (b.id === "cancel") { await api("/training/cancel", { method: "POST", json: {} }); d.remove(); }
       else if (b.id === "off") { await api("/training/off", { method: "POST", json: {} }); d.remove(); notice("Her trained personality is off; her model is reloading."); }
+      else if (b.id === "expS" || b.id === "expC") { const r = await fetch("/training/export?format=" + (b.id === "expS" ? "starseed" : "chat"), { headers: { Authorization: "Bearer " + KEY } });
+        if (!r.ok) { let msg = "HTTP " + r.status; try { msg = (await r.json()).error || msg; } catch {} throw new Error(msg); }
+        const name = ((r.headers.get("Content-Disposition") || "").match(/filename="([^"]+)"/) || [])[1] || "stella-export.txt";
+        const url = URL.createObjectURL(await r.blob()), a = Object.assign(document.createElement("a"), { href: url, download: name });
+        document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(url), 5000);
+        notice(`Saved ${name} (${r.headers.get("X-Examples") || 0} example(s)).`); }
       else if (b.id === "peek") { const r = await api("/training/examples");
         dialog(`<h2>What she'd learn from (${r.total})</h2>${r.examples.map(x => `<div class="row" style="display:block"><p class="sub">${esc(x.messages.filter(m => m.role === "user").slice(-1)[0]?.content.slice(0, 200) || "")}</p><p>${esc(x.messages.slice(-1)[0].content.slice(0, 400))}</p></div>`).join("") || "<p class='sub'>Nothing yet.</p>"}<div class="btns"><button onclick="this.closest('.overlay').remove()">Close</button></div>`); }
     } catch (er) { alertBox(er.message); } };
@@ -28512,7 +28519,78 @@ def training_adapter_off():
     return training_status()
 
 
+# ---- Taking the training set elsewhere (0.56) -------------------------------------------------------------------
+# The same examples as files: chat-format JSONL (for other trainers), and plain text for Starseed, a model trained
+# from scratch (`python -m starseed prepare --source file --train-file stella-starseed-YYYYMMDD.txt`). Each chat
+# becomes "User: …" / "Stella: …" lines ending with Starseed's end-of-text marker. Same rules as training: private
+# chats, chats with other people and replies marked bad are never in it.
+STARSEED_EOT = "<|endoftext|>"
+STARSEED_NAMES = {"user": "User", "assistant": "Stella"}
+EXPORT_FORMATS = ("starseed", "chat")
+
+
+def starseed_text(examples):
+    out = []
+    for ex in examples:
+        lines = []
+        for msg in ex.get("messages", []):
+            who = STARSEED_NAMES.get(msg.get("role"))
+            text = str(msg.get("content", "")).replace(STARSEED_EOT, "").strip()
+            if who and text:
+                lines.append(f"{who}: {text}")
+        if len(lines) >= 2:
+            out.append("\n".join(lines) + "\n" + STARSEED_EOT + "\n")
+    return "".join(out)
+
+
+def training_export(fmt="starseed", save=False):
+    """{name, type, body (bytes), examples, path}. save=True also writes it to tools/trainer/exports/."""
+    if fmt not in EXPORT_FORMATS:
+        raise ValueError("format is starseed or chat")
+    ex = training_examples(training_settings()["include_all"])
+    stamp = time.strftime("%Y%m%d")
+    if fmt == "chat":
+        body = "".join(json.dumps(e, ensure_ascii=False) + "\n" for e in ex)
+        name, ctype = f"stella-chat-{stamp}.jsonl", "application/x-ndjson"
+    else:
+        body = starseed_text(ex)
+        name, ctype = f"stella-starseed-{stamp}.txt", "text/plain; charset=utf-8"
+    data, path = body.encode("utf-8"), ""
+    if save:
+        d = training_dir("exports")
+        os.makedirs(d, exist_ok=True)
+        path = os.path.join(d, name)
+        with open(path + ".part", "wb") as f:
+            f.write(data)
+        os.replace(path + ".part", path)
+    return {"name": name, "type": ctype, "body": data, "examples": len(ex), "path": path}
+
+
 def _training_routes(routes, cfg, chats):
+    @routes.add("GET", "/training/export")   # ?format=starseed|chat → a download
+    def get_training_export(self, path, m):
+        fmt = (parse_qs(urlparse(self.path).query).get("format") or ["starseed"])[0]
+        try:
+            r = training_export(fmt)
+        except ValueError as e:
+            return self.send_json(400, {"error": str(e)})
+        self.send_response(200)
+        self.send_header("Content-Type", r["type"])
+        self.send_header("Content-Length", str(len(r["body"])))
+        self.send_header("Content-Disposition", f'attachment; filename="{r["name"]}"')
+        self.send_header("X-Examples", str(r["examples"]))
+        self.send_header("Cache-Control", "no-store")
+        self.end_headers()
+        self.wfile.write(r["body"])
+
+    @routes.add("POST", "/training/export")   # {format} → saved on the server, for Starseed running here
+    def post_training_export(self, path, m):
+        try:
+            r = training_export(str(json_body(self, 1000).get("format", "starseed")), save=True)
+        except (ValueError, TypeError, AttributeError) as e:
+            return self.send_json(400, {"error": str(e)})
+        return self.send_json(200, {"name": r["name"], "path": r["path"], "examples": r["examples"]})
+
     @routes.add("GET", "/training")
     def get_training(self, path, m):
         return self.send_json(200, training_status())

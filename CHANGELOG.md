@@ -2,6 +2,20 @@
 
 Newest first. What's still open is in [TODO.md](TODO.md).
 
+## 0.56.0
+
+**Added**
+- **Exporting her training set** (docs/guide.md, "Personality training"): Settings → Personality training → *For Starseed (.txt)* or *Chat format (.jsonl)* downloads the examples she learns from: liked replies, and her answers after your corrections.
+  - The Starseed file has each chat as `User:` / `Stella:` lines ending with `<|endoftext|>`, so Starseed can train on it with `prepare --source file`.
+  - `GET /training/export?format=starseed|chat` downloads it. `POST /training/export` saves it in `tools/trainer/exports/` on the server.
+  - Same rules as training: private chats, chats with other people and replies marked bad are never in it.
+
+**Changed**
+- docs/api.md lists the two export routes.
+
+**Removed**
+- Nothing.
+
 ## 0.55.0
 
 **Added**

@@ -504,7 +504,78 @@ def training_adapter_off():
     return training_status()
 
 
+# ---- Taking the training set elsewhere (0.56) -------------------------------------------------------------------
+# The same examples as files: chat-format JSONL (for other trainers), and plain text for Starseed, a model trained
+# from scratch (`python -m starseed prepare --source file --train-file stella-starseed-YYYYMMDD.txt`). Each chat
+# becomes "User: …" / "Stella: …" lines ending with Starseed's end-of-text marker. Same rules as training: private
+# chats, chats with other people and replies marked bad are never in it.
+STARSEED_EOT = "<|endoftext|>"
+STARSEED_NAMES = {"user": "User", "assistant": "Stella"}
+EXPORT_FORMATS = ("starseed", "chat")
+
+
+def starseed_text(examples):
+    out = []
+    for ex in examples:
+        lines = []
+        for msg in ex.get("messages", []):
+            who = STARSEED_NAMES.get(msg.get("role"))
+            text = str(msg.get("content", "")).replace(STARSEED_EOT, "").strip()
+            if who and text:
+                lines.append(f"{who}: {text}")
+        if len(lines) >= 2:
+            out.append("\n".join(lines) + "\n" + STARSEED_EOT + "\n")
+    return "".join(out)
+
+
+def training_export(fmt="starseed", save=False):
+    """{name, type, body (bytes), examples, path}. save=True also writes it to tools/trainer/exports/."""
+    if fmt not in EXPORT_FORMATS:
+        raise ValueError("format is starseed or chat")
+    ex = training_examples(training_settings()["include_all"])
+    stamp = time.strftime("%Y%m%d")
+    if fmt == "chat":
+        body = "".join(json.dumps(e, ensure_ascii=False) + "\n" for e in ex)
+        name, ctype = f"stella-chat-{stamp}.jsonl", "application/x-ndjson"
+    else:
+        body = starseed_text(ex)
+        name, ctype = f"stella-starseed-{stamp}.txt", "text/plain; charset=utf-8"
+    data, path = body.encode("utf-8"), ""
+    if save:
+        d = training_dir("exports")
+        os.makedirs(d, exist_ok=True)
+        path = os.path.join(d, name)
+        with open(path + ".part", "wb") as f:
+            f.write(data)
+        os.replace(path + ".part", path)
+    return {"name": name, "type": ctype, "body": data, "examples": len(ex), "path": path}
+
+
 def _training_routes(routes, cfg, chats):
+    @routes.add("GET", "/training/export")   # ?format=starseed|chat → a download
+    def get_training_export(self, path, m):
+        fmt = (parse_qs(urlparse(self.path).query).get("format") or ["starseed"])[0]
+        try:
+            r = training_export(fmt)
+        except ValueError as e:
+            return self.send_json(400, {"error": str(e)})
+        self.send_response(200)
+        self.send_header("Content-Type", r["type"])
+        self.send_header("Content-Length", str(len(r["body"])))
+        self.send_header("Content-Disposition", f'attachment; filename="{r["name"]}"')
+        self.send_header("X-Examples", str(r["examples"]))
+        self.send_header("Cache-Control", "no-store")
+        self.end_headers()
+        self.wfile.write(r["body"])
+
+    @routes.add("POST", "/training/export")   # {format} → saved on the server, for Starseed running here
+    def post_training_export(self, path, m):
+        try:
+            r = training_export(str(json_body(self, 1000).get("format", "starseed")), save=True)
+        except (ValueError, TypeError, AttributeError) as e:
+            return self.send_json(400, {"error": str(e)})
+        return self.send_json(200, {"name": r["name"], "path": r["path"], "examples": r["examples"]})
+
     @routes.add("GET", "/training")
     def get_training(self, path, m):
         return self.send_json(200, training_status())
