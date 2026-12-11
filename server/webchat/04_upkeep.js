@@ -65,12 +65,15 @@ async function openTraining() {
     <div class="row" style="gap:8px"><label class="sub">Passes <select id="tEp" style="width:auto">${[1, 2, 3].map(n => `<option ${t.epochs === n ? "selected" : ""}>${n}</option>`).join("")}</select></label>
       <label class="sub">Strength <select id="tRank" style="width:auto">${[[8, "light"], [16, "normal"], [32, "strong"]].map(([n, l]) => `<option value="${n}" ${t.rank === n ? "selected" : ""}>${l}</option>`).join("")}</select></label></div>
     ${chk("tAll", "Also learn from every reply in your chats you didn't mark bad", t.include_all)}
+    ${chk("tPairs", `Also learn her tone from your corrections (${t.pairs || 0} tone pair(s))`, t.tone_pairs)}
+    <label class="sub">Trainer <select id="tEng" style="width:auto"><option value="standard" ${t.engine !== "fast" ? "selected" : ""}>Standard</option><option value="fast" ${t.engine === "fast" ? "selected" : ""}>Faster (Unsloth)${t.fast_installed ? "" : " — install it first"}</option></select></label>
     <div id="tJob" class="sub" style="margin-top:10px">${job ? `${running ? "Now" : "Last run"}: ${esc(job.text)}${job.progress != null && running ? ` (${Math.round(job.progress * 100)}%)` : ""}` : ""}</div>
     ${mc.job ? `<p class="sub">Last model switch: ${esc(mc.job.text)}</p>` : ""}
     <p class="sub">Take this set elsewhere: <button class="ghost" id="expS">For Starseed (.txt)</button> <button class="ghost" id="expC">Chat format (.jsonl)</button> <button class="ghost" id="expP">Tone pairs (.jsonl)</button></p>
     <div class="btns"><button id="peek">See examples</button><button id="close">Close</button>${running ? `<button id="cancel">Stop training</button>` : `<button class="primary" id="go" ${t.can_train && t.installed ? "" : "disabled"}>Save and train</button>`}</div>
-    ${t.installed ? "" : `<p class="sub">Install the trainer first: Settings → Setup checklist → Personality trainer (about 5 GB).</p>`}`);
-  const save = () => api("/training", { method: "POST", json: { base: d.querySelector("#tBase").value.trim(), epochs: +d.querySelector("#tEp").value, rank: +d.querySelector("#tRank").value, include_all: d.querySelector("#tAll").checked } });
+    ${t.installed ? "" : `<p class="sub">Install the trainer first: Settings → Setup checklist → Personality trainer (about 5 GB).</p>`}
+    ${t.engine === "fast" && !t.fast_installed ? `<p class="sub">The faster trainer installs from Settings → Setup checklist → Faster personality trainer (Unsloth, about 6 GB). Until then the standard one is used.</p>` : ""}`);
+  const save = () => api("/training", { method: "POST", json: { base: d.querySelector("#tBase").value.trim(), epochs: +d.querySelector("#tEp").value, rank: +d.querySelector("#tRank").value, include_all: d.querySelector("#tAll").checked, tone_pairs: d.querySelector("#tPairs").checked, engine: d.querySelector("#tEng").value } });
   d.querySelector("#close").onclick = async () => { try { await save(); } catch {} d.remove(); };
   d.onclick = async e => { const b = e.target.closest("button"); if (!b) return;
     try {

@@ -54,6 +54,7 @@ def tool_browse_page(args):
         raise ValueError("only http and https addresses can be opened")
     if not _public_host(u.hostname):
         raise ValueError("that address is on a private network; Stella only opens public web pages")
+    site_check(url, "browse_page")
     limit = max(1000, min(30000, int(args.get("max_chars") or 12000)))
     wait = float(args.get("wait_seconds") or 6)
     html, _ = _browser_run(url, ["--dump-dom"], wait_s=wait)

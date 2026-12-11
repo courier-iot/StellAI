@@ -9,6 +9,8 @@ This list is made by `python3 server/stellai_hub.py --list-routes`; the tests fa
 
 | Method | Path | Access |
 |---|---|---|
+| GET | `/sites` | API key |
+| POST | `/sites` | API key |
 | GET | `/auth/status` | no key |
 | POST | `/auth/login` | no key |
 | GET | `/auth/me` | API key |

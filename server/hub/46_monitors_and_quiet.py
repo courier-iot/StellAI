@@ -76,7 +76,7 @@ def _check_monitor(m):
                 return value, f"{r.get('name') or 'Build'} on {m['target']} works again"
         return value, ""
     if m["kind"] == "web_page":
-        body, ctype, _ = _open_public(m["target"], max_bytes=2_000_000)
+        body, ctype, _ = _open_public(m["target"], max_bytes=2_000_000, gate="monitor", wait=0)
         text = _html_text(body.decode("utf-8", "replace"))[1] if "html" in ctype else body.decode("utf-8", "replace")
         if m.get("after") and m["after"].lower() in text.lower():
             text = text[text.lower().index(m["after"].lower()):]

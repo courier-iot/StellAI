@@ -10,7 +10,7 @@ SETTINGS_IN_BACKUP = ("personality.json", "memory-settings.json", "self-check.js
                       "routines.json", "cameras.json", "people.json", "profile-memory.json", "kiosk-customers.json", "mail.json",
                       "language.json", "welcome.json", "hardware.json",
                       # 0.51: everything added since, so a restore brings it all back
-                      "offsite.json", "training.json", "devices.json", "services.json", "immich.json",
+                      "offsite.json", "training.json", "sites.json", "devices.json", "services.json", "immich.json",
                       "proxmox.json", "ntfy.json", "chat-bridges.json", "paperless-dates.json", "release-key.json",
                       "speed-tests.json", "backup.json", "crew.json",
                       # sign-ins: copied still encrypted, so they come back on this server (elsewhere: set them again)

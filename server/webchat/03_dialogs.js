@@ -126,6 +126,28 @@ async function openTasks() {
   d.querySelector("#ladd").onclick = async () => { const n = d.querySelector("#ln").value.trim(), i = d.querySelector("#li").value.trim(); if (!n || !i) return;
     await api(`/lists/${encodeURIComponent(n)}`, { method: "POST", json: { items: [i] } }); again(); };
 }
+// 0.58: Sites she visits — one gate for every web page she reads
+async function openSites() {
+  let st; try { st = await api("/sites"); } catch (e) { alertBox(e.message); return; }
+  const when = ms => new Date(ms).toLocaleString([], { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" });
+  const d = dialog(`<h2>${icon("map")}Sites she visits</h2>
+    <p class="sub">Every web page she reads (reading pages, the browser, the crew, website monitors) passes this gate first. Web search itself only lists links. Pages on your own network stay blocked either way.</p>
+    <select id="sMode">${[["open", "Open: any public site (each visit is logged)"], ["ask", "Ask: a new site waits for your OK in the inbox"], ["list", "List only: just the sites below"]].map(([v, l]) => `<option value="${v}" ${st.mode === v ? "selected" : ""}>${l}</option>`).join("")}</select>
+    <label class="sub" style="display:block;margin-top:10px">Allowed sites, one per line (a site covers its subdomains)</label>
+    <textarea id="sAllow" rows="5" placeholder="wikipedia.org">${esc(st.allow.join("\n"))}</textarea>
+    <label class="sub" style="display:block;margin-top:10px">Blocked sites (always refused)</label>
+    <textarea id="sBlock" rows="3">${esc(st.block.join("\n"))}</textarea>
+    <h3 style="margin-top:14px">Recent visits</h3>
+    <div class="sub" style="max-height:220px;overflow:auto">${st.log.map(r => `<div>${esc(when(r.at))} · <b>${esc(r.host)}</b> · ${esc(r.tool)} · ${esc(r.outcome)}</div>`).join("") || "None since the server started."}</div>
+    <div class="btns"><button id="sClose">Close</button><button class="primary" id="sSave">Save</button></div>`);
+  const lines = id => d.querySelector(id).value.split(/[\s,]+/).map(x => x.trim()).filter(Boolean);
+  d.querySelector("#sClose").onclick = () => d.remove();
+  d.querySelector("#sSave").onclick = async () => {
+    try { await api("/sites", { method: "POST", json: { mode: d.querySelector("#sMode").value, allow: lines("#sAllow"), block: lines("#sBlock") } }); d.remove(); notice("Saved: Sites she visits."); }
+    catch (e) { alertBox(e.message); }
+  };
+}
+
 // 0.57: a few example exchanges that show how she talks (her tone only; they're never treated as facts)
 function openPersonaExamples(pers) {
   const max = pers.examples_max || 6, chars = pers.example_chars || 300;
@@ -168,7 +190,7 @@ async function openSettings() {
     <div class="btns" style="justify-content:flex-start;flex-wrap:wrap"><button class="ghost" id="skillsBtn">${icon("book")}Skills and lessons</button>
       <button class="ghost" id="deepBtn">${icon("brain")}Bigger brain</button><button class="ghost" id="evalBtn">${icon("check")}Test set</button>
       <button class="ghost" id="jobsBtn">${icon("clock")}Background jobs</button><button class="ghost" id="crewBtn">${icon("people")}Crew</button></div>
-    <div class="btns" style="justify-content:flex-start;flex-wrap:wrap;margin-top:0"><button class="ghost" id="mcpBtn">${icon("plug")}MCP servers</button>
+    <div class="btns" style="justify-content:flex-start;flex-wrap:wrap;margin-top:0"><button class="ghost" id="mcpBtn">${icon("plug")}MCP servers</button><button class="ghost" id="sitesBtn">${icon("map")}Sites she visits</button>
       <button class="ghost" id="setupBtn">${icon("wrench")}Setup checklist</button><button class="ghost" id="featBtn">${icon("bolt")}Features</button>
       <button class="ghost" id="tlBtn">${icon("scroll")}Activity timeline</button><button class="ghost" id="gameBtn">${icon("game")}Game mode</button>
       <button class="ghost" id="foBtn">${icon("server")}Backup servers</button></div>
@@ -215,7 +237,7 @@ async function openSettings() {
   d.querySelector("#deepBtn").onclick = () => { d.remove(); openDeep(); };
   d.querySelector("#evalBtn").onclick = () => { d.remove(); openEvals(); };
   d.querySelector("#jobsBtn").onclick = () => { d.remove(); openJobs(); };
-  for (const [id, fn] of [["#mcpBtn", openMcp], ["#setupBtn", openSetup], ["#featBtn", openFeatures], ["#tlBtn", openTimeline], ["#gameBtn", openGame], ["#foBtn", openFailover],
+  for (const [id, fn] of [["#sitesBtn", openSites], ["#mcpBtn", openMcp], ["#setupBtn", openSetup], ["#featBtn", openFeatures], ["#tlBtn", openTimeline], ["#gameBtn", openGame], ["#foBtn", openFailover],
                           ["#homeBtn", openHome], ["#briefBtn", openBriefing], ["#monBtn", openMonitors], ["#enBtn", openEnergy], ["#learnBtn", openLearning], ["#keepBtn", openKeep],
                           ["#peopleBtn", openPeople], ["#mailBtn", openMail],
                           ["#secBtn", openSecurity], ["#trainBtn", openTraining], ["#dataBtn", openData], ["#probBtn", openProblems],

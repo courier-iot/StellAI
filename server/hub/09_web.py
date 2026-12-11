@@ -20,20 +20,34 @@ def _public_host(host):
 
 
 class _SafeRedirect(urllib.request.HTTPRedirectHandler):
+    gate = None          # the tool's name when a redirect to another site goes through Sites she visits (0.58)
+    wait = 0
+
     def redirect_request(self, req, fp, code, msg, headers, newurl):
         u = urlparse(newurl)
         if u.scheme not in ("http", "https") or not _public_host(u.hostname or ""):
             raise urllib.error.URLError("redirect to a private or unsupported address was blocked")
+        if self.gate and (u.hostname or "").lower() != (urlparse(req.full_url).hostname or "").lower():
+            try:
+                site_check(newurl, self.gate, self.wait)
+            except ValueError as e:
+                raise urllib.error.URLError(f"the page sent her to another site: {e}")
         return super().redirect_request(req, fp, code, msg, headers, newurl)
 
 
-def _open_public(url, data=None, headers=None, timeout=20, max_bytes=3_000_000):
+def _open_public(url, data=None, headers=None, timeout=20, max_bytes=3_000_000, gate=None, wait=None):
+    """gate: the tool's name, to check the site first (Sites she visits); None for web search itself."""
     u = urlparse(url)
     if u.scheme not in ("http", "https") or not u.hostname:
         raise ValueError("only http and https addresses can be opened")
     if not _public_host(u.hostname):
         raise ValueError("that address is on a private network; Stella only reads public web pages")
-    opener = urllib.request.build_opener(_SafeRedirect)
+    wait = SITES_ASK_WAIT if wait is None else wait
+    if gate:
+        site_check(url, gate, wait)
+    redirects = _SafeRedirect()
+    redirects.gate, redirects.wait = gate, wait
+    opener = urllib.request.build_opener(redirects)
     req = urllib.request.Request(url, data=data, headers={"User-Agent": WEB_UA, "Accept-Language": "en", **(headers or {})})
     with opener.open(req, timeout=timeout) as r:
         body = r.read(max_bytes + 1)
@@ -106,7 +120,7 @@ def tool_web_search(args):
 def tool_fetch_page(args):
     url = str(args.get("url", "")).strip()
     limit = max(1000, min(30000, int(args.get("max_chars") or 12000)))
-    body, ctype, final = _open_public(url)
+    body, ctype, final = _open_public(url, gate="fetch_page")
     if "pdf" in ctype or body[:5] == b"%PDF-":
         title, text = url.rsplit("/", 1)[-1], _pdf_text(body)
     elif "html" in ctype or b"<html" in body[:2000].lower():

@@ -2,6 +2,27 @@
 
 Newest first. What's still open is in [TODO.md](TODO.md).
 
+## 0.58.0
+
+**Added**
+- **Sites she visits** (Settings → Sites she visits in the web chat): every web page she reads passes one gate first. That covers reading pages, the browser, the crew's scouts and website monitors.
+  - **Open** (the default): any public site, and each visit is logged.
+  - **Ask:** a site she hasn't visited before waits for your OK in the approval inbox, on your phone too. Yes adds it to your list. In a chat she waits up to 5 minutes; monitors ask without waiting.
+  - **List only:** just the sites you've listed.
+  - **Blocked sites** are always refused. A listed site covers its subdomains, and a redirect to another site is checked too.
+  - The last 100 visits are shown with what happened to each: allowed, blocked, asked or declined.
+- **Faster personality trainer (Unsloth):** in Settings → Personality training, choose *Trainer: Faster (Unsloth)* and install it from the Setup checklist (about 6 GB, in its own environment). Training is roughly twice as fast and uses much less graphics memory, so a 16 GB card trains a bigger model. If it can't start on your card, the standard trainer takes over by itself.
+- **Learning her tone from your corrections:** after the usual training, a short pass on the tone pairs (DPO) teaches her to prefer her corrected answer over the one you said was wrong. It's on by default, and her test set still decides whether the result is kept.
+
+**Changed**
+- Website monitors check the site gate too. In Ask mode, a monitor puts the request in your inbox and tries again on its next check.
+- `sites.json` is included in backups.
+- GitHub workflows use `actions/setup-java@v5`, since v4 is deprecated.
+- The web chat test waits up to 5 seconds for a settings dialog to fill in, because GitHub's runners are slower. This was why the v0.57.0 build failed.
+
+**Removed**
+- Nothing.
+
 ## 0.57.0
 
 **Added**

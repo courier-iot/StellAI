@@ -99,14 +99,18 @@ with sync_playwright() as p:
                        ("#peopleBtn", "People and voice ID"), ("#mailBtn", "Email and calendar"),
                        ("#secBtn", "Security and devices"), ("#trainBtn", "Personality training"),
                        ("#dataBtn", "Backups off-site"), ("#probBtn", "Problems"), ("#hwBtn", "Hardware"),
-                       ("#scrBtn", "Screens"), ("#crewBtn", "Crew host address")):
+                       ("#scrBtn", "Screens"), ("#crewBtn", "Crew host address"), ("#sitesBtn", "Recent visits")):
         pg.keyboard.press("Escape")
         pg.evaluate("document.querySelectorAll('.overlay').forEach(o => o.remove())")
         pg.click("#openSettings")
         pg.wait_for_timeout(400)
         pg.click(btn)
-        pg.wait_for_timeout(700)
-        txt = pg.inner_text(".dialog") if pg.locator(".dialog").count() else ""
+        txt = ""
+        for _ in range(25):      # some dialogs fill in from the server: wait up to 5 s (GitHub's runners are slower)
+            pg.wait_for_timeout(200)
+            txt = pg.inner_text(".dialog") if pg.locator(".dialog").count() else ""
+            if words in txt:
+                break
         check(words in txt, f"Settings → {btn} opens", txt[:200])
     pg.evaluate("document.querySelectorAll('.overlay').forEach(o => o.remove())")
     aid = h.approval_request("tool", "Commit the fix to a/b", "Files: main.py", tool="github_commit", risk="high", wait=60)

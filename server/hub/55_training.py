@@ -21,32 +21,45 @@ TRAIN = {"lock": threading.Lock(), "job": None, "proc": None}
 TRAINER_PACKAGES = ["torch==2.5.1", "transformers==4.46.3", "peft==0.13.2", "accelerate==1.1.1",
                     "bitsandbytes==0.44.1", "safetensors>=0.4.5", "sentencepiece==0.2.0", "protobuf>=4.25,<6",
                     "numpy>=1.24,<3"]
+TRAINER_FAST_PACKAGES = ["unsloth", "numpy>=1.24,<3", "sentencepiece", "protobuf>=4.25,<6"]   # Unsloth core (Apache-2.0)
 TRAIN_MIN_EXAMPLES = 20
 TRAIN_GOOD_EXAMPLES = 50
 
 TRAIN_SCRIPT = r'''
-"""StellAI personality trainer: a LoRA adapter on top of a Hugging Face model, from a chat-format JSONL file.
-Run by the hub in its own Python environment; prints one JSON line per progress update."""
+"""StellAI personality trainer: a LoRA adapter on top of a Hugging Face model, from a chat-format JSONL file, then
+(0.58) a pass on tone pairs from your corrections (DPO). Two engines: the standard one (Transformers + PEFT) and the
+faster one (Unsloth, 0.58). Run by the hub in its own Python environment; prints one JSON line per progress update."""
 import json, math, os, random, sys, time
-import torch
-from peft import LoraConfig, get_peft_model, prepare_model_for_kbit_training
-from transformers import AutoModelForCausalLM, AutoTokenizer, BitsAndBytesConfig
-
 args = json.loads(sys.argv[1])
 say = lambda **k: print(json.dumps(k), flush=True)
+FAST = args.get("engine") == "unsloth"
+if FAST:
+    from unsloth import FastLanguageModel   # imported before Transformers, so its speed-ups apply
+import torch
 rows = [json.loads(l) for l in open(args["data"], encoding="utf-8") if l.strip()]
 random.Random(7).shuffle(rows)
 dtype = torch.bfloat16 if args.get("dtype") == "bfloat16" else torch.float16   # older cards (T4, RTX 20xx): float16
-say(stage="loading", text=f"loading {args['base']} (downloaded once; {args.get('dtype', 'float16')})")
-tok = AutoTokenizer.from_pretrained(args["base"], cache_dir=args["cache"])
-q = BitsAndBytesConfig(load_in_4bit=True, bnb_4bit_quant_type="nf4", bnb_4bit_compute_dtype=dtype,
-                       bnb_4bit_use_double_quant=True)
-model = AutoModelForCausalLM.from_pretrained(args["base"], cache_dir=args["cache"], quantization_config=q,
-                                             device_map={"": 0}, torch_dtype=dtype)
-model = prepare_model_for_kbit_training(model, use_gradient_checkpointing=True)
-model = get_peft_model(model, LoraConfig(r=args["rank"], lora_alpha=args["rank"] * 2, lora_dropout=0.05,
-                                         target_modules=["q_proj", "k_proj", "v_proj", "o_proj", "gate_proj",
-                                                         "up_proj", "down_proj"], task_type="CAUSAL_LM"))
+TARGETS = ["q_proj", "k_proj", "v_proj", "o_proj", "gate_proj", "up_proj", "down_proj"]
+if FAST:
+    say(stage="loading", text=f"loading {args['base']} with the faster trainer (Unsloth; {args.get('dtype', 'float16')})")
+    model, tok = FastLanguageModel.from_pretrained(model_name=args["base"], max_seq_length=args["max_len"],
+                                                   dtype=dtype, load_in_4bit=True)
+    model = FastLanguageModel.get_peft_model(model, r=args["rank"], lora_alpha=args["rank"] * 2, lora_dropout=0,
+                                             target_modules=TARGETS, bias="none",
+                                             use_gradient_checkpointing="unsloth", random_state=7)
+else:
+    from peft import LoraConfig, get_peft_model, prepare_model_for_kbit_training
+    from transformers import AutoModelForCausalLM, AutoTokenizer, BitsAndBytesConfig
+    say(stage="loading", text=f"loading {args['base']} (downloaded once; {args.get('dtype', 'float16')})")
+    tok = AutoTokenizer.from_pretrained(args["base"], cache_dir=args["cache"])
+    q = BitsAndBytesConfig(load_in_4bit=True, bnb_4bit_quant_type="nf4", bnb_4bit_compute_dtype=dtype,
+                           bnb_4bit_use_double_quant=True)
+    model = AutoModelForCausalLM.from_pretrained(args["base"], cache_dir=args["cache"], quantization_config=q,
+                                                 device_map={"": 0}, torch_dtype=dtype)
+    model = prepare_model_for_kbit_training(model, use_gradient_checkpointing=True)
+    model = get_peft_model(model, LoraConfig(r=args["rank"], lora_alpha=args["rank"] * 2, lora_dropout=0.05,
+                                             target_modules=TARGETS, task_type="CAUSAL_LM"))
+say(stage="loaded", text="model loaded")
 
 
 def encode(row):
@@ -82,6 +95,47 @@ for epoch in range(args["epochs"]):
             torch.nn.utils.clip_grad_norm_([p for p in model.parameters() if p.requires_grad], 1.0)
             scaler.step(opt); scaler.update(); sched.step(); opt.zero_grad(); step += 1
             say(stage="training", step=step, steps=steps, loss=round(float(out.loss), 4), seconds=int(time.time() - t0))
+
+# ---- tone pairs (DPO): prefer her corrected answer over the one you said was wrong ---------------------------------
+pairs = []
+if args.get("pairs") and os.path.isfile(args["pairs"]):
+    pairs = [json.loads(l) for l in open(args["pairs"], encoding="utf-8") if l.strip()]
+
+
+def pair_ids(prompt_msgs, reply):
+    prompt = tok.apply_chat_template(prompt_msgs, tokenize=False, add_generation_prompt=True)
+    p = tok(prompt, add_special_tokens=False)["input_ids"]
+    r = tok(reply + (tok.eos_token or ""), add_special_tokens=False)["input_ids"][: args["max_len"] // 2]
+    return p[-max(1, args["max_len"] - len(r)):], r
+
+
+def reply_logp(p, r):
+    ids = torch.tensor([p + r], device=0)
+    with torch.autocast("cuda", dtype=dtype):
+        logits = model(input_ids=ids).logits[:, :-1].float()
+    lp = torch.log_softmax(logits, -1).gather(-1, ids[:, 1:].unsqueeze(-1)).squeeze(-1)
+    return lp[:, len(p) - 1:].sum()
+
+
+if pairs:
+    say(stage="tone", text=f"learning her tone from {len(pairs)} correction pair(s)")
+    for g in opt.param_groups:          # a gentle pass: a quarter of the learning rate, no schedule
+        g["lr"] = args["lr"] * 0.25
+    beta = float(args.get("beta", 0.1))
+    opt.zero_grad()
+    for i, pr in enumerate(pairs):
+        pc, c = pair_ids(pr["prompt"], pr["chosen"])
+        prj, rj = pair_ids(pr["prompt"], pr["rejected"])
+        with torch.no_grad(), model.disable_adapter():     # the model as it was, for reference
+            ref_c, ref_r = reply_logp(pc, c), reply_logp(prj, rj)
+        margin = (reply_logp(pc, c) - ref_c) - (reply_logp(prj, rj) - ref_r)
+        loss = -torch.nn.functional.logsigmoid(beta * margin)
+        scaler.scale(loss / args["accum"]).backward()
+        if (i + 1) % args["accum"] == 0 or i == len(pairs) - 1:
+            scaler.unscale_(opt)
+            torch.nn.utils.clip_grad_norm_([p for p in model.parameters() if p.requires_grad], 1.0)
+            scaler.step(opt); scaler.update(); opt.zero_grad()
+            say(stage="tone", text=f"tone pairs: {i + 1} of {len(pairs)} (loss {float(loss):.3f})")
 model.save_pretrained(args["out"])
 say(stage="saved", text=args["out"])
 '''
@@ -96,6 +150,21 @@ def trainer_python():
     return py if os.path.isfile(py) else ""
 
 
+def fast_trainer_python():
+    """The faster trainer's own environment (Unsloth, 0.58): kept apart, since it picks its own PyTorch."""
+    py = training_dir("venv-fast", "bin", "python")
+    return py if os.path.isfile(py) else ""
+
+
+def _engine_python(s):
+    """(python, engine) for a run: the faster trainer when chosen and installed, otherwise the standard one."""
+    if s.get("engine") == "fast" and fast_trainer_python():
+        return fast_trainer_python(), "unsloth"
+    if trainer_python() or not fast_trainer_python():
+        return trainer_python(), "standard"
+    return fast_trainer_python(), "unsloth"
+
+
 def llama_source_dir():
     d = os.path.join(_llm_dir(), "llama.cpp") if _llm_dir() else ""
     return d if d and os.path.isfile(os.path.join(d, "convert_lora_to_gguf.py")) else ""
@@ -105,7 +174,9 @@ def training_settings():
     d = _read_json("training.json", {})
     return {"base": str(d.get("base") or "")[:120], "epochs": max(1, min(5, int(d.get("epochs") or 2))),
             "rank": int(d.get("rank") or 16) if int(d.get("rank") or 16) in (8, 16, 32) else 16,
-            "include_all": bool(d.get("include_all", False))}
+            "include_all": bool(d.get("include_all", False)),
+            "engine": "fast" if d.get("engine") == "fast" else "standard",     # 0.58: Unsloth, if installed
+            "tone_pairs": bool(d.get("tone_pairs", True))}
 
 
 def save_training_settings(data):
@@ -120,6 +191,12 @@ def save_training_settings(data):
             cur[k] = int(data[k])
     if "include_all" in data:
         cur["include_all"] = bool(data["include_all"])
+    if "engine" in data:
+        if data["engine"] not in ("standard", "fast"):
+            raise ValueError("the engine is standard or fast")
+        cur["engine"] = data["engine"]
+    if "tone_pairs" in data:
+        cur["tone_pairs"] = bool(data["tone_pairs"])
     _write_json("training.json", cur)
     return training_status()
 
@@ -211,7 +288,9 @@ def training_status():
         why_not = plan["text"]
     return {**s, "plan": plan, "examples": len(ex), "recommended": TRAIN_GOOD_EXAMPLES, "minimum": TRAIN_MIN_EXAMPLES,
             "model_file": model_file, "base_guess": guess_base_model(model_file), "adapter": adapter,
-            "installed": bool(trainer_python()), "can_train": not why_not, "why_not": why_not,
+            "installed": bool(trainer_python() or fast_trainer_python()), "fast_installed": bool(fast_trainer_python()),
+            "pairs": len(training_pairs()) if s["tone_pairs"] else 0,
+            "can_train": not why_not, "why_not": why_not,
             "job": TRAIN["job"], "enabled": feature_on("training")}
 
 
@@ -325,6 +404,25 @@ def install_trainer(task=None):
     return "PyTorch, Transformers and PEFT"
 
 
+def install_fast_trainer(task=None):
+    if not fast_trainer_python():
+        uv = uv_exe() or install_uv(task)
+        if task is not None:
+            task_check(task, None, "Making the faster trainer's Python environment (Unsloth, about 6 GB)…")
+        _run([uv, "venv", "--python", "3.11", training_dir("venv-fast")], timeout=1800)
+        _run([uv, "pip", "install", "--python", training_dir("venv-fast", "bin", "python")] + TRAINER_FAST_PACKAGES,
+             timeout=7200)
+    return "Unsloth (faster training, less graphics memory)"
+
+
+DEPS["trainer_fast"] = {"label": "Faster personality trainer (Unsloth)",
+                        "for": "training her personality about twice as fast with less graphics memory",
+                        "size": "about 6 GB", "needs": ["uv"],
+                        "check": lambda: (bool(fast_trainer_python()),
+                                          "installed" if fast_trainer_python() else "not installed"),
+                        "install": install_fast_trainer}
+
+
 DEPS["trainer"] = {"label": "Personality trainer", "for": "training her personality (Settings → Personality)",
                    "size": "about 5 GB", "needs": ["uv"],
                    "check": lambda: (bool(trainer_python()), "installed" if trainer_python() else "not installed"),
@@ -399,45 +497,67 @@ def _train_job(job):
         script = training_dir("train_lora.py")
         with open(script, "w", encoding="utf-8") as f:
             f.write(TRAIN_SCRIPT)
+        pairs_file = ""
+        if s["tone_pairs"]:
+            pairs = training_pairs()
+            if pairs:
+                pairs_file = os.path.join(out_dir, "pairs.jsonl")
+                with open(pairs_file, "w", encoding="utf-8") as f:
+                    for e in pairs:
+                        f.write(json.dumps(e, ensure_ascii=False) + "\n")
+            job["pairs"] = len(pairs)
+        py, engine = _engine_python(s)
         args = {"base": s["base"], "data": data, "out": os.path.join(out_dir, "adapter"), "epochs": s["epochs"],
                 "rank": s["rank"], "lr": 2e-4, "accum": 4, "max_len": 2048, "cache": training_dir("hf-cache"),
-                "dtype": plan["dtype"]}
+                "dtype": plan["dtype"], "pairs": pairs_file, "engine": engine}
         env = dict(os.environ, HF_HOME=training_dir("hf-cache"), PYTHONUNBUFFERED="1", TOKENIZERS_PARALLELISM="false",
                    CUDA_VISIBLE_DEVICES=str(plan["gpu"]))      # the trainer only sees the card chosen for it
-        p = subprocess.Popen([trainer_python(), script, json.dumps(args)], stdout=subprocess.PIPE,
-                             stderr=subprocess.STDOUT, text=True, env=env, cwd=out_dir)
-        TRAIN["proc"] = p
-        tail = []
-        last_touch = 0
-        for line in p.stdout:
-            tail = (tail + [line.rstrip()])[-30:]
-            if paused and time.time() - last_touch > 60:   # the launcher gives up a pause after 40 quiet minutes
-                last_touch = time.time()
-                try:
-                    os.utime(os.path.join(_llm_dir(), ".pause-model"))
-                except OSError:
-                    pass
-            if line.startswith("{"):
-                try:
-                    ev = json.loads(line)
-                except ValueError:
-                    continue
-                if ev.get("stage") == "training":
-                    job.update(stage="training", text=f"training: step {ev['step']} of {ev['steps']}",
-                               progress=ev["step"] / max(1, ev["steps"]), loss=ev.get("loss"))
-                elif ev.get("text"):
-                    step(ev.get("stage", "training"), ev["text"])
-            if job.get("cancel"):
-                p.terminate()
-        p.wait()
-        TRAIN["proc"] = None
+        def run_trainer(py, args):
+            """Runs the trainer to the end. (return code, last lines, whether the model had loaded)."""
+            p = subprocess.Popen([py, script, json.dumps(args)], stdout=subprocess.PIPE,
+                                 stderr=subprocess.STDOUT, text=True, env=env, cwd=out_dir)
+            TRAIN["proc"] = p
+            tail, loaded, last_touch = [], False, 0
+            for line in p.stdout:
+                tail = (tail + [line.rstrip()])[-30:]
+                if paused and time.time() - last_touch > 60:   # the launcher gives up a pause after 40 quiet minutes
+                    last_touch = time.time()
+                    try:
+                        os.utime(os.path.join(_llm_dir(), ".pause-model"))
+                    except OSError:
+                        pass
+                if line.startswith("{"):
+                    try:
+                        ev = json.loads(line)
+                    except ValueError:
+                        continue
+                    if ev.get("stage") == "loaded":
+                        loaded = True
+                    if ev.get("stage") == "training":
+                        job.update(stage="training", text=f"training: step {ev['step']} of {ev['steps']}",
+                                   progress=ev["step"] / max(1, ev["steps"]), loss=ev.get("loss"))
+                    elif ev.get("text"):
+                        step(ev.get("stage", "training"), ev["text"])
+                if job.get("cancel"):
+                    p.terminate()
+            p.wait()
+            TRAIN["proc"] = None
+            return p.returncode, tail, loaded
+
+        code, tail, loaded = run_trainer(py, args)
+        if code != 0 and not job.get("cancel") and engine == "unsloth" and not loaded and trainer_python():
+            step("starting", "the faster trainer couldn't start here; using the standard one")
+            args["engine"] = "standard"
+            code, tail, loaded = run_trainer(trainer_python(), args)
+        job["engine"] = args["engine"]
         if job.get("cancel"):
             raise RuntimeError("cancelled")
-        if p.returncode != 0:
+        if code != 0:
             raise RuntimeError("the trainer stopped: " + " | ".join(tail[-4:])[:600])
         step("converting", "turning the adapter into llama.cpp's format")
         gguf = os.path.join(out_dir, f"stella-personality-{stamp}.gguf")
-        conv = subprocess.run([trainer_python(), os.path.join(llama_source_dir(), "convert_lora_to_gguf.py"),
+        conv = subprocess.run([trainer_python() or fast_trainer_python(),
+                               os.path.join(llama_source_dir(), "convert_lora_to_gguf.py"),
                                "--base-model-id", s["base"], "--outfile", gguf, os.path.join(out_dir, "adapter")],
                               capture_output=True, text=True, timeout=1800, env=env)
         if conv.returncode != 0 or not os.path.isfile(gguf):

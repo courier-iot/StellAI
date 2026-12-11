@@ -33,6 +33,7 @@ page. Where a licence limits use (non-commercial only, or not in some regions), 
 | openWakeWord pre-trained wake word models | the built-in wake words | **CC BY-NC-SA 4.0: non-commercial use only** |
 | WeSpeaker ResNet34 | voice ID | Apache 2.0 (see the model card) |
 | uv | Python environments | Apache 2.0 or MIT |
+| Unsloth (core library only, if you install the faster trainer) | training her personality faster | Apache 2.0 (Unsloth Studio, which StellAI doesn't use, is AGPL-3.0) |
 | Mermaid CLI | diagrams | MIT |
 | schemdraw | circuit diagrams | MIT |
 
