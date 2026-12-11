@@ -2,6 +2,22 @@
 
 Newest first. What's still open is in [TODO.md](TODO.md).
 
+## 0.59.0
+
+**Added**
+- **Starseed, her own model** (Settings → Starseed in the web chat). Starseed is the from-scratch model you train yourself (github.com/courier-iot/Starseed v0.5.0+).
+  - **Shadow:** Starseed answers quietly beside her main model, and both replies are kept side by side under *Recent replies*, so you can see when it's ready.
+  - **Router:** Starseed answers small talk, greetings, thanks and quick personal replies. Anything needing tools, facts, code, photos, a project, a mode or a long answer stays with her main model, and so does anything Starseed is unsure of, or any time it's down or slow. Its replies are marked "⇄ Starseed answered" on the phone and the web; "⇄" lines aren't shown to the models.
+  - **Voice rewrite** (off by default): her main model's short, plain answers are reworded by Starseed in her voice. A rewording is kept only if every number and name survived and the length stayed close. Code, links, lists, tables, answers after tools and long answers are never reworded.
+  - **Starts beside StellAI:** give StellAI Starseed's folder and it runs `python -m starseed serve` itself, restarting it if it stops (on a PC or a server alike). It runs on the CPU by default, so the graphics card stays with her main model.
+  - **A weekly count** of how Starseed's replies went, and a 60-day log.
+
+**Changed**
+- Starseed's settings (`starseed.json`) are included in backups. Its API key goes in `starseed-secrets.json`, which is encrypted and stays out of backups, like other keys.
+
+**Removed**
+- Nothing.
+
 ## 0.58.0
 
 **Added**

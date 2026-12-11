@@ -99,7 +99,8 @@ with sync_playwright() as p:
                        ("#peopleBtn", "People and voice ID"), ("#mailBtn", "Email and calendar"),
                        ("#secBtn", "Security and devices"), ("#trainBtn", "Personality training"),
                        ("#dataBtn", "Backups off-site"), ("#probBtn", "Problems"), ("#hwBtn", "Hardware"),
-                       ("#scrBtn", "Screens"), ("#crewBtn", "Crew host address"), ("#sitesBtn", "Recent visits")):
+                       ("#scrBtn", "Screens"), ("#crewBtn", "Crew host address"), ("#sitesBtn", "Recent visits"),
+                       ("#seedBtn", "Recent replies")):
         pg.keyboard.press("Escape")
         pg.evaluate("document.querySelectorAll('.overlay').forEach(o => o.remove())")
         pg.click("#openSettings")

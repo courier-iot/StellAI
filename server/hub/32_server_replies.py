@@ -452,6 +452,10 @@ def run_reply(run):
     photos = [p for p in (d.get("photos") or [])][:8]
     if fresh and not photos and (run.chat_mode or "general") in REPLY_QUICK_MODES and _reply_quick(run):
         return
+    if fresh and not photos:          # Starseed, her own model (0.59): answers its kind of message, or listens
+        if starseed_route(run):
+            return
+        starseed_shadow(run)
     amode = _reply_auto(run, fresh)
     mode = amode or _reply_mode(run.chat_mode or "general")
     auto = amode is not None
@@ -523,6 +527,8 @@ def run_reply(run):
             # Ask, then wait: she asked the user something, so the tools she also called don't run
             log(f"reply: she asked a question, so {len(res['tool_calls'])} tool call(s) were held back")
             res["tool_calls"] = []
+        if text and not res["tool_calls"] and res["finish"] != "length" and not continued:
+            text = starseed_maybe_reword(run, text, bool(turn))     # her voice, if switched on (0.59)
         saved = None
         if text or not res["tool_calls"]:
             saved = _reply_save(run, "assistant", text or "(no reply)", res["reasoning"])

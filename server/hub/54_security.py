@@ -17,7 +17,8 @@
 # (RELEASE_SIGNING_KEY, e.g. with Stellar AutoHub), where build.yml signs each release's checksum list; the public
 # half is pinned here, and from then on updates without a valid signature are refused.
 
-SECRET_FILES = {"mcp-secrets.json", "mail-secrets.json", "mcp-oauth.json", "voiceprints.json", "accounts.json"}
+SECRET_FILES = {"mcp-secrets.json", "mail-secrets.json", "mcp-oauth.json", "voiceprints.json", "accounts.json",
+                "starseed-secrets.json"}
 SECRET_MAGIC = b"STELLAI-SECRET-1\n"
 SECRETS = {"key": None, "error": ""}
 

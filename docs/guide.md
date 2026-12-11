@@ -498,6 +498,22 @@ All tools live in `app/src/main/java/com/stellai/app/PhoneTools.kt`: add a defin
 - **Settings → Personality** (every device): describe her in your own words, or start from a preset (Soft-spoken and thoughtful, Bold and direct, Playful and upbeat, Patient mentor) and edit it.
 - **How she talks:** up to 6 short example exchanges in the tone you want. She reads them as a sample of her manner, not as things that happened.
 
+## Starseed, her own model
+
+[Starseed](https://github.com/courier-iot/Starseed) is a model you train from scratch on your own hardware. Its `python -m starseed serve` answers the same way her main model does, so StellAI can use it beside that model.
+
+**Settings → Starseed** (web chat) has three modes:
+
+- **Off.**
+- **Shadow:** Starseed answers quietly beside her main model. You only see the main model's replies, but both are kept side by side under *Recent replies*, so you can judge when Starseed is ready.
+- **Router:** Starseed answers its kind of message: small talk, greetings, thanks and quick personal replies, up to the word limit. Her main model keeps everything else (tools, facts, code, photos, projects, modes, long messages), plus anything Starseed isn't sure of, or any time it's down or slow. Its replies are marked *⇄ Starseed answered*.
+
+**Voice rewrite** (Router only, off by default): Starseed rewords her main model's short, plain answers in her voice. A rewording is kept only if every number and name survived and the length stayed close. Code, links, lists, tables, answers after tools and long answers are never reworded.
+
+**Starting it:** give StellAI Starseed's folder (the one with `.venv`) and it starts `python -m starseed serve` there and restarts it if it stops. This works the same on a PC or a server. It runs on the CPU by default, which leaves the graphics card to her main model. If Starseed runs on another computer, give its address instead and start it there yourself.
+
+**Learning loop:** thumbs up and down on Starseed's replies work like any other, and `starseed sync` brings them into its training.
+
 ## Sites she visits
 
 - Every web page she reads (reading pages, the browser, the crew, website monitors) passes one gate. Choose **Open** (any public site, logged), **Ask** (a new site waits for your OK in the approval inbox) or **List only** (just your sites). Blocked sites are always refused, and a site covers its subdomains. Web search itself only lists links; opening one is a visit. Pages on your own network stay blocked either way.

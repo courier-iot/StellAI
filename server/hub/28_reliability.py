@@ -10,7 +10,7 @@ SETTINGS_IN_BACKUP = ("personality.json", "memory-settings.json", "self-check.js
                       "routines.json", "cameras.json", "people.json", "profile-memory.json", "kiosk-customers.json", "mail.json",
                       "language.json", "welcome.json", "hardware.json",
                       # 0.51: everything added since, so a restore brings it all back
-                      "offsite.json", "training.json", "sites.json", "devices.json", "services.json", "immich.json",
+                      "offsite.json", "training.json", "sites.json", "starseed.json", "devices.json", "services.json", "immich.json",
                       "proxmox.json", "ntfy.json", "chat-bridges.json", "paperless-dates.json", "release-key.json",
                       "speed-tests.json", "backup.json", "crew.json",
                       # sign-ins: copied still encrypted, so they come back on this server (elsewhere: set them again)
@@ -22,7 +22,7 @@ NOT_IN_BACKUP = {
     # passwords, tokens and voiceprints stay on this server (they're encrypted with its own key anyway)
     "mail-secrets.json": "secret", "mcp-secrets.json": "secret", "mcp-oauth.json": "secret", "immich-secrets.json": "secret",
     "ntfy-secrets.json": "secret", "proxmox-secrets.json": "secret", "services-secrets.json": "secret",
-    "offsite-secrets.json": "secret", "voiceprints.json": "secret",
+    "offsite-secrets.json": "secret", "voiceprints.json": "secret", "starseed-secrets.json": "secret",
     "github.json": "written into the backup without its token",
     "failover.json": "secret (the backup servers' keys)",
     # records that fill up again by themselves

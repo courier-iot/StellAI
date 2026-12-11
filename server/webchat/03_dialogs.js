@@ -126,6 +126,39 @@ async function openTasks() {
   d.querySelector("#ladd").onclick = async () => { const n = d.querySelector("#ln").value.trim(), i = d.querySelector("#li").value.trim(); if (!n || !i) return;
     await api(`/lists/${encodeURIComponent(n)}`, { method: "POST", json: { items: [i] } }); again(); };
 }
+// 0.59: Starseed, her own small model — off, shadow (compare quietly) or router (it answers its kind of message)
+async function openStarseed() {
+  let st, lg; try { [st, lg] = await Promise.all([api("/starseed"), api("/starseed/log")]); } catch (e) { alertBox(e.message); return; }
+  const when = ms => new Date(ms).toLocaleString([], { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" });
+  const h = st.health, pr = st.process;
+  const week = Object.entries(lg.week || {}).map(([k, v]) => `${esc(k)}: ` + Object.entries(v).map(([o, n]) => `${n} ${esc(o)}`).join(", ")).join(" · ");
+  const d = dialog(`<h2>${icon("star")}Starseed</h2>
+    <p class="sub">Her own model, trained from scratch on your hardware (the Starseed project). <b>Shadow</b> lets it answer quietly beside her main model so you can compare; <b>Router</b> lets it answer small talk and quick personal replies, and hands everything else (tools, facts, code, photos, projects, long messages, anything it's unsure of) to her main model. Its replies are marked "⇄ Starseed answered".</p>
+    <select id="ssMode">${[["off", "Off"], ["shadow", "Shadow: answer quietly, compare"], ["router", "Router: answer its kind of message"]].map(([v, l]) => `<option value="${v}" ${st.mode === v ? "selected" : ""}>${l}</option>`).join("")}</select>
+    <p class="sub">${h ? `${icon("check", "solo")} Running: ${(h.params / 1e6).toFixed(0)}M parameters, step ${esc(String(h.step ?? "?"))}, on ${esc(h.device)} (loaded ${esc(h.loaded_at)})` : `${icon("warn", "solo")} Not answering at ${esc(st.url)}`}${pr.error ? ` · ${esc(pr.error)}` : ""}${pr.restarts ? ` · restarted ${pr.restarts}×` : ""}</p>
+    ${inp("ssUrl", "Address", st.url, "http://127.0.0.1:8093")}
+    ${inp("ssFolder", "Starseed's folder on this computer (StellAI starts it for you; leave empty to run it yourself)", st.folder, "/home/you/Starseed")}
+    ${chk("ssAuto", "Start Starseed with StellAI and restart it if it stops", st.autostart)}
+    <div class="row" style="gap:8px;flex-wrap:wrap"><label class="sub">Runs on <select id="ssDev" style="width:auto"><option value="cpu" ${st.device === "cpu" ? "selected" : ""}>CPU (leaves the graphics card to her main model)</option><option value="cuda" ${st.device === "cuda" ? "selected" : ""}>Graphics card</option></select></label>
+      <label class="sub">Longest message it takes (words) <input id="ssWords" type="number" min="3" max="200" value="${st.max_words}" style="width:5em"></label>
+      <label class="sub">How sure it must be <input id="ssConf" type="number" step="0.1" max="0" min="-20" value="${st.min_confidence}" style="width:5em"></label></div>
+    ${chk("ssRew", "Voice rewrite: Starseed rewords her main model's short, plain answers in her voice (kept only if every number and name survived)", st.rewrite)}
+    ${inp("ssKey", "API key (only if you started Starseed with --key)", "", st.has_key ? "(saved)" : "")}
+    <h3 style="margin-top:14px">Recent replies${week ? ` <span class="sub">· this week: ${week}</span>` : ""}</h3>
+    <div style="max-height:260px;overflow:auto">${lg.entries.map(e => `<div class="row" style="display:block"><p class="sub">${esc(when(e.at))} · ${esc(e.kind)} · ${esc(e.outcome)}${e.confidence != null ? ` · sure ${Number(e.confidence).toFixed(2)}` : ""}</p>
+      <p><b>You:</b> ${esc(e.user.slice(0, 200))}</p>${e.starseed ? `<p><b>Starseed:</b> ${esc(e.starseed.slice(0, 300))}</p>` : ""}${e.main ? `<p class="sub"><b>Main model:</b> ${esc(e.main.slice(0, 300))}</p>` : ""}</div>`).join("") || "<p class='sub'>Nothing yet.</p>"}</div>
+    <div class="btns"><button id="ssRestart">Restart it</button><button id="ssClose">Close</button><button class="primary" id="ssSave">Save</button></div>`);
+  const val = id => d.querySelector(id).value.trim();
+  d.querySelector("#ssClose").onclick = () => d.remove();
+  d.querySelector("#ssRestart").onclick = async () => { try { await api("/starseed/restart", { method: "POST", json: {} }); d.remove(); notice("Starseed is restarting."); } catch (e) { alertBox(e.message); } };
+  d.querySelector("#ssSave").onclick = async () => {
+    const body = { mode: val("#ssMode"), url: val("#ssUrl"), folder: val("#ssFolder"), autostart: d.querySelector("#ssAuto").checked, device: val("#ssDev"),
+      max_words: +val("#ssWords"), min_confidence: +val("#ssConf"), rewrite: d.querySelector("#ssRew").checked };
+    if (val("#ssKey")) body.key = val("#ssKey");
+    try { await api("/starseed", { method: "POST", json: body }); d.remove(); notice("Saved: Starseed."); } catch (e) { alertBox(e.message); }
+  };
+}
+
 // 0.58: Sites she visits — one gate for every web page she reads
 async function openSites() {
   let st; try { st = await api("/sites"); } catch (e) { alertBox(e.message); return; }
@@ -190,7 +223,7 @@ async function openSettings() {
     <div class="btns" style="justify-content:flex-start;flex-wrap:wrap"><button class="ghost" id="skillsBtn">${icon("book")}Skills and lessons</button>
       <button class="ghost" id="deepBtn">${icon("brain")}Bigger brain</button><button class="ghost" id="evalBtn">${icon("check")}Test set</button>
       <button class="ghost" id="jobsBtn">${icon("clock")}Background jobs</button><button class="ghost" id="crewBtn">${icon("people")}Crew</button></div>
-    <div class="btns" style="justify-content:flex-start;flex-wrap:wrap;margin-top:0"><button class="ghost" id="mcpBtn">${icon("plug")}MCP servers</button><button class="ghost" id="sitesBtn">${icon("map")}Sites she visits</button>
+    <div class="btns" style="justify-content:flex-start;flex-wrap:wrap;margin-top:0"><button class="ghost" id="mcpBtn">${icon("plug")}MCP servers</button><button class="ghost" id="sitesBtn">${icon("map")}Sites she visits</button><button class="ghost" id="seedBtn">${icon("star")}Starseed</button>
       <button class="ghost" id="setupBtn">${icon("wrench")}Setup checklist</button><button class="ghost" id="featBtn">${icon("bolt")}Features</button>
       <button class="ghost" id="tlBtn">${icon("scroll")}Activity timeline</button><button class="ghost" id="gameBtn">${icon("game")}Game mode</button>
       <button class="ghost" id="foBtn">${icon("server")}Backup servers</button></div>
@@ -237,7 +270,7 @@ async function openSettings() {
   d.querySelector("#deepBtn").onclick = () => { d.remove(); openDeep(); };
   d.querySelector("#evalBtn").onclick = () => { d.remove(); openEvals(); };
   d.querySelector("#jobsBtn").onclick = () => { d.remove(); openJobs(); };
-  for (const [id, fn] of [["#sitesBtn", openSites], ["#mcpBtn", openMcp], ["#setupBtn", openSetup], ["#featBtn", openFeatures], ["#tlBtn", openTimeline], ["#gameBtn", openGame], ["#foBtn", openFailover],
+  for (const [id, fn] of [["#seedBtn", openStarseed], ["#sitesBtn", openSites], ["#mcpBtn", openMcp], ["#setupBtn", openSetup], ["#featBtn", openFeatures], ["#tlBtn", openTimeline], ["#gameBtn", openGame], ["#foBtn", openFailover],
                           ["#homeBtn", openHome], ["#briefBtn", openBriefing], ["#monBtn", openMonitors], ["#enBtn", openEnergy], ["#learnBtn", openLearning], ["#keepBtn", openKeep],
                           ["#peopleBtn", openPeople], ["#mailBtn", openMail],
                           ["#secBtn", openSecurity], ["#trainBtn", openTraining], ["#dataBtn", openData], ["#probBtn", openProblems],

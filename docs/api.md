@@ -175,6 +175,10 @@ This list is made by `python3 server/stellai_hub.py --list-routes`; the tests fa
 | GET | `/media/(navidrome|jellyfin)/([\w-]{1,80})` | API key |
 | GET | `/media/art/(navidrome|jellyfin)/([\w-]{1,80})` | API key |
 | POST | `/media/now` | API key |
+| GET | `/starseed` | API key |
+| POST | `/starseed` | API key |
+| POST | `/starseed/restart` | API key |
+| GET | `/starseed/log` | API key |
 | POST | `/move/receive` | always |
 | POST | `/transcribe` | API key |
 | POST | `/tts` | API key |
