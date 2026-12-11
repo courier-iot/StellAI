@@ -2,6 +2,24 @@
 
 Newest first. What's still open is in [TODO.md](TODO.md).
 
+## 0.61.0
+
+**Added**
+- **Install Starseed from anywhere.** Every route runs the same install (the newest release from GitHub, its checksum checked, into StellAI's tools folder, with its own PyTorch):
+  - **During setup:** the Linux setup (and so the Proxmox setup inside its container) asks "Also install Starseed?" (no by default; `ANSWER_starseed=y` answers ahead). The Windows installer has an unticked *Extras* checkbox. Either way, StellAI installs it the first time it starts.
+  - **Admin page:** **Install Starseed**, with its progress.
+  - **Linux StellAI window:** a Starseed row with Install/Update and **Open Starseed**.
+  - **Windows StellAI window:** a **Starseed** button that installs, updates, or opens its page.
+  - **Terminal:** `stellai-starseed.sh status | install | update`. It asks the running StellAI to do it, or notes it for StellAI's next start.
+- **Updates:** StellAI checks for a newer Starseed (every 6 hours, in the background), and the admin page, both StellAI windows, Settings → Starseed and the Setup checklist offer **Update Starseed**. Your data, runs, ladder and configs stay.
+
+**Changed**
+- An install asked for from the admin page, a StellAI window, the setup or the terminal starts straight away. The Setup checklist still asks first in the approval inbox.
+- `stellai-starseed.sh` is installed and kept up to date with the other server scripts.
+
+**Removed**
+- Nothing.
+
 ## 0.60.0
 
 **Added**

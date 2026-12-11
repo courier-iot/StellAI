@@ -174,7 +174,7 @@ def admin_services():
                   "can_restart": _admin_linux_launcher(), "last_exit": admin_last_exit()},
         "starseed": {"mode": ss["mode"], "status": STARSEED["status"], "error": STARSEED["error"],
                      "restarts": STARSEED["restarts"], "health": starseed_health(ss) if ss["mode"] != "off" else None,
-                     "open": starseed_payload()["open"]},
+                     "open": starseed_payload()["open"], "install": starseed_install_state()},
         "engine": {"status": eng, "job": ADMIN["engine"], "can_update": bool(_admin_engine_script())},
         "updates": {k: UPDATER.get(k) for k in ("repo", "last_check", "last_result", "release")},
     }
@@ -355,6 +355,8 @@ async function load() {
    <div class="row"><b style="min-width:150px">The hub</b>${pill(true)}<span class="sub">up ${dur(v.hub.uptime_s)}</span>${v.hub.can_restart ? `<button data-restart="hub">Restart</button>` : ""}</div>
    <div class="row"><b style="min-width:150px">Her model</b>${pill(v.model.running, v.model.sleeping ? "sleeping" : "running")}<span class="sub">${esc(v.model.name)}${v.model.context ? " · " + v.model.context.toLocaleString() + " tokens" : ""}${v.model.last_exit ? " · last stop: " + esc(v.model.last_exit) : ""}</span>${v.model.can_restart ? `<button data-restart="model">Restart</button>` : ""}</div>
    <div class="row"><b style="min-width:150px">Starseed</b>${v.starseed.mode === "off" ? `<span class="pill idle">off</span>` : pill(!!v.starseed.health)}<span class="sub">${esc(v.starseed.mode)}${v.starseed.error ? " · " + esc(v.starseed.error) : ""}${v.starseed.restarts ? " · restarted " + v.starseed.restarts + "×" : ""}</span>${v.starseed.mode !== "off" ? `<button data-restart="starseed">Restart</button>` : ""}${v.starseed.open ? `<a class="b" target="_blank" rel="noopener" href="http://${location.hostname}:${v.starseed.open.port}/#key=${encodeURIComponent(v.starseed.open.key)}">Open Starseed</a>` : ""}</div>
+   ${(() => { const i = v.starseed.install || {}, t = i.task, run = t && t.state === "running";
+      return `<div class="row"><b style="min-width:150px"></b>${run ? `<span class="pill run">${esc(t.status || "installing")}</span>` : !i.installed ? `<button id="ssInst">Install Starseed</button><span class="sub">her own trainable model, beside her main one (about 3 GB)</span>` : i.update ? `<button id="ssInst">Update Starseed to ${esc(i.latest)}</button><span class="sub">installed: ${esc(i.installed)} · your data, runs, ladder and configs stay</span>` : `<span class="sub">Starseed ${esc(i.installed)}${i.latest ? " (the newest)" : ""}</span>`}${t && t.state === "failed" ? `<span class="bad"> ${esc(t.error)}</span>` : ""}</div>`; })()}
    ${v.hub.can_restart ? "" : `<p class="sub">Restarting the hub and her model works on Linux servers started by StellAI's launcher; on Windows, use the StellAI window.</p>`}
   </div>
   <div class="card gold"><p class="label">Updates</p>
@@ -368,6 +370,8 @@ async function load() {
   $("#main").onclick = async e => { const b = e.target.closest("[data-restart]"); if (!b) return;
     if (!confirm(`Restart ${b.dataset.restart === "hub" ? "the hub" : b.dataset.restart === "model" ? "her model" : "Starseed"}?`)) return;
     try { alert((await api("/admin/restart", { what: b.dataset.restart })).message); } catch (er) { alert(er.message); } setTimeout(load, 4000); };
+  const si = $("#ssInst"); if (si) si.onclick = async () => { if (!confirm(si.textContent + "? It downloads from github.com/courier-iot/Starseed (checksum checked) into StellAI's tools folder.")) return; try { await api("/starseed/install", { by: "the admin page" }); } catch (e) { alert(e.message); } setTimeout(load, 1500); };
+  if (v.starseed.install && v.starseed.install.task && v.starseed.install.task.state === "running") setTimeout(load, 5000);
   $("#upd").onclick = async () => { try { await api("/server/update", {}); alert("Checking for updates…"); } catch (e) { alert(e.message); } setTimeout(load, 5000); };
   const eb = $("#eng"); if (eb) eb.onclick = async () => { if (!confirm("Build the newest engine next to the current one? Stella keeps running; only a build that works is switched in.")) return; try { alert((await api("/admin/engine-update", {})).message); LOG = "engine-update.log"; } catch (e) { alert(e.message); } load(); };
   $("#lg").onchange = e => { LOG = e.target.value; showLog(); }; $("#ln").onchange = e => { LINES = +e.target.value; showLog(); };

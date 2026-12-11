@@ -137,6 +137,8 @@ async function openStarseed() {
     <select id="ssMode">${[["off", "Off"], ["shadow", "Shadow: answer quietly, compare"], ["router", "Router: answer its kind of message"]].map(([v, l]) => `<option value="${v}" ${st.mode === v ? "selected" : ""}>${l}</option>`).join("")}</select>
     <p class="sub">${h ? `${icon("check", "solo")} Running: ${(h.params / 1e6).toFixed(0)}M parameters, step ${esc(String(h.step ?? "?"))}, on ${esc(h.device)} (loaded ${esc(h.loaded_at)})` : `${icon("warn", "solo")} Not answering at ${esc(st.url)}`}${pr.error ? ` · ${esc(pr.error)}` : ""}${pr.restarts ? ` · restarted ${pr.restarts}×` : ""}</p>
     ${st.open ? `<p><a class="btn" id="ssOpen" target="_blank" rel="noopener" href="http://${location.hostname}:${st.open.port}/#key=${encodeURIComponent(st.open.key)}"><button class="primary" type="button">${icon("star")}Open Starseed</button></a> <span class="sub">its own page: ladder, training, data, chat (your network and Tailscale only)</span></p>` : ""}
+    ${st.install && st.install.update ? `<p class="sub">${icon("info", "solo")}Starseed ${esc(st.install.latest)} is out (you have ${esc(st.install.installed)}): <button class="ghost" id="ssUpd">Update Starseed</button> <span class="sub">your data, runs, ladder and configs stay</span></p>` : ""}
+    ${st.install && st.install.task && st.install.task.state === "running" ? `<p class="sub">${icon("clock", "solo")}${esc(st.install.task.status || "Installing Starseed…")}</p>` : ""}
     ${!st.installed && !st.folder ? `<p class="sub">${icon("info", "solo")}Not installed yet: Settings → Setup checklist → <b>Starseed (her own model)</b> installs it in one click, connects it and starts it.</p>` : ""}
     ${inp("ssUrl", "Address", st.url, "http://127.0.0.1:8093")}
     ${inp("ssFolder", "Starseed's folder on this computer (StellAI starts it for you; leave empty to run it yourself)", st.folder, "/home/you/Starseed")}
@@ -153,6 +155,7 @@ async function openStarseed() {
     <div class="btns"><button id="ssRestart">Restart it</button><button id="ssClose">Close</button><button class="primary" id="ssSave">Save</button></div>`);
   const val = id => d.querySelector(id).value.trim();
   d.querySelector("#ssClose").onclick = () => d.remove();
+  const up = d.querySelector("#ssUpd"); if (up) up.onclick = async () => { try { await api("/starseed/install", { method: "POST", json: { by: "the web chat" } }); d.remove(); notice("Updating Starseed in the background."); } catch (e) { alertBox(e.message); } };
   d.querySelector("#ssRestart").onclick = async () => { try { await api("/starseed/restart", { method: "POST", json: {} }); d.remove(); notice("Starseed is restarting."); } catch (e) { alertBox(e.message); } };
   d.querySelector("#ssSave").onclick = async () => {
     const body = { mode: val("#ssMode"), url: val("#ssUrl"), folder: val("#ssFolder"), autostart: d.querySelector("#ssAuto").checked, device: val("#ssDev"),

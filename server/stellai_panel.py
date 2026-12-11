@@ -34,7 +34,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
-VERSION = "0.60.0"
+VERSION = "0.61.0"
 HUB_PORT = 8092
 LAUNCHER = "start-server-network.sh"
 SERVICE_FILE = "/etc/systemd/system/stellai.service"
@@ -1057,6 +1057,15 @@ class Panel:
         self.engine_btn = self.button(r5, "Update engine", self.update_engine)
         self.engine_label = self.label(r5, "Engine: checking…", fg=MUTED, size=9, wraplength=640)
         self.engine_label.pack(side="left", padx=6)
+        # Starseed (0.61): her own trainable model, installed and updated by StellAI itself
+        r6 = tk.Frame(p, bg=PANEL)
+        r6.pack(fill="x", pady=(6, 0))
+        self.starseed_btn = self.button(r6, "Install Starseed", self.install_starseed)
+        self.starseed_open = self.button(r6, "Open Starseed", self.open_starseed)
+        self.starseed_open.state(["disabled"])
+        self.starseed_label = self.label(r6, "Starseed: checking…", fg=MUTED, size=9, wraplength=560)
+        self.starseed_label.pack(side="left", padx=6)
+        self.root.after(4000, self.check_starseed)
         r3 = tk.Frame(p, bg=PANEL)
         r3.pack(fill="x", pady=(6, 0))
         self.open_var = tk.BooleanVar(value=bool(self.cfg.get("start_on_open", True)))
@@ -1875,6 +1884,69 @@ class Panel:
             self._tool_start("Update engine")
             threading.Thread(target=lambda: (self.run_tool(["bash", path("stellai-engine.sh"), "update"]),
                                              self.q.put(self._show_engine)), daemon=True).start()
+
+    # Starseed: her own model, installed by StellAI itself (the same install as the Setup checklist and admin page)
+    def _hub_get(self, route):
+        req = urllib.request.Request(f"http://127.0.0.1:{HUB_PORT}{route}",
+                                     headers={"Authorization": "Bearer " + api_key()})
+        try:
+            with urllib.request.urlopen(req, timeout=10) as r:
+                return json.loads(r.read())
+        except (urllib.error.URLError, OSError, ValueError):
+            return None
+
+    def check_starseed(self):
+        def work():
+            st = self._hub_get("/starseed")
+            self.q.put(lambda: self._show_starseed(st))
+        threading.Thread(target=work, daemon=True).start()
+
+    def _show_starseed(self, st):
+        self.starseed_info = st
+        if not st:
+            self.starseed_label.config(text="Starseed: start Stella to install or update it here", fg=MUTED)
+            self.starseed_btn.state(["disabled"])
+            self.root.after(30_000, self.check_starseed)
+            return
+        i = st.get("install") or {}
+        t = i.get("task") or {}
+        running = t.get("state") == "running"
+        self.starseed_btn.config(text=self.t("Update Starseed" if i.get("installed") else "Install Starseed"))
+        self.starseed_btn.state(["disabled"] if running or (i.get("installed") and not i.get("update")) else ["!disabled"])
+        self.starseed_open.state(["!disabled"] if st.get("open") else ["disabled"])
+        if running:
+            text, fg = f"Starseed: {t.get('status') or 'installing'}", AMBER
+        elif t.get("state") == "failed":
+            text, fg = f"Starseed: the install didn't finish ({t.get('error')})", RED
+        elif i.get("installed"):
+            text = f"Starseed {i['installed']} · {st.get('mode', 'off')}" + (
+                f" · {i['latest']} is out (your data, runs and ladder stay)" if i.get("update") else "")
+            fg = ACCENT if i.get("update") else MUTED
+        else:
+            text, fg = "Starseed: her own model you train yourself (about 3 GB with PyTorch)", MUTED
+        self.starseed_label.config(text=text, fg=fg)
+        self.root.after(5000 if running else 600_000, self.check_starseed)
+
+    def install_starseed(self):
+        from tkinter import messagebox
+        i = (getattr(self, "starseed_info", None) or {}).get("install") or {}
+        verb = "Update" if i.get("installed") else "Install"
+        if not messagebox.askyesno("StellAI", f"{verb} Starseed?\n\nIt downloads the newest release from "
+                                              "github.com/courier-iot/Starseed (its checksum checked) into Stella's "
+                                              "tools folder, with its own Python and PyTorch (about 3 GB), then "
+                                              "connects and starts it." + ("\n\nYour data, runs, ladder and "
+                                              "configs stay." if verb == "Update" else "")):
+            return
+        out = self._hub_post("/starseed/install", {"by": "the StellAI window"})
+        if '"error"' in out:
+            self.note("Starseed: " + out[:200], RED)
+        self.check_starseed()
+
+    def open_starseed(self):
+        import webbrowser
+        o = (getattr(self, "starseed_info", None) or {}).get("open")
+        if o:
+            webbrowser.open(f"http://127.0.0.1:{o['port']}/#key={urllib.parse.quote(o['key'])}")
 
     # Extras and the full setup: the setup in a terminal (it asks for your password for packages)
     def _setup_copy(self):

@@ -723,6 +723,7 @@ class App:
                        command=lambda: webbrowser.open(ws.web_chat_url(self.cfg))).pack(side="left", padx=8)
             ttk.Button(btns, text=T("Avatar screen"), command=lambda: ws.open_avatar(self.cfg)).pack(side="left")
         ttk.Button(btns, text=T("Avatar files"), command=self.open_avatar_bin).pack(side="left", padx=(8, 0))
+        ttk.Button(btns, text=T("Starseed"), command=self.starseed).pack(side="left", padx=(8, 0))
         backend = {"cuda": "NVIDIA CUDA", "vulkan": "Vulkan GPU", "cpu": "CPU"}.get(pl["backend"], pl["backend"])
         self.label(btns, f"running on {backend}", fg=MUTED, size=9).pack(side="left", padx=6)
 
@@ -936,6 +937,36 @@ class App:
             finally:
                 self._recovering = False
         threading.Thread(target=work, daemon=True).start()
+
+    # ------------------------------------------------------------------ Starseed (0.61): her own model
+    def starseed(self):
+        """Install, update or open Starseed: the same install as the web chat's Setup checklist."""
+        if not self.servers.web:
+            messagebox.showinfo("StellAI", "Start the server first: StellAI installs and runs Starseed itself.")
+            return
+        i = stellai_hub.starseed_install_state()
+        t = i.get("task") or {}
+        if t.get("state") == "running":
+            messagebox.showinfo("StellAI", f"Starseed: {t.get('status') or 'installing'}…")
+            return
+        if not i.get("installed") or i.get("update"):
+            verb = "Update" if i.get("installed") else "Install"
+            extra = f"\n\n{i['installed']} is installed; {i['latest']} is out. Your data, runs, ladder and configs stay." \
+                if verb == "Update" else ""
+            if messagebox.askyesno("StellAI", f"{verb} Starseed, her own model you train yourself?\n\nIt downloads "
+                                              "the newest release from github.com/courier-iot/Starseed (its checksum "
+                                              "checked) into StellAI's tools folder, with its own Python and PyTorch "
+                                              "(about 3 GB), then connects and starts it." + extra):
+                stellai_hub.starseed_install_start(by="the StellAI window")
+                self.log(f"{verb}ing Starseed in the background (Settings → Starseed in the web chat shows it)")
+            return
+        o = stellai_hub.starseed_payload().get("open")
+        if o:
+            from urllib.parse import quote
+            webbrowser.open(f"http://127.0.0.1:{o['port']}/#key={quote(o['key'], safe='')}")
+        else:
+            messagebox.showinfo("StellAI", f"Starseed {i['installed']} is installed and up to date. Switch it on in "
+                                           "the web chat: Settings → Starseed.")
 
     # ------------------------------------------------------------------ health check and backups
     def run_doctor(self):

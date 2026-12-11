@@ -1391,9 +1391,17 @@ LLAMA_CMAKE_ARGS="$(printf '%q ' "${LLAMA_CMAKE_ARGS[@]}")"
 WHISPER_CMAKE_ARGS="$(printf '%q ' "${WHISPER_CMAKE_ARGS[@]}")"
 EOF
 for script in stellai-firewall.sh start-server-network.sh stellai-tune.sh stellai-doctor.sh stellai-new-key.sh \
-         stellai-restore.sh stellai-engine.sh; do
+         stellai-restore.sh stellai-engine.sh stellai-starseed.sh; do
   install_companion "linux/$script" "$LLM_DIR/$script"
 done
+# Starseed (0.61), her own model you train yourself: offered here, installed by StellAI itself once it runs (the
+# same install as the Setup checklist and the admin page). ANSWER_starseed=y|n answers ahead.
+if [[ -z $(ls -d "$LLM_DIR"/tools/starseed/starseed 2>/dev/null) ]] && \
+   ask_yn starseed "Also install Starseed, her own model that you train yourself on this computer (about 3 GB with PyTorch)?
+It runs beside her main model and starts out quietly comparing answers. You can also install it later from the admin page (http://THIS-COMPUTER:8092/admin)." n; then
+  as_stella touch "$LLM_DIR/.install-starseed"
+  STARSEED_NOTE="  Starseed:        installing in the background once StellAI Server runs (the admin page shows how far it is)"
+fi
 as_stella rm -f "$LLM_DIR/stellai-setup.sh" "$LLM_DIR/stellai_panel.py" "$LLM_DIR/panel.json"   # they live in your folder now
 # what the engine was built from, for the StellAI window's engine update
 as_stella "$LLM_DIR/stellai-engine.sh" status >/dev/null 2>&1 || true
@@ -1868,6 +1876,7 @@ for k in "${!LAST[@]}"; do printf '%s="%s"\n' "$k" "${LAST[$k]//\"/}"; done | so
 
 say "Done!"
 [[ -n ${SVC_NOTE:-} ]] && echo "$SVC_NOTE"
+[[ -n ${STARSEED_NOTE:-} ]] && echo "$STARSEED_NOTE"
 cat <<EOF
 
   StellAI:         open "StellAI" from your menu: start and stop Stella, the phone pairing code, web chat,

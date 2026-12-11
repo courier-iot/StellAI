@@ -10,6 +10,7 @@
 # Gen8 servers block that with their "RMRR" firmware problem), and several containers can use the same cards.
 #
 # Usage:  bash stellai-proxmox.sh            (the setup files next to it are used; otherwise they're downloaded)
+#         ANSWER_starseed=y bash stellai-proxmox.sh   (also install Starseed, her own trainable model; the setup asks)
 #         NVIDIA_VERSION=580.159.04 bash stellai-proxmox.sh   (a specific driver version)
 set -euo pipefail
 
@@ -249,7 +250,7 @@ pct exec "$CTID" -- chown -R stellai:stellai /home/stellai
 
 say "Starting the StellAI setup inside container $CTID"
 echo "    (the same screens as on a normal Linux PC; choose 'Start StellAI Server by itself' under Extras)"
-pct exec "$CTID" -- su - stellai -c "ANSWER_service=y ${EASY:+EASY=$EASY }STELLAI_LANG=${STELLAI_LANG:-$(L=${LANG:-en}; echo "${L%%[_.]*}")} bash ~/stellai-setup.sh" || {
+pct exec "$CTID" -- su - stellai -c "ANSWER_service=y ${ANSWER_starseed:+ANSWER_starseed=$ANSWER_starseed }${EASY:+EASY=$EASY }STELLAI_LANG=${STELLAI_LANG:-$(L=${LANG:-en}; echo "${L%%[_.]*}")} bash ~/stellai-setup.sh" || {
   warn "The setup inside the container stopped. Open it again with:  pct enter $CTID   then:  su - stellai -c 'bash ~/stellai-setup.sh'"
   exit 1
 }

@@ -14426,7 +14426,7 @@ def check_for_update(repo, token="", path="server/stellai_hub.py", tag=None, sum
 # only changes with the setup.
 LINUX_COMPANIONS = ("linux/start-server-network.sh", "linux/stellai-firewall.sh", "linux/stellai-tune.sh",
                     "linux/stellai-doctor.sh", "linux/stellai-new-key.sh", "linux/stellai-restore.sh",
-                    "linux/stellai-engine.sh")
+                    "linux/stellai-engine.sh", "linux/stellai-starseed.sh")
 
 
 def companion_ok(name, data):
@@ -18301,6 +18301,8 @@ async function openStarseed() {
     <select id="ssMode">${[["off", "Off"], ["shadow", "Shadow: answer quietly, compare"], ["router", "Router: answer its kind of message"]].map(([v, l]) => `<option value="${v}" ${st.mode === v ? "selected" : ""}>${l}</option>`).join("")}</select>
     <p class="sub">${h ? `${icon("check", "solo")} Running: ${(h.params / 1e6).toFixed(0)}M parameters, step ${esc(String(h.step ?? "?"))}, on ${esc(h.device)} (loaded ${esc(h.loaded_at)})` : `${icon("warn", "solo")} Not answering at ${esc(st.url)}`}${pr.error ? ` · ${esc(pr.error)}` : ""}${pr.restarts ? ` · restarted ${pr.restarts}×` : ""}</p>
     ${st.open ? `<p><a class="btn" id="ssOpen" target="_blank" rel="noopener" href="http://${location.hostname}:${st.open.port}/#key=${encodeURIComponent(st.open.key)}"><button class="primary" type="button">${icon("star")}Open Starseed</button></a> <span class="sub">its own page: ladder, training, data, chat (your network and Tailscale only)</span></p>` : ""}
+    ${st.install && st.install.update ? `<p class="sub">${icon("info", "solo")}Starseed ${esc(st.install.latest)} is out (you have ${esc(st.install.installed)}): <button class="ghost" id="ssUpd">Update Starseed</button> <span class="sub">your data, runs, ladder and configs stay</span></p>` : ""}
+    ${st.install && st.install.task && st.install.task.state === "running" ? `<p class="sub">${icon("clock", "solo")}${esc(st.install.task.status || "Installing Starseed…")}</p>` : ""}
     ${!st.installed && !st.folder ? `<p class="sub">${icon("info", "solo")}Not installed yet: Settings → Setup checklist → <b>Starseed (her own model)</b> installs it in one click, connects it and starts it.</p>` : ""}
     ${inp("ssUrl", "Address", st.url, "http://127.0.0.1:8093")}
     ${inp("ssFolder", "Starseed's folder on this computer (StellAI starts it for you; leave empty to run it yourself)", st.folder, "/home/you/Starseed")}
@@ -18317,6 +18319,7 @@ async function openStarseed() {
     <div class="btns"><button id="ssRestart">Restart it</button><button id="ssClose">Close</button><button class="primary" id="ssSave">Save</button></div>`);
   const val = id => d.querySelector(id).value.trim();
   d.querySelector("#ssClose").onclick = () => d.remove();
+  const up = d.querySelector("#ssUpd"); if (up) up.onclick = async () => { try { await api("/starseed/install", { method: "POST", json: { by: "the web chat" } }); d.remove(); notice("Updating Starseed in the background."); } catch (e) { alertBox(e.message); } };
   d.querySelector("#ssRestart").onclick = async () => { try { await api("/starseed/restart", { method: "POST", json: {} }); d.remove(); notice("Starseed is restarting."); } catch (e) { alertBox(e.message); } };
   d.querySelector("#ssSave").onclick = async () => {
     const body = { mode: val("#ssMode"), url: val("#ssUrl"), folder: val("#ssFolder"), autostart: d.querySelector("#ssAuto").checked, device: val("#ssDev"),
@@ -34673,7 +34676,7 @@ def admin_services():
                   "can_restart": _admin_linux_launcher(), "last_exit": admin_last_exit()},
         "starseed": {"mode": ss["mode"], "status": STARSEED["status"], "error": STARSEED["error"],
                      "restarts": STARSEED["restarts"], "health": starseed_health(ss) if ss["mode"] != "off" else None,
-                     "open": starseed_payload()["open"]},
+                     "open": starseed_payload()["open"], "install": starseed_install_state()},
         "engine": {"status": eng, "job": ADMIN["engine"], "can_update": bool(_admin_engine_script())},
         "updates": {k: UPDATER.get(k) for k in ("repo", "last_check", "last_result", "release")},
     }
@@ -34854,6 +34857,8 @@ async function load() {
    <div class="row"><b style="min-width:150px">The hub</b>${pill(true)}<span class="sub">up ${dur(v.hub.uptime_s)}</span>${v.hub.can_restart ? `<button data-restart="hub">Restart</button>` : ""}</div>
    <div class="row"><b style="min-width:150px">Her model</b>${pill(v.model.running, v.model.sleeping ? "sleeping" : "running")}<span class="sub">${esc(v.model.name)}${v.model.context ? " · " + v.model.context.toLocaleString() + " tokens" : ""}${v.model.last_exit ? " · last stop: " + esc(v.model.last_exit) : ""}</span>${v.model.can_restart ? `<button data-restart="model">Restart</button>` : ""}</div>
    <div class="row"><b style="min-width:150px">Starseed</b>${v.starseed.mode === "off" ? `<span class="pill idle">off</span>` : pill(!!v.starseed.health)}<span class="sub">${esc(v.starseed.mode)}${v.starseed.error ? " · " + esc(v.starseed.error) : ""}${v.starseed.restarts ? " · restarted " + v.starseed.restarts + "×" : ""}</span>${v.starseed.mode !== "off" ? `<button data-restart="starseed">Restart</button>` : ""}${v.starseed.open ? `<a class="b" target="_blank" rel="noopener" href="http://${location.hostname}:${v.starseed.open.port}/#key=${encodeURIComponent(v.starseed.open.key)}">Open Starseed</a>` : ""}</div>
+   ${(() => { const i = v.starseed.install || {}, t = i.task, run = t && t.state === "running";
+      return `<div class="row"><b style="min-width:150px"></b>${run ? `<span class="pill run">${esc(t.status || "installing")}</span>` : !i.installed ? `<button id="ssInst">Install Starseed</button><span class="sub">her own trainable model, beside her main one (about 3 GB)</span>` : i.update ? `<button id="ssInst">Update Starseed to ${esc(i.latest)}</button><span class="sub">installed: ${esc(i.installed)} · your data, runs, ladder and configs stay</span>` : `<span class="sub">Starseed ${esc(i.installed)}${i.latest ? " (the newest)" : ""}</span>`}${t && t.state === "failed" ? `<span class="bad"> ${esc(t.error)}</span>` : ""}</div>`; })()}
    ${v.hub.can_restart ? "" : `<p class="sub">Restarting the hub and her model works on Linux servers started by StellAI's launcher; on Windows, use the StellAI window.</p>`}
   </div>
   <div class="card gold"><p class="label">Updates</p>
@@ -34867,6 +34872,8 @@ async function load() {
   $("#main").onclick = async e => { const b = e.target.closest("[data-restart]"); if (!b) return;
     if (!confirm(`Restart ${b.dataset.restart === "hub" ? "the hub" : b.dataset.restart === "model" ? "her model" : "Starseed"}?`)) return;
     try { alert((await api("/admin/restart", { what: b.dataset.restart })).message); } catch (er) { alert(er.message); } setTimeout(load, 4000); };
+  const si = $("#ssInst"); if (si) si.onclick = async () => { if (!confirm(si.textContent + "? It downloads from github.com/courier-iot/Starseed (checksum checked) into StellAI's tools folder.")) return; try { await api("/starseed/install", { by: "the admin page" }); } catch (e) { alert(e.message); } setTimeout(load, 1500); };
+  if (v.starseed.install && v.starseed.install.task && v.starseed.install.task.state === "running") setTimeout(load, 5000);
   $("#upd").onclick = async () => { try { await api("/server/update", {}); alert("Checking for updates…"); } catch (e) { alert(e.message); } setTimeout(load, 5000); };
   const eb = $("#eng"); if (eb) eb.onclick = async () => { if (!confirm("Build the newest engine next to the current one? Stella keeps running; only a build that works is switched in.")) return; try { alert((await api("/admin/engine-update", {})).message); LOG = "engine-update.log"; } catch (e) { alert(e.message); } load(); };
   $("#lg").onchange = e => { LOG = e.target.value; showLog(); }; $("#ln").onchange = e => { LINES = +e.target.value; showLog(); };
@@ -37085,7 +37092,7 @@ def starseed_payload():
     out = {**{k: v for k, v in s.items() if k != "key"}, "has_key": bool(s["key"]), "modes": list(STARSEED_MODES),
            # Open Starseed: its page on this server's address (the browser fills in the host it used for StellAI)
            "open": {"port": u.port or 8093, "key": s["key"]} if local and s.get("network", True) else None,
-           "installed": bool(starseed_installed_version()),
+           "installed": bool(starseed_installed_version()), "install": starseed_install_state(),
            "process": {"status": STARSEED["status"], "error": STARSEED["error"] or (why if s["autostart"] else ""),
                        "restarts": STARSEED["restarts"], "can_start": cmd is not None},
            "health": starseed_health(s) if s["mode"] != "off" else None}
@@ -37201,18 +37208,102 @@ def install_starseed(task=None):
     return f"Starseed {starseed_installed_version(folder)}"
 
 
+def _starseed_check_text():
+    v = starseed_installed_version()
+    if not v:
+        return "not installed"
+    latest = starseed_latest()
+    return f"Starseed {v}" + (f" · {latest} is out: update it from the admin page" if latest and _ver(latest) > _ver(v)
+                               else "")
+
+
 DEPS["starseed"] = {"label": "Starseed (her own model)",
                     "for": "her own from-scratch model, beside her main one (Settings → Starseed)",
                     "size": "about 3 GB with PyTorch", "needs": ["uv"],
-                    "check": lambda: (bool(starseed_installed_version()),
-                                      ("Starseed " + starseed_installed_version()) if starseed_installed_version()
-                                      else "not installed"),
+                    "check": lambda: (bool(starseed_installed_version()), _starseed_check_text()),
                     "install": install_starseed}
+
+
+STARSEED_RELEASE = {"at": 0, "latest": "", "error": ""}
+STARSEED_MARKER = ".install-starseed"      # left by the setup or the Windows installer: install on the first start
+
+
+def _starseed_fetch_latest():
+    try:
+        rel = _http_json(f"{GH_API}/repos/{STARSEED_REPO}/releases/latest", timeout=15)
+        STARSEED_RELEASE.update(latest=str(rel.get("tag_name") or "").lstrip("v"), error="")
+    except (urllib.error.URLError, OSError, ValueError) as e:
+        STARSEED_RELEASE["error"] = str(e)[:200]
+
+
+def starseed_latest(force=False):
+    """The newest Starseed release on GitHub: checked at most every 6 hours, in the background (pages never wait
+    on GitHub). force=True asks now and waits."""
+    stale = time.time() - STARSEED_RELEASE["at"] > 6 * 3600
+    if force:
+        STARSEED_RELEASE["at"] = time.time()
+        _starseed_fetch_latest()
+    elif stale:
+        STARSEED_RELEASE["at"] = time.time()
+        threading.Thread(target=_starseed_fetch_latest, daemon=True, name="starseed-release").start()
+    return STARSEED_RELEASE["latest"]
+
+
+def _ver(v):
+    return tuple(int(x) for x in re.findall(r"\d+", v or "")[:3]) or (0,)
+
+
+def starseed_install_state():
+    """For the admin page and the StellAI windows: installed, newest, whether an update is waiting, the install."""
+    installed = starseed_installed_version()
+    latest = starseed_latest()
+    t = TOOL_STATE["installing"].get("starseed")
+    return {"installed": installed, "latest": latest, "folder": starseed_dir(),
+            "update": bool(installed and latest and _ver(latest) > _ver(installed)),
+            "task": {k: t.get(k) for k in ("state", "progress", "status", "error", "summary")} if t else None,
+            "check_error": STARSEED_RELEASE["error"]}
+
+
+def starseed_install_start(by="admin"):
+    """Installs Starseed, or updates it when it's already there: the same steps as the Setup checklist, started
+    straight away because the owner asked for it here (the admin page, a StellAI window, the setup, the terminal)."""
+    t = TOOL_STATE["installing"].get("starseed")
+    if t and t.get("state") == "running":
+        return starseed_install_state()
+    updating = bool(starseed_installed_version())
+    chain = [n for n in DEPS["starseed"].get("needs", []) if not DEPS[n]["check"]()[0]] + ["starseed"]
+
+    def work(task):
+        for dep in chain:
+            TOOL_STATE["installing"][dep] = task
+            task_check(task, None, f"{'Updating' if dep == 'starseed' and updating else 'Installing'} "
+                                   f"{DEPS[dep]['label']}…")
+            DEPS[dep]["install"](task)
+        v = starseed_installed_version()
+        return {"version": v}, f"Starseed {v} {'updated' if updating else 'installed'}"
+    task = task_start("Updating Starseed" if updating else "Installing Starseed", work, kind="install")
+    TOOL_STATE["installing"]["starseed"] = task
+    timeline_add("settings", ("Updating" if updating else "Installing") + " Starseed", f"asked from {by}")
+    return starseed_install_state()
+
+
+def _starseed_marker_check():
+    marker = os.path.join(MOVE["base"] or ".", STARSEED_MARKER)
+    if os.path.exists(marker):
+        try:
+            os.remove(marker)
+        except OSError:
+            return
+        log("starseed: the setup asked for Starseed; installing it now")
+        starseed_install_start(by="the setup")
 
 
 def _starseed_startup(cfg):
     _starseed_tables()
     starseed_supervise()
+    t = threading.Timer(20, _starseed_marker_check)       # once the hub is fully up
+    t.daemon = True
+    t.start()
 
 
 EXTRA_STARTUP.append(_starseed_startup)
@@ -37234,6 +37325,16 @@ def _starseed_routes(routes, cfg, chats):
     def post_starseed_restart(self, path, m):
         starseed_supervise(restart=True)
         return self.send_json(200, starseed_payload())
+
+    @routes.add("GET", "/starseed/install")
+    def get_starseed_install(self, path, m):
+        return self.send_json(200, starseed_install_state())
+
+    @routes.add("POST", "/starseed/install")   # install, or update when it's there (owner, your network only)
+    def post_starseed_install(self, path, m):
+        if not _admin_allowed(self):
+            return
+        return self.send_json(200, starseed_install_start(str(json_body(self, 1000).get("by") or "the admin page")[:40]))
 
     @routes.add("GET", "/starseed/log")   # ?kind=shadow|router|rewrite
     def get_starseed_log(self, path, m):

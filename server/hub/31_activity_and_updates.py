@@ -213,7 +213,7 @@ def check_for_update(repo, token="", path="server/stellai_hub.py", tag=None, sum
 # only changes with the setup.
 LINUX_COMPANIONS = ("linux/start-server-network.sh", "linux/stellai-firewall.sh", "linux/stellai-tune.sh",
                     "linux/stellai-doctor.sh", "linux/stellai-new-key.sh", "linux/stellai-restore.sh",
-                    "linux/stellai-engine.sh")
+                    "linux/stellai-engine.sh", "linux/stellai-starseed.sh")
 
 
 def companion_ok(name, data):

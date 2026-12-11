@@ -522,7 +522,15 @@ Only the owner can open it (the main key, or an owner's device or sign-in), and 
 
 **Voice rewrite** (Router only, off by default): Starseed rewords her main model's short, plain answers in her voice. A rewording is kept only if every number and name survived and the length stayed close. Code, links, lists, tables, answers after tools and long answers are never reworded.
 
-**Installing it:** Settings → Setup checklist → **Starseed (her own model)**. It downloads the newest Starseed release (with its checksum checked) into StellAI's own tools folder, makes its Python environment with PyTorch, then connects and starts it. This works the same in a Proxmox container, on a Linux server or on a Windows PC. Installing again updates Starseed's code and keeps your data, runs, ladder and configs.
+**Installing it:** from wherever is handy. Every route runs the same install inside StellAI:
+- the setup's question "Also install Starseed?" (Linux and Proxmox; `ANSWER_starseed=y` answers ahead), or the Windows installer's *Extras* checkbox: installed the first time StellAI starts
+- **Install Starseed** on the admin page, in the Linux StellAI window, or behind the Windows StellAI window's *Starseed* button
+- Settings → Setup checklist → **Starseed (her own model)** in the web chat
+- `stellai-starseed.sh install` (or `status`, `update`) in a terminal on the server, run as Stella: `sudo -u stellai bash ~stellai/llm/stellai-starseed.sh install`
+
+When a newer Starseed is out, the same places offer **Update Starseed**, and your data, runs, ladder and configs stay.
+
+What the install does: It downloads the newest Starseed release (with its checksum checked) into StellAI's own tools folder, makes its Python environment with PyTorch, then connects and starts it. This works the same in a Proxmox container, on a Linux server or on a Windows PC. Installing again updates Starseed's code and keeps your data, runs, ladder and configs.
 
 **Open Starseed:** opens its own page (ladder, training, data, chat) on this server's address, with its key filled in. It's reachable from your network and Tailscale only.
 

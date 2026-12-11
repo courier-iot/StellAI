@@ -398,7 +398,7 @@ def starseed_payload():
     out = {**{k: v for k, v in s.items() if k != "key"}, "has_key": bool(s["key"]), "modes": list(STARSEED_MODES),
            # Open Starseed: its page on this server's address (the browser fills in the host it used for StellAI)
            "open": {"port": u.port or 8093, "key": s["key"]} if local and s.get("network", True) else None,
-           "installed": bool(starseed_installed_version()),
+           "installed": bool(starseed_installed_version()), "install": starseed_install_state(),
            "process": {"status": STARSEED["status"], "error": STARSEED["error"] or (why if s["autostart"] else ""),
                        "restarts": STARSEED["restarts"], "can_start": cmd is not None},
            "health": starseed_health(s) if s["mode"] != "off" else None}
@@ -514,18 +514,102 @@ def install_starseed(task=None):
     return f"Starseed {starseed_installed_version(folder)}"
 
 
+def _starseed_check_text():
+    v = starseed_installed_version()
+    if not v:
+        return "not installed"
+    latest = starseed_latest()
+    return f"Starseed {v}" + (f" · {latest} is out: update it from the admin page" if latest and _ver(latest) > _ver(v)
+                               else "")
+
+
 DEPS["starseed"] = {"label": "Starseed (her own model)",
                     "for": "her own from-scratch model, beside her main one (Settings → Starseed)",
                     "size": "about 3 GB with PyTorch", "needs": ["uv"],
-                    "check": lambda: (bool(starseed_installed_version()),
-                                      ("Starseed " + starseed_installed_version()) if starseed_installed_version()
-                                      else "not installed"),
+                    "check": lambda: (bool(starseed_installed_version()), _starseed_check_text()),
                     "install": install_starseed}
+
+
+STARSEED_RELEASE = {"at": 0, "latest": "", "error": ""}
+STARSEED_MARKER = ".install-starseed"      # left by the setup or the Windows installer: install on the first start
+
+
+def _starseed_fetch_latest():
+    try:
+        rel = _http_json(f"{GH_API}/repos/{STARSEED_REPO}/releases/latest", timeout=15)
+        STARSEED_RELEASE.update(latest=str(rel.get("tag_name") or "").lstrip("v"), error="")
+    except (urllib.error.URLError, OSError, ValueError) as e:
+        STARSEED_RELEASE["error"] = str(e)[:200]
+
+
+def starseed_latest(force=False):
+    """The newest Starseed release on GitHub: checked at most every 6 hours, in the background (pages never wait
+    on GitHub). force=True asks now and waits."""
+    stale = time.time() - STARSEED_RELEASE["at"] > 6 * 3600
+    if force:
+        STARSEED_RELEASE["at"] = time.time()
+        _starseed_fetch_latest()
+    elif stale:
+        STARSEED_RELEASE["at"] = time.time()
+        threading.Thread(target=_starseed_fetch_latest, daemon=True, name="starseed-release").start()
+    return STARSEED_RELEASE["latest"]
+
+
+def _ver(v):
+    return tuple(int(x) for x in re.findall(r"\d+", v or "")[:3]) or (0,)
+
+
+def starseed_install_state():
+    """For the admin page and the StellAI windows: installed, newest, whether an update is waiting, the install."""
+    installed = starseed_installed_version()
+    latest = starseed_latest()
+    t = TOOL_STATE["installing"].get("starseed")
+    return {"installed": installed, "latest": latest, "folder": starseed_dir(),
+            "update": bool(installed and latest and _ver(latest) > _ver(installed)),
+            "task": {k: t.get(k) for k in ("state", "progress", "status", "error", "summary")} if t else None,
+            "check_error": STARSEED_RELEASE["error"]}
+
+
+def starseed_install_start(by="admin"):
+    """Installs Starseed, or updates it when it's already there: the same steps as the Setup checklist, started
+    straight away because the owner asked for it here (the admin page, a StellAI window, the setup, the terminal)."""
+    t = TOOL_STATE["installing"].get("starseed")
+    if t and t.get("state") == "running":
+        return starseed_install_state()
+    updating = bool(starseed_installed_version())
+    chain = [n for n in DEPS["starseed"].get("needs", []) if not DEPS[n]["check"]()[0]] + ["starseed"]
+
+    def work(task):
+        for dep in chain:
+            TOOL_STATE["installing"][dep] = task
+            task_check(task, None, f"{'Updating' if dep == 'starseed' and updating else 'Installing'} "
+                                   f"{DEPS[dep]['label']}…")
+            DEPS[dep]["install"](task)
+        v = starseed_installed_version()
+        return {"version": v}, f"Starseed {v} {'updated' if updating else 'installed'}"
+    task = task_start("Updating Starseed" if updating else "Installing Starseed", work, kind="install")
+    TOOL_STATE["installing"]["starseed"] = task
+    timeline_add("settings", ("Updating" if updating else "Installing") + " Starseed", f"asked from {by}")
+    return starseed_install_state()
+
+
+def _starseed_marker_check():
+    marker = os.path.join(MOVE["base"] or ".", STARSEED_MARKER)
+    if os.path.exists(marker):
+        try:
+            os.remove(marker)
+        except OSError:
+            return
+        log("starseed: the setup asked for Starseed; installing it now")
+        starseed_install_start(by="the setup")
 
 
 def _starseed_startup(cfg):
     _starseed_tables()
     starseed_supervise()
+    t = threading.Timer(20, _starseed_marker_check)       # once the hub is fully up
+    t.daemon = True
+    t.start()
 
 
 EXTRA_STARTUP.append(_starseed_startup)
@@ -547,6 +631,16 @@ def _starseed_routes(routes, cfg, chats):
     def post_starseed_restart(self, path, m):
         starseed_supervise(restart=True)
         return self.send_json(200, starseed_payload())
+
+    @routes.add("GET", "/starseed/install")
+    def get_starseed_install(self, path, m):
+        return self.send_json(200, starseed_install_state())
+
+    @routes.add("POST", "/starseed/install")   # install, or update when it's there (owner, your network only)
+    def post_starseed_install(self, path, m):
+        if not _admin_allowed(self):
+            return
+        return self.send_json(200, starseed_install_start(str(json_body(self, 1000).get("by") or "the admin page")[:40]))
 
     @routes.add("GET", "/starseed/log")   # ?kind=shadow|router|rewrite
     def get_starseed_log(self, path, m):

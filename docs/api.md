@@ -183,6 +183,8 @@ This list is made by `python3 server/stellai_hub.py --list-routes`; the tests fa
 | GET | `/starseed` | API key |
 | POST | `/starseed` | API key |
 | POST | `/starseed/restart` | API key |
+| GET | `/starseed/install` | API key |
+| POST | `/starseed/install` | API key |
 | GET | `/starseed/log` | API key |
 | POST | `/move/receive` | always |
 | POST | `/transcribe` | API key |

@@ -31,6 +31,7 @@ CloseApplications=yes
 [Tasks]
 Name: "desktopicon"; Description: "Create a &desktop shortcut"; GroupDescription: "Shortcuts:"
 Name: "autostart"; Description: "Start StellAI with Windows (runs in the tray)"; GroupDescription: "Startup:"; Flags: unchecked
+Name: "starseed"; Description: "Also install Starseed, her own model you train yourself (about 3 GB, downloaded when StellAI first runs)"; GroupDescription: "Extras:"; Flags: unchecked
 
 [Files]
 Source: "..\dist\StellAI\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
@@ -73,6 +74,12 @@ procedure CurStepChanged(CurStep: TSetupStep);
 var
   Code: Integer;
 begin
+  { Starseed (0.61): StellAI installs it itself on its next start (the same install as its Setup checklist) }
+  if (CurStep = ssPostInstall) and WizardIsTaskSelected('starseed') then
+  begin
+    ForceDirectories(ExpandConstant('{localappdata}\StellAI'));
+    SaveStringToFile(ExpandConstant('{localappdata}\StellAI\.install-starseed'), 'installer', False);
+  end;
   if (CurStep = ssPostInstall) and (not FirewallRuleExists()) then
     if not ShellExec('runas', ExpandConstant('{sys}\netsh.exe'), RuleArgs, '', SW_HIDE, ewWaitUntilTerminated, Code) then
       if not WizardSilent() then

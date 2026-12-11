@@ -246,6 +246,70 @@ check(open(os.path.join(dest, "configs/ember-2060.toml")).read() == "# edited by
       "your configs stay as you left them; new ones are added")
 check("starseed" in h.DEPS and h.DEPS["starseed"]["label"].startswith("Starseed"), "Starseed installs from the setup checklist")
 
+# ---- 0.61: installing and updating from everywhere (admin page, StellAI windows, setup, terminal) ----------------
+class FakeGitHub(BaseHTTPRequestHandler):
+    def log_message(self, *a):
+        pass
+
+    def do_GET(self):
+        data = json.dumps({"tag_name": "v0.7.0", "assets": []}).encode()
+        self.send_response(200)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(data)))
+        self.end_headers()
+        self.wfile.write(data)
+
+
+gh = ThreadingHTTPServer(("127.0.0.1", 0), FakeGitHub)
+threading.Thread(target=gh.serve_forever, daemon=True).start()
+h.GH_API = f"http://127.0.0.1:{gh.server_address[1]}"
+check(h.starseed_latest(force=True) == "0.7.0", "the newest release is read from GitHub")
+inst = h.starseed_dir()
+os.makedirs(os.path.join(inst, "starseed"), exist_ok=True)
+os.makedirs(os.path.join(inst, ".venv", "bin"), exist_ok=True)
+open(os.path.join(inst, "starseed", "__init__.py"), "w").close()
+open(os.path.join(inst, "VERSION"), "w").write("0.6.0\n")
+if not os.path.exists(os.path.join(inst, ".venv", "bin", "python")):
+    os.symlink(sys.executable, os.path.join(inst, ".venv", "bin", "python"))
+st = h.starseed_install_state()
+check(st["installed"] == "0.6.0" and st["latest"] == "0.7.0" and st["update"], "an update is noticed", st)
+check("0.7.0 is out" in h.DEPS["starseed"]["check"]()[1], "the Setup checklist says so too")
+calls = []
+real_install = h.DEPS["starseed"]["install"]
+
+
+def fake_install(task=None):
+    calls.append(1)
+    h.task_check(task, 0.5, "Installing PyTorch…") if task else None
+    time.sleep(0.3)
+    open(os.path.join(inst, "VERSION"), "w").write("0.7.0\n")
+    return "Starseed 0.7.0"
+
+
+h.DEPS["starseed"]["install"] = fake_install
+st, r = call(port, "POST", "/starseed/install", {"by": "test"})
+check(st == 200 and r["task"] and r["task"]["state"] == "running", "an update starts straight away", r)
+st, r2 = call(port, "POST", "/starseed/install", {})
+check(st == 200 and len(calls) <= 1, "pressing it twice doesn't start two installs")
+for _ in range(50):
+    r = call(port, "GET", "/starseed/install")[1]
+    if r["task"] and r["task"]["state"] != "running":
+        break
+    time.sleep(0.1)
+check(r["installed"] == "0.7.0" and not r["update"] and r["task"]["state"] == "done", "and finishes", r)
+st, r = call(port, "POST", "/starseed/install", {}, key=sk)
+check(st == 403, "Starseed's own service key can't start installs", st)
+marker = os.path.join(h.MOVE["base"], h.STARSEED_MARKER)
+open(marker, "w").write("setup")
+n = len(calls)
+h._starseed_marker_check()
+time.sleep(0.6)
+check(not os.path.exists(marker) and len(calls) == n + 1, "the setup's note installs Starseed once StellAI runs")
+h.DEPS["starseed"]["install"] = real_install
+ov = call(port, "GET", "/admin/overview")[1]
+check(ov["services"]["starseed"]["install"]["installed"] == "0.7.0", "the admin page shows Starseed's install")
+gh.shutdown()
+
 srv.shutdown()
 fl.terminate()
 web.shutdown()
