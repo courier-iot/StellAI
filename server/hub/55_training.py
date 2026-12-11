@@ -504,14 +504,43 @@ def training_adapter_off():
     return training_status()
 
 
-# ---- Taking the training set elsewhere (0.56) -------------------------------------------------------------------
+# ---- Taking the training set elsewhere (0.56; tone pairs 0.57) -------------------------------------------------------------------
 # The same examples as files: chat-format JSONL (for other trainers), and plain text for Starseed, a model trained
 # from scratch (`python -m starseed prepare --source file --train-file stella-starseed-YYYYMMDD.txt`). Each chat
 # becomes "User: …" / "Stella: …" lines ending with Starseed's end-of-text marker. Same rules as training: private
 # chats, chats with other people and replies marked bad are never in it.
 STARSEED_EOT = "<|endoftext|>"
 STARSEED_NAMES = {"user": "User", "assistant": "Stella"}
-EXPORT_FORMATS = ("starseed", "chat")
+EXPORT_FORMATS = ("starseed", "chat", "pairs")
+
+
+def training_pairs(limit=2000):
+    """Tone pairs for preference training (DPO), 0.57: {"prompt": [...], "chosen", "rejected"}. Each comes from a
+    correction: the reply you said was wrong is "rejected", her answer after your correction is "chosen"."""
+    _learn_tables()
+    skip = _excluded_chats()
+    with CHATS.lock:
+        bad = {r[0] for r in CHATS.db.execute("SELECT msg_id FROM ratings WHERE rating < 0")}
+    out = []
+    for c in eval_cases():
+        if c["kind"] != "correction" or c["conv_id"] in skip or len(out) >= limit:
+            continue
+        msgs = _reply_messages(c["conv_id"])
+        i = next((k for k, m in enumerate(msgs) if m["id"] == c["msg_id"]), -1)
+        fixed = next((m for m in msgs[i + 1:] if m["role"] == "assistant"), None) if i >= 0 else None
+        if not fixed or fixed["id"] in bad:
+            continue
+        try:
+            _mode, hist, rejected = _exchange_before(c["conv_id"], c["msg_id"], turns=3)
+        except (ValueError, KeyError, sqlite3.Error):
+            continue
+        chosen = fixed["text"].strip()
+        if not hist or not chosen or chosen == rejected.strip():
+            continue
+        out.append({"prompt": [{"role": "system", "content": "You are Stella."}] +
+                    [{"role": h["role"], "content": str(h["content"])[:4000]} for h in hist],
+                    "chosen": chosen[:6000], "rejected": rejected.strip()[:6000]})
+    return out
 
 
 def starseed_text(examples):
@@ -531,13 +560,18 @@ def starseed_text(examples):
 def training_export(fmt="starseed", save=False):
     """{name, type, body (bytes), examples, path}. save=True also writes it to tools/trainer/exports/."""
     if fmt not in EXPORT_FORMATS:
-        raise ValueError("format is starseed or chat")
-    ex = training_examples(training_settings()["include_all"])
+        raise ValueError("format is starseed, chat or pairs")
     stamp = time.strftime("%Y%m%d")
+    if fmt == "pairs":
+        ex = training_pairs()
+        body = "".join(json.dumps(e, ensure_ascii=False) + "\n" for e in ex)
+        name, ctype = f"stella-pairs-{stamp}.jsonl", "application/x-ndjson"
+    else:
+        ex = training_examples(training_settings()["include_all"])
     if fmt == "chat":
         body = "".join(json.dumps(e, ensure_ascii=False) + "\n" for e in ex)
         name, ctype = f"stella-chat-{stamp}.jsonl", "application/x-ndjson"
-    else:
+    elif fmt == "starseed":
         body = starseed_text(ex)
         name, ctype = f"stella-starseed-{stamp}.txt", "text/plain; charset=utf-8"
     data, path = body.encode("utf-8"), ""
@@ -552,7 +586,7 @@ def training_export(fmt="starseed", save=False):
 
 
 def _training_routes(routes, cfg, chats):
-    @routes.add("GET", "/training/export")   # ?format=starseed|chat → a download
+    @routes.add("GET", "/training/export")   # ?format=starseed|chat|pairs → a download
     def get_training_export(self, path, m):
         fmt = (parse_qs(urlparse(self.path).query).get("format") or ["starseed"])[0]
         try:

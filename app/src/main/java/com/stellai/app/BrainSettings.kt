@@ -38,8 +38,10 @@ import org.json.JSONObject
 
 /**
  * Settings → Stella → Personality: describe Stella in your own words. Kept on the server, so every phone, the desktop
- * chat and the avatar screen use it; empty means her default character.
+ * chat and the avatar screen use it; empty means her default character. 0.57: start from a preset, and add a few
+ * example exchanges that show her tone (she reads them as a sample of her manner, never as facts).
  */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun PersonalitySettings() {
     val s = App.instance.settings
@@ -48,12 +50,25 @@ fun PersonalitySettings() {
     var saved by remember { mutableStateOf("") }
     var hint by remember { mutableStateOf("") }
     var max by remember { mutableStateOf(600) }
+    var presets by remember { mutableStateOf<List<JSONObject>>(emptyList()) }
+    var examples by remember { mutableStateOf<List<Pair<String, String>>>(emptyList()) }
+    var savedExamples by remember { mutableStateOf<List<Pair<String, String>>>(emptyList()) }
+    var exMax by remember { mutableStateOf(6) }
+    var exChars by remember { mutableStateOf(300) }
     var status by remember { mutableStateOf<String?>(null) }
+    fun readExamples(p: JSONObject): List<Pair<String, String>> {
+        val a = p.optJSONArray("examples") ?: JSONArray()
+        return (0 until a.length()).map { a.getJSONObject(it) }.map { it.optString("user") to it.optString("stella") }
+    }
     LaunchedEffect(Unit) {
         try {
             val p = withContext(Dispatchers.IO) { HubApi.personality(s.serverUrl, s.apiKey) }
             text = p.optString("text"); saved = text
             hint = p.optString("default"); max = p.optInt("max", 600)
+            val pa = p.optJSONArray("presets") ?: JSONArray()
+            presets = (0 until pa.length()).map { pa.getJSONObject(it) }
+            examples = readExamples(p); savedExamples = examples
+            exMax = p.optInt("examples_max", 6); exChars = p.optInt("example_chars", 300)
         } catch (_: Exception) {
             status = "✗ Couldn't reach the server: the personality is kept there"
         }
@@ -61,6 +76,14 @@ fun PersonalitySettings() {
     Text(tr("Personality"), style = MaterialTheme.typography.labelLarge)
     BrainHint("Describe ${s.assistantName.ifBlank { "Stella" }} in your own words: her character, tone and manner. " +
         "It replaces her default character on every device. Leave it empty for the default.")
+    if (presets.isNotEmpty()) {
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            presets.forEach { p ->
+                FilterChip(selected = p.optString("text") == text, onClick = { text = p.optString("text").take(max) },
+                    label = { Text(p.optString("name")) })
+            }
+        }
+    }
     OutlinedTextField(
         value = text,
         onValueChange = { text = it.take(max) },
@@ -83,6 +106,78 @@ fun PersonalitySettings() {
             }
         }) { Text(tr("Save personality")) }
         if (text.isNotBlank()) TextButton(onClick = { text = "" }) { Text(tr("Use the default")) }
+    }
+    Text(tr("How she talks"), style = MaterialTheme.typography.labelLarge)
+    BrainHint("Up to $exMax short example exchanges in the tone you want. She reads them as a sample of her manner, " +
+        "not as things that happened.")
+    examples.forEachIndexed { i, (u, a) ->
+        Column(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
+            OutlinedTextField(value = u, onValueChange = { v ->
+                examples = examples.toMutableList().also { it[i] = v.take(exChars) to it[i].second } },
+                label = { Text(tr("You say")) }, modifier = Modifier.fillMaxWidth())
+            OutlinedTextField(value = a, onValueChange = { v ->
+                examples = examples.toMutableList().also { it[i] = it[i].first to v.take(exChars) } },
+                label = { Text(tr("She answers")) }, modifier = Modifier.fillMaxWidth())
+            TextButton(onClick = { examples = examples.toMutableList().also { it.removeAt(i) } }) { Text(tr("Remove")) }
+        }
+    }
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        if (examples.size < exMax) TextButton(onClick = { examples = examples + ("" to "") }) { Text(tr("Add an example")) }
+        OutlinedButton(enabled = examples != savedExamples, onClick = {
+            scope.launch {
+                status = try {
+                    val arr = JSONArray()
+                    examples.filter { it.first.isNotBlank() && it.second.isNotBlank() }
+                        .forEach { arr.put(JSONObject().put("user", it.first.trim()).put("stella", it.second.trim())) }
+                    val r = withContext(Dispatchers.IO) { HubApi.savePersonalityExamples(s.serverUrl, s.apiKey, arr) }
+                    examples = readExamples(r); savedExamples = examples
+                    App.instance.modes.refresh()
+                    "✓ Examples saved for every device"
+                } catch (e: Exception) {
+                    "✗ " + friendlyErrorText(e, s.serverUrl)
+                }
+            }
+        }) { Text(tr("Save examples")) }
+    }
+    status?.let { StatusLine(it, okColor = Space.Accent, badColor = Space.Red) }
+}
+
+/**
+ * Settings → Stella → Training data (0.57): save her training set to a file on this phone, for Starseed (.txt),
+ * other trainers (chat .jsonl) or preference training (tone pairs .jsonl). Same rules as training: private chats,
+ * chats with other people and replies marked bad are never in it.
+ */
+@Composable
+fun TrainingExportSettings() {
+    val s = App.instance.settings
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    val scope = rememberCoroutineScope()
+    var status by remember { mutableStateOf<String?>(null) }
+    var pending by remember { mutableStateOf("starseed") }
+    val save = androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.CreateDocument("*/*")) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        scope.launch {
+            status = try {
+                val body = withContext(Dispatchers.IO) { HubApi.trainingExport(s.serverUrl, s.apiKey, pending) }
+                withContext(Dispatchers.IO) {
+                    ctx.contentResolver.openOutputStream(uri)?.use { it.write(body.toByteArray(Charsets.UTF_8)) }
+                        ?: throw java.io.IOException("couldn't open that file")
+                }
+                "✓ Saved"
+            } catch (e: Exception) {
+                "✗ " + friendlyErrorText(e, s.serverUrl)
+            }
+        }
+    }
+    val stamp = java.text.SimpleDateFormat("yyyyMMdd", java.util.Locale.US).format(java.util.Date())
+    Text(tr("Training data"), style = MaterialTheme.typography.labelLarge)
+    BrainHint("Save the examples she learns from to a file: for Starseed, for other trainers, or as tone pairs " +
+        "(what you corrected vs. her better answer). Private chats and chats with other people are never in it.")
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        OutlinedButton(onClick = { pending = "starseed"; save.launch("stella-starseed-$stamp.txt") }) { Text(tr("Starseed")) }
+        OutlinedButton(onClick = { pending = "chat"; save.launch("stella-chat-$stamp.jsonl") }) { Text(tr("Chat")) }
+        OutlinedButton(onClick = { pending = "pairs"; save.launch("stella-pairs-$stamp.jsonl") }) { Text(tr("Tone pairs")) }
     }
     status?.let { StatusLine(it, okColor = Space.Accent, badColor = Space.Red) }
 }

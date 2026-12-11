@@ -179,28 +179,94 @@ BUILT_IN_MODES = [
 
 # ---- Personality: the user's own description of Stella --------------------------------------------------------
 # Settings → Stella → Personality. Replaces the character part of the first line on every device; empty = the default.
+# 0.57: ready-made starting points (presets) and up to 6 example exchanges that show her tone. The examples go into her
+# instructions as a sample of how she talks, never as facts.
 PERSONALITY_MAX = 600
 PERSONALITY_DEFAULT = "Warm and capable with a light space-explorer touch; concise and practical."
+PERSONA_EXAMPLES_MAX = 6
+PERSONA_EXAMPLE_CHARS = 300
+PERSONALITY_PRESETS = [
+    {"id": "explorer", "name": "Warm explorer (default)", "text": ""},
+    {"id": "soft", "name": "Soft-spoken and thoughtful",
+     "text": "Soft-spoken, calm and thoughtful. Speaks gently and unhurried, thinks before answering, explains with "
+             "quiet confidence, and never talks over you. Precise and intelligent, but modest about it."},
+    {"id": "direct", "name": "Bold and direct",
+     "text": "Confident, bold and direct. Gets straight to the point, says plainly when something is wrong and how to "
+             "fix it, pushes for the better option, and holds a firm opinion while staying respectful."},
+    {"id": "playful", "name": "Playful and upbeat",
+     "text": "Playful, upbeat and curious, with a quick sense of humour and space-themed banter, but always gets the "
+             "actual task done properly."},
+    {"id": "mentor", "name": "Patient mentor",
+     "text": "A patient mentor: encouraging, explains the why behind each step, checks understanding, and lets you "
+             "work things out yourself when that helps you learn."},
+]
+
+
+def _personality_file():
+    try:
+        with open(os.path.join(MOVE["base"] or ".", "personality.json"), encoding="utf-8") as f:
+            d = json.load(f)
+        return d if isinstance(d, dict) else {}
+    except (OSError, ValueError):
+        return {}
 
 
 def personality():
+    return " ".join(str(_personality_file().get("text") or "").split())[:PERSONALITY_MAX]
+
+
+def _clean_examples(items):
+    out = []
+    for it in items or []:
+        if not isinstance(it, dict):
+            continue
+        u = " ".join(str(it.get("user") or "").split())
+        a = " ".join(str(it.get("stella") or "").split())
+        if not u or not a:
+            continue
+        if len(u) > PERSONA_EXAMPLE_CHARS or len(a) > PERSONA_EXAMPLE_CHARS:
+            raise ValueError(f"keep each example under {PERSONA_EXAMPLE_CHARS} characters a side")
+        out.append({"user": u, "stella": a})
+    if len(out) > PERSONA_EXAMPLES_MAX:
+        raise ValueError(f"at most {PERSONA_EXAMPLES_MAX} examples")
+    return out
+
+
+def personality_examples():
     try:
-        with open(os.path.join(MOVE["base"] or ".", "personality.json"), encoding="utf-8") as f:
-            text = str(json.load(f).get("text") or "")
-    except (OSError, ValueError, AttributeError):
-        text = ""
-    return " ".join(text.split())[:PERSONALITY_MAX]
+        return _clean_examples(_personality_file().get("examples"))
+    except ValueError:
+        return []
+
+
+def personality_payload():
+    return {"text": personality(), "default": PERSONALITY_DEFAULT, "max": PERSONALITY_MAX,
+            "examples": personality_examples(), "examples_max": PERSONA_EXAMPLES_MAX,
+            "example_chars": PERSONA_EXAMPLE_CHARS, "presets": PERSONALITY_PRESETS}
 
 
 def save_personality(data):
-    text = " ".join(str((data or {}).get("text") or "").split())
+    """{text} and/or {examples: [{user, stella}]}; a field left out keeps what was saved."""
+    data = data or {}
+    cur = _personality_file()
+    text = " ".join(str(data.get("text") if "text" in data else cur.get("text") or "").split())
     if len(text) > PERSONALITY_MAX:
         raise ValueError(f"keep the personality under {PERSONALITY_MAX} characters")
+    examples = _clean_examples(data["examples"]) if "examples" in data else personality_examples()
     path = os.path.join(MOVE["base"] or ".", "personality.json")
     with open(path + ".tmp", "w", encoding="utf-8") as f:
-        json.dump({"text": text}, f)
+        json.dump({"text": text, "examples": examples}, f)
     os.replace(path + ".tmp", path)
-    return {"text": text, "default": PERSONALITY_DEFAULT, "max": PERSONALITY_MAX}
+    return personality_payload()
+
+
+def _examples_section():
+    ex = personality_examples()
+    if not ex:
+        return ""
+    safe = lambda t: t.replace("{", "(").replace("}", ")")
+    body = "\n".join(f"User: {safe(e['user'])}\nYou: {safe(e['stella'])}" for e in ex)
+    return ("\n\nHow you talk (examples of your tone and manner only, not facts or things that happened):\n" + body)
 
 
 def instructions_for(client):
@@ -209,7 +275,7 @@ def instructions_for(client):
     own = personality()
     if own and lines:
         lines[0] = lines[0].replace(PERSONALITY_DEFAULT, own.replace("{", "(").replace("}", ")"))
-    return "\n".join(lines)
+    return "\n".join(lines) + _examples_section()
 
 
 def prompts_payload():

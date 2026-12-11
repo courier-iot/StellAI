@@ -248,6 +248,13 @@ check(st == 200 and len(rows) == 4 and rows[0]["messages"][0]["role"] == "system
       "the chat-format export downloads as JSONL")
 st, r = call(port, "GET", "/training/export?format=pdf")
 check(st == 400, "an unknown export format is refused", r)
+pairs = h.training_pairs()
+check(len(pairs) == 1 and pairs[0]["rejected"] == "5" and pairs[0]["chosen"] == "You're right: 2+2 is 4."
+      and pairs[0]["prompt"][-1]["role"] == "user", "a correction becomes a tone pair: rejected vs. chosen", pairs)
+st, raw = call(port, "GET", "/training/export?format=pairs")
+# one line of JSONL is also valid JSON, so the test helper may have parsed it already
+check(st == 200 and (raw.get("chosen") if isinstance(raw, dict) else len(raw.decode().strip().splitlines()) == 1),
+      "tone pairs download as JSONL", str(raw)[:200])
 st, r = call(port, "POST", "/training/export", {"format": "starseed"})
 check(st == 200 and r["examples"] == 4 and os.path.isfile(r["path"]) and r["path"].endswith(".txt"),
       "the export can be saved on the server for Starseed", r)

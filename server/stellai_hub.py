@@ -5766,28 +5766,94 @@ BUILT_IN_MODES = [
 
 # ---- Personality: the user's own description of Stella --------------------------------------------------------
 # Settings → Stella → Personality. Replaces the character part of the first line on every device; empty = the default.
+# 0.57: ready-made starting points (presets) and up to 6 example exchanges that show her tone. The examples go into her
+# instructions as a sample of how she talks, never as facts.
 PERSONALITY_MAX = 600
 PERSONALITY_DEFAULT = "Warm and capable with a light space-explorer touch; concise and practical."
+PERSONA_EXAMPLES_MAX = 6
+PERSONA_EXAMPLE_CHARS = 300
+PERSONALITY_PRESETS = [
+    {"id": "explorer", "name": "Warm explorer (default)", "text": ""},
+    {"id": "soft", "name": "Soft-spoken and thoughtful",
+     "text": "Soft-spoken, calm and thoughtful. Speaks gently and unhurried, thinks before answering, explains with "
+             "quiet confidence, and never talks over you. Precise and intelligent, but modest about it."},
+    {"id": "direct", "name": "Bold and direct",
+     "text": "Confident, bold and direct. Gets straight to the point, says plainly when something is wrong and how to "
+             "fix it, pushes for the better option, and holds a firm opinion while staying respectful."},
+    {"id": "playful", "name": "Playful and upbeat",
+     "text": "Playful, upbeat and curious, with a quick sense of humour and space-themed banter, but always gets the "
+             "actual task done properly."},
+    {"id": "mentor", "name": "Patient mentor",
+     "text": "A patient mentor: encouraging, explains the why behind each step, checks understanding, and lets you "
+             "work things out yourself when that helps you learn."},
+]
+
+
+def _personality_file():
+    try:
+        with open(os.path.join(MOVE["base"] or ".", "personality.json"), encoding="utf-8") as f:
+            d = json.load(f)
+        return d if isinstance(d, dict) else {}
+    except (OSError, ValueError):
+        return {}
 
 
 def personality():
+    return " ".join(str(_personality_file().get("text") or "").split())[:PERSONALITY_MAX]
+
+
+def _clean_examples(items):
+    out = []
+    for it in items or []:
+        if not isinstance(it, dict):
+            continue
+        u = " ".join(str(it.get("user") or "").split())
+        a = " ".join(str(it.get("stella") or "").split())
+        if not u or not a:
+            continue
+        if len(u) > PERSONA_EXAMPLE_CHARS or len(a) > PERSONA_EXAMPLE_CHARS:
+            raise ValueError(f"keep each example under {PERSONA_EXAMPLE_CHARS} characters a side")
+        out.append({"user": u, "stella": a})
+    if len(out) > PERSONA_EXAMPLES_MAX:
+        raise ValueError(f"at most {PERSONA_EXAMPLES_MAX} examples")
+    return out
+
+
+def personality_examples():
     try:
-        with open(os.path.join(MOVE["base"] or ".", "personality.json"), encoding="utf-8") as f:
-            text = str(json.load(f).get("text") or "")
-    except (OSError, ValueError, AttributeError):
-        text = ""
-    return " ".join(text.split())[:PERSONALITY_MAX]
+        return _clean_examples(_personality_file().get("examples"))
+    except ValueError:
+        return []
+
+
+def personality_payload():
+    return {"text": personality(), "default": PERSONALITY_DEFAULT, "max": PERSONALITY_MAX,
+            "examples": personality_examples(), "examples_max": PERSONA_EXAMPLES_MAX,
+            "example_chars": PERSONA_EXAMPLE_CHARS, "presets": PERSONALITY_PRESETS}
 
 
 def save_personality(data):
-    text = " ".join(str((data or {}).get("text") or "").split())
+    """{text} and/or {examples: [{user, stella}]}; a field left out keeps what was saved."""
+    data = data or {}
+    cur = _personality_file()
+    text = " ".join(str(data.get("text") if "text" in data else cur.get("text") or "").split())
     if len(text) > PERSONALITY_MAX:
         raise ValueError(f"keep the personality under {PERSONALITY_MAX} characters")
+    examples = _clean_examples(data["examples"]) if "examples" in data else personality_examples()
     path = os.path.join(MOVE["base"] or ".", "personality.json")
     with open(path + ".tmp", "w", encoding="utf-8") as f:
-        json.dump({"text": text}, f)
+        json.dump({"text": text, "examples": examples}, f)
     os.replace(path + ".tmp", path)
-    return {"text": text, "default": PERSONALITY_DEFAULT, "max": PERSONALITY_MAX}
+    return personality_payload()
+
+
+def _examples_section():
+    ex = personality_examples()
+    if not ex:
+        return ""
+    safe = lambda t: t.replace("{", "(").replace("}", ")")
+    body = "\n".join(f"User: {safe(e['user'])}\nYou: {safe(e['stella'])}" for e in ex)
+    return ("\n\nHow you talk (examples of your tone and manner only, not facts or things that happened):\n" + body)
 
 
 def instructions_for(client):
@@ -5796,7 +5862,7 @@ def instructions_for(client):
     own = personality()
     if own and lines:
         lines[0] = lines[0].replace(PERSONALITY_DEFAULT, own.replace("{", "(").replace("}", ")"))
-    return "\n".join(lines)
+    return "\n".join(lines) + _examples_section()
 
 
 def prompts_payload():
@@ -18061,6 +18127,35 @@ async function openTasks() {
   d.querySelector("#ladd").onclick = async () => { const n = d.querySelector("#ln").value.trim(), i = d.querySelector("#li").value.trim(); if (!n || !i) return;
     await api(`/lists/${encodeURIComponent(n)}`, { method: "POST", json: { items: [i] } }); again(); };
 }
+// 0.57: a few example exchanges that show how she talks (her tone only; they're never treated as facts)
+function openPersonaExamples(pers) {
+  const max = pers.examples_max || 6, chars = pers.example_chars || 300;
+  let rows = (pers.examples || []).map(e => ({ user: e.user, stella: e.stella }));
+  const d = dialog(`<h2>${icon("sparkle")}How she talks</h2>
+    <p class="sub">Up to ${max} short exchanges in the tone you want: soft-spoken, bold, playful… ${esc(NAME())} reads them as a sample of her manner on every device, not as things that happened.</p>
+    <div id="exRows"></div>
+    <div class="btns"><button class="ghost" id="exAdd">Add one</button><button id="exClose">Close</button><button class="primary" id="exSave">Save</button></div>`);
+  const box = d.querySelector("#exRows");
+  const draw = () => {
+    box.innerHTML = rows.map((r, i) => `<div class="row" style="display:block;margin-bottom:10px">
+      <textarea data-i="${i}" data-k="user" rows="2" maxlength="${chars}" placeholder="You say…">${esc(r.user)}</textarea>
+      <textarea data-i="${i}" data-k="stella" rows="2" maxlength="${chars}" placeholder="She answers…">${esc(r.stella)}</textarea>
+      <button class="ghost" data-del="${i}">Remove</button></div>`).join("") || "<p class='sub'>None yet.</p>";
+    d.querySelector("#exAdd").disabled = rows.length >= max;
+  };
+  draw();
+  box.oninput = e => { const t = e.target; if (t.dataset.k) rows[+t.dataset.i][t.dataset.k] = t.value; };
+  box.onclick = e => { const b = e.target.closest("[data-del]"); if (b) { rows.splice(+b.dataset.del, 1); draw(); } };
+  d.querySelector("#exAdd").onclick = () => { if (rows.length < max) { rows.push({ user: "", stella: "" }); draw(); } };
+  d.querySelector("#exClose").onclick = () => d.remove();
+  d.querySelector("#exSave").onclick = async () => {
+    try {
+      const r = await api("/personality", { method: "POST", json: { examples: rows.filter(x => x.user.trim() && x.stella.trim()) } });
+      pers.examples = r.examples; setPrompts(await api("/prompts")); d.remove(); notice(`Saved ${r.examples.length} example(s) for every device.`);
+    } catch (e) { alertBox(e.message); }
+  };
+}
+
 async function openSettings() {
   let gh = {}, pers = { text: "", default: "", max: 600 }, selfCheck = {}; try { gh = await api("/github"); } catch {}
   try { pers = await api("/personality"); } catch {}
@@ -18069,6 +18164,8 @@ async function openSettings() {
     <label class="sub">Assistant name (this browser)</label><input id="nm" value="${esc(NAME())}">
     <label class="sub" style="display:block;margin-top:10px">Personality (every device): describe her in your own words; empty = the default</label>
     <textarea id="pers" rows="3" maxlength="${pers.max || 600}" placeholder="${esc(pers.default || "")}">${esc(pers.text || "")}</textarea>
+    <div class="row" style="gap:8px;flex-wrap:wrap"><select id="persPreset" style="width:auto"><option value="">Start from a preset…</option>${(pers.presets || []).map(p => `<option value="${esc(p.id)}">${esc(p.name)}</option>`).join("")}</select>
+      <button class="ghost" id="persEx">Example exchanges (${(pers.examples || []).length})</button></div>
     <div class="btns" style="justify-content:flex-start;flex-wrap:wrap"><button class="ghost" id="skillsBtn">${icon("book")}Skills and lessons</button>
       <button class="ghost" id="deepBtn">${icon("brain")}Bigger brain</button><button class="ghost" id="evalBtn">${icon("check")}Test set</button>
       <button class="ghost" id="jobsBtn">${icon("clock")}Background jobs</button><button class="ghost" id="crewBtn">${icon("people")}Crew</button></div>
@@ -18113,6 +18210,8 @@ async function openSettings() {
     <button id="logout">${store.get("signedIn", null) ? "Sign out here" : "Forget the API key here"}</button>
     <div class="btns"><button id="close">Cancel</button><button class="primary" id="save">Save</button></div>`);
   d.querySelector("#close").onclick = () => d.remove();
+  d.querySelector("#persPreset").onchange = e => { const p = (pers.presets || []).find(x => x.id === e.target.value); if (p) d.querySelector("#pers").value = p.text; };
+  d.querySelector("#persEx").onclick = () => openPersonaExamples(pers);
   d.querySelector("#skillsBtn").onclick = () => { d.remove(); openSkills(); };
   d.querySelector("#deepBtn").onclick = () => { d.remove(); openDeep(); };
   d.querySelector("#evalBtn").onclick = () => { d.remove(); openEvals(); };
@@ -18714,7 +18813,7 @@ async function openTraining() {
     ${chk("tAll", "Also learn from every reply in your chats you didn't mark bad", t.include_all)}
     <div id="tJob" class="sub" style="margin-top:10px">${job ? `${running ? "Now" : "Last run"}: ${esc(job.text)}${job.progress != null && running ? ` (${Math.round(job.progress * 100)}%)` : ""}` : ""}</div>
     ${mc.job ? `<p class="sub">Last model switch: ${esc(mc.job.text)}</p>` : ""}
-    <p class="sub">Take this set elsewhere: <button class="ghost" id="expS">For Starseed (.txt)</button> <button class="ghost" id="expC">Chat format (.jsonl)</button></p>
+    <p class="sub">Take this set elsewhere: <button class="ghost" id="expS">For Starseed (.txt)</button> <button class="ghost" id="expC">Chat format (.jsonl)</button> <button class="ghost" id="expP">Tone pairs (.jsonl)</button></p>
     <div class="btns"><button id="peek">See examples</button><button id="close">Close</button>${running ? `<button id="cancel">Stop training</button>` : `<button class="primary" id="go" ${t.can_train && t.installed ? "" : "disabled"}>Save and train</button>`}</div>
     ${t.installed ? "" : `<p class="sub">Install the trainer first: Settings → Setup checklist → Personality trainer (about 5 GB).</p>`}`);
   const save = () => api("/training", { method: "POST", json: { base: d.querySelector("#tBase").value.trim(), epochs: +d.querySelector("#tEp").value, rank: +d.querySelector("#tRank").value, include_all: d.querySelector("#tAll").checked } });
@@ -18724,7 +18823,7 @@ async function openTraining() {
       if (b.id === "go") { await save(); if (!(await confirmBox("Train now? Her model pauses while the graphics card trains (minutes to an hour); she's back as soon as it's done."))) return; await api("/training/start", { method: "POST", json: {} }); d.remove(); notice("Training started; you'll get an alert when it's checked."); }
       else if (b.id === "cancel") { await api("/training/cancel", { method: "POST", json: {} }); d.remove(); }
       else if (b.id === "off") { await api("/training/off", { method: "POST", json: {} }); d.remove(); notice("Her trained personality is off; her model is reloading."); }
-      else if (b.id === "expS" || b.id === "expC") { const r = await fetch("/training/export?format=" + (b.id === "expS" ? "starseed" : "chat"), { headers: { Authorization: "Bearer " + KEY } });
+      else if (b.id === "expS" || b.id === "expC" || b.id === "expP") { const r = await fetch("/training/export?format=" + ({ expS: "starseed", expC: "chat", expP: "pairs" })[b.id], { headers: { Authorization: "Bearer " + KEY } });
         if (!r.ok) { let msg = "HTTP " + r.status; try { msg = (await r.json()).error || msg; } catch {} throw new Error(msg); }
         const name = ((r.headers.get("Content-Disposition") || "").match(/filename="([^"]+)"/) || [])[1] || "stella-export.txt";
         const url = URL.createObjectURL(await r.blob()), a = Object.assign(document.createElement("a"), { href: url, download: name });
@@ -28519,14 +28618,43 @@ def training_adapter_off():
     return training_status()
 
 
-# ---- Taking the training set elsewhere (0.56) -------------------------------------------------------------------
+# ---- Taking the training set elsewhere (0.56; tone pairs 0.57) -------------------------------------------------------------------
 # The same examples as files: chat-format JSONL (for other trainers), and plain text for Starseed, a model trained
 # from scratch (`python -m starseed prepare --source file --train-file stella-starseed-YYYYMMDD.txt`). Each chat
 # becomes "User: …" / "Stella: …" lines ending with Starseed's end-of-text marker. Same rules as training: private
 # chats, chats with other people and replies marked bad are never in it.
 STARSEED_EOT = "<|endoftext|>"
 STARSEED_NAMES = {"user": "User", "assistant": "Stella"}
-EXPORT_FORMATS = ("starseed", "chat")
+EXPORT_FORMATS = ("starseed", "chat", "pairs")
+
+
+def training_pairs(limit=2000):
+    """Tone pairs for preference training (DPO), 0.57: {"prompt": [...], "chosen", "rejected"}. Each comes from a
+    correction: the reply you said was wrong is "rejected", her answer after your correction is "chosen"."""
+    _learn_tables()
+    skip = _excluded_chats()
+    with CHATS.lock:
+        bad = {r[0] for r in CHATS.db.execute("SELECT msg_id FROM ratings WHERE rating < 0")}
+    out = []
+    for c in eval_cases():
+        if c["kind"] != "correction" or c["conv_id"] in skip or len(out) >= limit:
+            continue
+        msgs = _reply_messages(c["conv_id"])
+        i = next((k for k, m in enumerate(msgs) if m["id"] == c["msg_id"]), -1)
+        fixed = next((m for m in msgs[i + 1:] if m["role"] == "assistant"), None) if i >= 0 else None
+        if not fixed or fixed["id"] in bad:
+            continue
+        try:
+            _mode, hist, rejected = _exchange_before(c["conv_id"], c["msg_id"], turns=3)
+        except (ValueError, KeyError, sqlite3.Error):
+            continue
+        chosen = fixed["text"].strip()
+        if not hist or not chosen or chosen == rejected.strip():
+            continue
+        out.append({"prompt": [{"role": "system", "content": "You are Stella."}] +
+                    [{"role": h["role"], "content": str(h["content"])[:4000]} for h in hist],
+                    "chosen": chosen[:6000], "rejected": rejected.strip()[:6000]})
+    return out
 
 
 def starseed_text(examples):
@@ -28546,13 +28674,18 @@ def starseed_text(examples):
 def training_export(fmt="starseed", save=False):
     """{name, type, body (bytes), examples, path}. save=True also writes it to tools/trainer/exports/."""
     if fmt not in EXPORT_FORMATS:
-        raise ValueError("format is starseed or chat")
-    ex = training_examples(training_settings()["include_all"])
+        raise ValueError("format is starseed, chat or pairs")
     stamp = time.strftime("%Y%m%d")
+    if fmt == "pairs":
+        ex = training_pairs()
+        body = "".join(json.dumps(e, ensure_ascii=False) + "\n" for e in ex)
+        name, ctype = f"stella-pairs-{stamp}.jsonl", "application/x-ndjson"
+    else:
+        ex = training_examples(training_settings()["include_all"])
     if fmt == "chat":
         body = "".join(json.dumps(e, ensure_ascii=False) + "\n" for e in ex)
         name, ctype = f"stella-chat-{stamp}.jsonl", "application/x-ndjson"
-    else:
+    elif fmt == "starseed":
         body = starseed_text(ex)
         name, ctype = f"stella-starseed-{stamp}.txt", "text/plain; charset=utf-8"
     data, path = body.encode("utf-8"), ""
@@ -28567,7 +28700,7 @@ def training_export(fmt="starseed", save=False):
 
 
 def _training_routes(routes, cfg, chats):
-    @routes.add("GET", "/training/export")   # ?format=starseed|chat → a download
+    @routes.add("GET", "/training/export")   # ?format=starseed|chat|pairs → a download
     def get_training_export(self, path, m):
         fmt = (parse_qs(urlparse(self.path).query).get("format") or ["starseed"])[0]
         try:
@@ -30397,7 +30530,7 @@ def make_http_handler(cfg, chats):
 
     @routes.add("GET", "/personality")   # Settings → Stella → Personality (every device)
     def get_personality(self, path, m):
-        return self.send_json(200, {"text": personality(), "default": PERSONALITY_DEFAULT, "max": PERSONALITY_MAX})
+        return self.send_json(200, personality_payload())
 
     @routes.add("POST", "/personality")
     def post_personality(self, path, m):

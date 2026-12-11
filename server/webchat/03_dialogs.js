@@ -126,6 +126,35 @@ async function openTasks() {
   d.querySelector("#ladd").onclick = async () => { const n = d.querySelector("#ln").value.trim(), i = d.querySelector("#li").value.trim(); if (!n || !i) return;
     await api(`/lists/${encodeURIComponent(n)}`, { method: "POST", json: { items: [i] } }); again(); };
 }
+// 0.57: a few example exchanges that show how she talks (her tone only; they're never treated as facts)
+function openPersonaExamples(pers) {
+  const max = pers.examples_max || 6, chars = pers.example_chars || 300;
+  let rows = (pers.examples || []).map(e => ({ user: e.user, stella: e.stella }));
+  const d = dialog(`<h2>${icon("sparkle")}How she talks</h2>
+    <p class="sub">Up to ${max} short exchanges in the tone you want: soft-spoken, bold, playful… ${esc(NAME())} reads them as a sample of her manner on every device, not as things that happened.</p>
+    <div id="exRows"></div>
+    <div class="btns"><button class="ghost" id="exAdd">Add one</button><button id="exClose">Close</button><button class="primary" id="exSave">Save</button></div>`);
+  const box = d.querySelector("#exRows");
+  const draw = () => {
+    box.innerHTML = rows.map((r, i) => `<div class="row" style="display:block;margin-bottom:10px">
+      <textarea data-i="${i}" data-k="user" rows="2" maxlength="${chars}" placeholder="You say…">${esc(r.user)}</textarea>
+      <textarea data-i="${i}" data-k="stella" rows="2" maxlength="${chars}" placeholder="She answers…">${esc(r.stella)}</textarea>
+      <button class="ghost" data-del="${i}">Remove</button></div>`).join("") || "<p class='sub'>None yet.</p>";
+    d.querySelector("#exAdd").disabled = rows.length >= max;
+  };
+  draw();
+  box.oninput = e => { const t = e.target; if (t.dataset.k) rows[+t.dataset.i][t.dataset.k] = t.value; };
+  box.onclick = e => { const b = e.target.closest("[data-del]"); if (b) { rows.splice(+b.dataset.del, 1); draw(); } };
+  d.querySelector("#exAdd").onclick = () => { if (rows.length < max) { rows.push({ user: "", stella: "" }); draw(); } };
+  d.querySelector("#exClose").onclick = () => d.remove();
+  d.querySelector("#exSave").onclick = async () => {
+    try {
+      const r = await api("/personality", { method: "POST", json: { examples: rows.filter(x => x.user.trim() && x.stella.trim()) } });
+      pers.examples = r.examples; setPrompts(await api("/prompts")); d.remove(); notice(`Saved ${r.examples.length} example(s) for every device.`);
+    } catch (e) { alertBox(e.message); }
+  };
+}
+
 async function openSettings() {
   let gh = {}, pers = { text: "", default: "", max: 600 }, selfCheck = {}; try { gh = await api("/github"); } catch {}
   try { pers = await api("/personality"); } catch {}
@@ -134,6 +163,8 @@ async function openSettings() {
     <label class="sub">Assistant name (this browser)</label><input id="nm" value="${esc(NAME())}">
     <label class="sub" style="display:block;margin-top:10px">Personality (every device): describe her in your own words; empty = the default</label>
     <textarea id="pers" rows="3" maxlength="${pers.max || 600}" placeholder="${esc(pers.default || "")}">${esc(pers.text || "")}</textarea>
+    <div class="row" style="gap:8px;flex-wrap:wrap"><select id="persPreset" style="width:auto"><option value="">Start from a preset…</option>${(pers.presets || []).map(p => `<option value="${esc(p.id)}">${esc(p.name)}</option>`).join("")}</select>
+      <button class="ghost" id="persEx">Example exchanges (${(pers.examples || []).length})</button></div>
     <div class="btns" style="justify-content:flex-start;flex-wrap:wrap"><button class="ghost" id="skillsBtn">${icon("book")}Skills and lessons</button>
       <button class="ghost" id="deepBtn">${icon("brain")}Bigger brain</button><button class="ghost" id="evalBtn">${icon("check")}Test set</button>
       <button class="ghost" id="jobsBtn">${icon("clock")}Background jobs</button><button class="ghost" id="crewBtn">${icon("people")}Crew</button></div>
@@ -178,6 +209,8 @@ async function openSettings() {
     <button id="logout">${store.get("signedIn", null) ? "Sign out here" : "Forget the API key here"}</button>
     <div class="btns"><button id="close">Cancel</button><button class="primary" id="save">Save</button></div>`);
   d.querySelector("#close").onclick = () => d.remove();
+  d.querySelector("#persPreset").onchange = e => { const p = (pers.presets || []).find(x => x.id === e.target.value); if (p) d.querySelector("#pers").value = p.text; };
+  d.querySelector("#persEx").onclick = () => openPersonaExamples(pers);
   d.querySelector("#skillsBtn").onclick = () => { d.remove(); openSkills(); };
   d.querySelector("#deepBtn").onclick = () => { d.remove(); openDeep(); };
   d.querySelector("#evalBtn").onclick = () => { d.remove(); openEvals(); };

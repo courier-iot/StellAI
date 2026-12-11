@@ -224,6 +224,7 @@ fun SettingsScreen(onDone: () -> Unit, onOpenMemory: () -> Unit, onScan: () -> U
                     modifier = Modifier.fillMaxWidth(),
                 )
                 PersonalitySettings()
+                TrainingExportSettings()
                 Text(tr("Theme color"), style = MaterialTheme.typography.labelLarge)
                 FlowRow(
                     horizontalArrangement = Arrangement.spacedBy(14.dp),

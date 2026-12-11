@@ -339,6 +339,14 @@ object HubApi {
     fun savePersonality(serverUrl: String, apiKey: String, text: String): JSONObject =
         postJson(serverUrl, apiKey, "/personality", JSONObject().put("text", text))
 
+    /** Example exchanges that show her tone, 0.57: [{"user", "stella"}] (the text is kept as it is). */
+    fun savePersonalityExamples(serverUrl: String, apiKey: String, examples: JSONArray): JSONObject =
+        postJson(serverUrl, apiKey, "/personality", JSONObject().put("examples", examples))
+
+    /** Her training set as a file's text, 0.57. format: "starseed" (.txt), "chat" or "pairs" (.jsonl). */
+    fun trainingExport(serverUrl: String, apiKey: String, format: String): String =
+        execute(authed(serverUrl, apiKey, "/training/export?format=$format").get().build(), slow)
+
     /** Skills: Stella's how-to guides, built-in and the user's own ({name, description, source, triggers, body}). */
     fun skills(serverUrl: String, apiKey: String): JSONArray =
         getJson(serverUrl, apiKey, "/skills").optJSONArray("skills") ?: JSONArray()

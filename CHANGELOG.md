@@ -2,6 +2,20 @@
 
 Newest first. What's still open is in [TODO.md](TODO.md).
 
+## 0.57.0
+
+**Added**
+- **Personality presets:** in Settings → Personality (web chat and phone), pick a starting point and edit it: Warm explorer (the default), Soft-spoken and thoughtful, Bold and direct, Playful and upbeat, Patient mentor.
+- **How she talks:** up to 6 example exchanges in the tone you want. They're added to her instructions on every device as a sample of her manner, never as facts.
+- **Tone pairs:** a third training-set export, `format=pairs`, for preference training (DPO). Each correction becomes one pair: the reply you said was wrong is "rejected", and her answer after your correction is "chosen".
+- **Phone: Settings → Stella → Training data.** Saves the Starseed, chat or tone-pairs file to your phone.
+
+**Changed**
+- `GET /personality` also returns the presets and the examples. `POST /personality` takes `text`, `examples` or both, and keeps whichever one you leave out.
+
+**Removed**
+- Nothing.
+
 ## 0.56.0
 
 **Added**

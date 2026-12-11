@@ -733,7 +733,7 @@ def make_http_handler(cfg, chats):
 
     @routes.add("GET", "/personality")   # Settings → Stella → Personality (every device)
     def get_personality(self, path, m):
-        return self.send_json(200, {"text": personality(), "default": PERSONALITY_DEFAULT, "max": PERSONALITY_MAX})
+        return self.send_json(200, personality_payload())
 
     @routes.add("POST", "/personality")
     def post_personality(self, path, m):

@@ -219,6 +219,26 @@ check(st == 400, "a too-long personality is refused")
 call(port, "POST", "/personality", {"text": ""})
 check("space-explorer" in h.instructions_for("web"), "empty brings the default back")
 
+# 0.57: presets and example exchanges that show her tone
+st, r = call(port, "GET", "/personality")
+check(st == 200 and any(x["id"] == "soft" and x["text"] for x in r["presets"]) and r["examples"] == [],
+      "presets come with the personality, and there are no examples yet", r)
+ex = [{"user": "Is my wiring right?", "stella": "Almost. One thing to check: the ground goes to {pin} GND."}]
+st, r = call(port, "POST", "/personality", {"examples": ex})
+check(st == 200 and len(r["examples"]) == 1 and r["text"] == "", "examples are saved and the text is kept", r)
+st, p = call(port, "GET", "/prompts")
+wtext = p["instructions"]["web"]
+check("How you talk" in wtext and "One thing to check" in wtext and "{pin}" not in wtext and "(pin)" in wtext
+      and "How you talk" in p["instructions"]["phone"], "the examples reach her instructions on every device", wtext[-300:])
+st, r = call(port, "POST", "/personality", {"text": "Soft-spoken."})
+check(st == 200 and len(r["examples"]) == 1, "saving the text keeps the examples")
+st, r = call(port, "POST", "/personality", {"examples": [{"user": "hi", "stella": "x" * 400}]})
+check(st == 400, "a too-long example is refused")
+st, r = call(port, "POST", "/personality", {"examples": [{"user": "a", "stella": "b"}] * 7})
+check(st == 400, "too many examples are refused")
+call(port, "POST", "/personality", {"text": "", "examples": []})
+check("How you talk" not in h.instructions_for("web"), "no examples, no section")
+
 # memory learning: no near-copies
 check(h._same_fact("Uses an ESP32-S3 for most projects.", "Uses ESP32-S3 for most of their projects")
       and not h._same_fact("Has a dog named Max.", "Has a cat named Max."), "near-copies of a fact are spotted")
