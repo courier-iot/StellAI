@@ -127,6 +127,13 @@ This list is made by `python3 server/stellai_hub.py --list-routes`; the tests fa
 | POST | `/training/cancel` | API key |
 | POST | `/training/off` | API key |
 | GET | `/training/examples` | API key |
+| GET | `/packs` | API key |
+| POST | `/packs/([0-9a-f]{10})` | API key |
+| DELETE | `/packs/([0-9a-f]{10})` | API key |
+| POST | `/packs/import` | API key |
+| GET | `/character` | API key |
+| POST | `/character` | API key |
+| POST | `/character/graft` | API key |
 | GET | `/server/model-check` | API key |
 | GET | `/backups/offsite` | API key |
 | POST | `/backups/offsite` | API key |

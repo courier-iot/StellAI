@@ -79,7 +79,12 @@ data = [encode(r) for r in rows]
 for prm in model.parameters():          # the adapter's own weights train in float32 (steadier, and needed for float16)
     if prm.requires_grad:
         prm.data = prm.data.float()
-opt = torch.optim.AdamW([p for p in model.parameters() if p.requires_grad], lr=args["lr"])
+try:      # bitsandbytes' paged 8-bit AdamW (0.62): optimizer memory in 8 bits, paged to RAM when the card is full
+    import bitsandbytes as bnb
+    opt = bnb.optim.PagedAdamW8bit([p for p in model.parameters() if p.requires_grad], lr=args["lr"])
+    say(stage="loaded", text="optimizer: paged 8-bit AdamW (bitsandbytes)")
+except Exception:
+    opt = torch.optim.AdamW([p for p in model.parameters() if p.requires_grad], lr=args["lr"])
 scaler = torch.cuda.amp.GradScaler(enabled=dtype == torch.float16)   # float16 needs loss scaling to avoid underflow
 steps = math.ceil(len(data) * args["epochs"] / args["accum"])
 sched = torch.optim.lr_scheduler.LambdaLR(opt, lambda s: min(1.0, (s + 1) / 10) * max(0.0, 1 - s / max(1, steps)))
@@ -276,8 +281,10 @@ def training_status():
     ex = training_examples(s["include_all"])
     model_file = (SERVER_CONTROL.status().get("file") if SERVER_CONTROL else "") or ""
     conf = SERVER_CONTROL._read_conf() if SERVER_CONTROL and hasattr(SERVER_CONTROL, "_read_conf") else {}
-    adapter = {"file": os.path.basename(conf.get("LORA_FILE", "")), "for": conf.get("LORA_FOR", ""),
-               "active": bool(conf.get("LORA_FILE")) and conf.get("LORA_FOR") == os.path.basename(model_file)}
+    mine = [p for p in _packs() if p["kind"] == "personality" and p.get("model") == os.path.basename(model_file)
+            and p.get("on") and p.get("dose", 0) > 0]      # 0.62: her trained personality is a pack
+    adapter = {"file": os.path.basename(mine[-1]["file"]) if mine else "", "for": os.path.basename(model_file),
+               "active": bool(mine), "pack": mine[-1]["id"] if mine else ""}
     why_not = ""
     if not SERVER_CONTROL or not hasattr(SERVER_CONTROL, "_read_conf"):
         why_not = "training runs on Linux servers (the Windows app can't load an adapter yet)"
@@ -429,30 +436,6 @@ DEPS["trainer"] = {"label": "Personality trainer", "for": "training her personal
                    "install": install_trainer}
 
 
-def _set_adapter(lora_file, model_file):
-    """Writes the adapter into model.conf and restarts the model server with it (or without it: lora_file='')."""
-    conf = SERVER_CONTROL._read_conf()
-    conf.update(LORA_FILE=lora_file, LORA_FOR=os.path.basename(model_file) if lora_file else "")
-    with open(SERVER_CONTROL.conf + ".tmp", "w") as f:
-        for k, v in conf.items():
-            f.write(f'{k}="{v}"\n')
-    os.replace(SERVER_CONTROL.conf + ".tmp", SERVER_CONTROL.conf)
-    open(os.path.join(_llm_dir(), ".switch-model"), "w").close()
-    try:
-        with open(SERVER_CONTROL.pid_file) as f:
-            os.kill(int(f.read().strip()), 15)
-    except (OSError, ValueError):
-        pass
-
-
-def _lora_scale(scale):
-    """Turns the loaded adapter on (1) or off (0) without a restart (llama-server's /lora-adapters)."""
-    req = urllib.request.Request(LLAMA_URL.rstrip("/") + "/lora-adapters", method="POST",
-                                 data=json.dumps([{"id": 0, "scale": scale}]).encode(),
-                                 headers={"Content-Type": "application/json", "Authorization": f"Bearer {API_KEY}"})
-    urllib.request.urlopen(req, timeout=30).close()
-
-
 def _eval_ratio():
     r = run_evals("fast")
     if "error" in r or not r.get("total"):
@@ -566,18 +549,27 @@ def _train_job(job):
         if paused:
             _resume_model()
             paused = False
-        _set_adapter(gguf, model_path)
+        mname = os.path.basename(model_path)
+        prev = [p["id"] for p in _packs() if p["kind"] == "personality" and p.get("model") == mname and p.get("on")]
+        pk = pack_add(_keep_pack_file(gguf, "personality"), "personality", name=f"Trained personality {stamp}",
+                      model=mname, base=s["base"], rank=s["rank"], source="personality training",
+                      note=f"{len(ex)} examples" + (f", {job.get('pairs')} tone pairs" if job.get("pairs") else ""),
+                      reload=False)
+        _packs_set_on(prev, False)          # the new one takes over; the older ones stay, switched off
+        _reload_model()
         if not _wait_model(600):
             raise RuntimeError("her model didn't come back with the adapter")
         if before is not None:
             step("checking", "her test set with the adapter switched off, then on")
-            _lora_scale(0.0)
+            _apply_scales({pk["id"]: 0.0})
             off, _ = _eval_ratio()
-            _lora_scale(1.0)
+            _apply_scales()
             on, r = _eval_ratio()
             job.update(before=round(off, 3), after=round(on, 3))
             if on + 1e-9 < off:
-                _set_adapter("", model_path)
+                pack_delete(pk["id"], reload=False)
+                _packs_set_on(prev, True)
+                _reload_model()
                 raise RuntimeError(f"it did worse on her test set ({r['passed']}/{r['total']} vs {round(off * 100)}% "
                                    "without it), so it's set aside")
         step("done", f"her personality adapter is on ({len(ex)} examples)" +
@@ -619,7 +611,9 @@ def training_start():
 def training_adapter_off():
     if not SERVER_CONTROL or not hasattr(SERVER_CONTROL, "_read_conf"):
         raise ValueError("no adapter here")
-    _set_adapter("", SERVER_CONTROL._read_conf().get("MODEL_FILE", ""))
+    for p in _packs():
+        if p["kind"] == "personality" and p.get("on"):
+            pack_update(p["id"], {"on": False})
     timeline_add("training", "Turned her trained personality off")
     return training_status()
 

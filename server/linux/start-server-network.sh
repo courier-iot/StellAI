@@ -249,10 +249,25 @@ while true; do
   CRAM=""; [[ "${CACHE_RAM_MB:-}" =~ ^[0-9]+$ ]] && has_opt "--cache-ram" && CRAM="--cache-ram $CACHE_RAM_MB"
   # Saved chat memory: the hub saves the chat being left and restores the one you go back to
   SLOTS=""; has_opt "--slot-save-path" && { mkdir -p "$LLM_DIR/slots"; SLOTS="--slot-save-path $LLM_DIR/slots"; }
-  # Her trained personality (0.43): a LoRA adapter made for exactly this model file, loaded switched on
-  LORA=""
-  if [[ -n "${LORA_FILE:-}" && -s "${LORA_FILE:-}" && "${LORA_FOR:-}" == "$(basename "$MODEL_FILE")" ]] && has_opt "--lora"; then
-    LORA="--lora $LORA_FILE"
+  # Her packs (0.62): every adapter made for exactly this model file (packs.list, written by the hub), each at its own
+  # strength; an off pack loads at 0 so the hub can turn it on without a restart. The newest llama.cpp takes
+  # "--lora-scaled FILE:SCALE,FILE:SCALE", older builds one "--lora-scaled FILE SCALE" per pack.
+  LORA=()
+  if [[ -s "$LLM_DIR/packs.list" ]] && has_opt "--lora-scaled"; then
+    PK=()
+    while IFS=$'\t' read -r PM PS PF; do
+      [[ "$PM" == "$(basename "$MODEL_FILE")" && -s "$PF" && "$PS" =~ ^[0-9]+(\.[0-9]+)?$ ]] && PK+=("$PF:$PS")
+    done < "$LLM_DIR/packs.list"
+    if [[ ${#PK[@]} -gt 0 ]]; then
+      if grep -q "FNAME:SCALE" <<< "$LLAMA_HELP"; then
+        LORA=(--lora-scaled "$(IFS=,; echo "${PK[*]}")")
+      else
+        for x in "${PK[@]}"; do LORA+=(--lora-scaled "${x%:*}" "${x##*:}"); done
+      fi
+      echo "Her packs: ${#PK[@]}"
+    fi
+  elif [[ -n "${LORA_FILE:-}" && -s "${LORA_FILE:-}" && "${LORA_FOR:-}" == "$(basename "$MODEL_FILE")" ]] && has_opt "--lora"; then
+    LORA=(--lora "$LORA_FILE")      # 0.43–0.61: one adapter in model.conf (the hub turns it into a pack)
   fi
   # Two or more graphics cards: LLAMA_GPUS="0" in model.conf keeps Stella on card 0, leaving the others free
   # for 3D shape jobs and other tools. Empty = llama.cpp spreads her over every card.
@@ -266,7 +281,7 @@ while true; do
   echo "Loading Stella's model: ${MODEL_LABEL:-$(basename "$MODEL_FILE")}, conversation $((CTX / 1024))K, port $LLAMA_PORT"
   STARTED=$(date +%s)
   nice -n 2 "$LLM_DIR/llama.cpp/build/bin/llama-server" -m "$MODEL_FILE" -c "$CTX" \
-    -t "$THREADS" -tb $LOGICAL_CPUS $GPU_ARGS $FIT $VIS $IDLE $SPEC $CRAM $SLOTS $LORA -fa on \
+    -t "$THREADS" -tb $LOGICAL_CPUS $GPU_ARGS $FIT $VIS $IDLE $SPEC $CRAM $SLOTS ${LORA[@]+"${LORA[@]}"} -fa on \
     --reasoning-budget $TB --reasoning-budget-message "I have thought enough; time to answer." \
     --cache-type-k q8_0 --cache-type-v q8_0 --jinja --api-key "$KEY" --host 0.0.0.0 --port $LLAMA_PORT &
   LLAMA_PID=$!

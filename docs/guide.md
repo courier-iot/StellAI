@@ -552,6 +552,26 @@ What the install does: It downloads the newest Starseed release (with its checks
 - **Which card**: the settings list every card with the biggest model it can train (roughly 0.6 GB per billion parameters plus 3 GB). A card her model isn't using, with room, trains while she keeps answering (two cards: keep her on one with `LLAMA_GPUS="0"` in model.conf); otherwise her model pauses on its own card. Newer cards (RTX 30xx, A-series and up) train in bfloat16, older ones (Tesla T4, RTX 20xx, GTX 16xx) in float16 with loss scaling; cards older than compute capability 6.0 can't do 4-bit training, and a model too big for the card is refused with the size that would fit. With a test set, it's checked with the adapter off and on and **kept only if it does at least as well**. "Turn it off" goes back to her plain model.
 - **Take the set elsewhere:** Settings → Personality training → *For Starseed (.txt)*, *Chat format (.jsonl)* or *Tone pairs (.jsonl)* downloads the same examples (on the phone: Settings → Stella → Training data). Tone pairs come from your corrections: what she said first is "rejected", her corrected answer "chosen". The Starseed file has each chat as `User:` / `Stella:` lines ending with `<|endoftext|>`, ready for `python -m starseed prepare --source file --train-file stella-starseed-YYYYMMDD.txt`. `POST /training/export` with `{"format": "starseed"}` saves it on the server instead, in `tools/trainer/exports/`, for a Starseed copy running there. The same rules apply: private chats, chats with other people and replies marked bad are left out.
 
+## Packs: everything she wears (0.62)
+
+- **A pack** is a small file of changes on top of her model (a LoRA adapter): her trained personality, her character graft, or a skill from someone else's fine-tune. Settings → Personality training → **Packs** lists them, each with an on/off switch and a **strength** (0 is off, 1 is as trained, up to 2). Changing a strength takes effect straight away, without restarting her; adding or deleting a pack reloads her model once.
+- Every pack for the model she's running is loaded together, each at its own strength (the hub writes `packs.list` in the model's folder; the launcher passes it to llama.cpp). A pack only fits the model it was made for: one made for a different model shows as "made for …" and stays unloaded until you switch back.
+- Each new personality training run adds a pack and switches the older one off (kept, so you can switch back). The adapter from 0.61 and older becomes a pack by itself.
+- **Memory:** both trainers now use bitsandbytes' **paged 8-bit AdamW** optimizer, on top of 4-bit loading, so a 16 GB card trains bigger models; if it can't load, they fall back to the normal optimizer.
+
+## Her character graft (0.62)
+
+- Settings → Personality training → **Character graft** puts who she is into the model itself, not just her instructions (the idea comes from wassname's *constitutional_grafting*, after Nutter et al.).
+- **How:** you write her **character sheet**. Her own model writes documents about her from it (diary entries, stories, notes, letters) and answers questions in character (yours from past chats, and everyday ones); weak or off-character ones are dropped. Two packs are trained on the **Base** version of her model (like `Qwen/Qwen3-8B-Base`, before chat training): **who she is** from the documents, then **how she talks** from the answers, on top of the first. A spectral penalty keeps each change small. Both are added onto the model she runs, so she keeps what chat training taught it (instructions, tools, reasoning).
+- **Compressed** (the idea comes from GraftLLM's SkillPacks): each layer keeps only as much of the change as it needs, attention layers more tightly than feed-forward ones; packs usually end up a third to a half of their size.
+- **Checked:** with a test set (3+ cases), the strengths are tried from strong to gentle and the strongest one that doesn't do worse than without the graft is kept. If every setting does worse, both packs are kept but switched off. The result shows three sample replies.
+- Needs the personality trainer and a Linux server with an NVIDIA card, like personality training. Roughly 1–2 hours on a 16 GB card: writing the material uses her model (she keeps answering); training may pause her.
+
+## Packs from fine-tunes (MergeKit, 0.62)
+
+- Someone fine-tuned the same model she runs and shared it on Hugging Face? Packs → **Import from a fine-tune…** works out what they changed (MergeKit's `mergekit-extract-lora`, LGPL-3.0, run as its own program) and makes it a pack. It starts switched off at half strength, so you can try it.
+- Install MergeKit from the Setup checklist (about 3 GB). Both models download once; it runs on the processor, so a big model takes a while. The model it was made from should be the one she runs, or the pack won't fit.
+
 ## Model switches are checked
 
 - With a test set (3+ cases from thumbs up/down and corrections), switching models runs the test set on the new model and **switches back by itself** if it scores clearly worse (more than 10 points); an alert says what happened either way.

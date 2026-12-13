@@ -2,6 +2,24 @@
 
 Newest first. What's still open is in [TODO.md](TODO.md).
 
+## 0.62.0
+
+**Added**
+- **Packs:** every adapter she wears is now a pack with its own on/off switch and strength (0 to 2), changed live without restarting her (llama-server's `/lora-adapters`). Several packs load at once; a pack only loads with the model it was made for. Settings → Personality training → Packs. API: `GET /packs`, `POST`/`DELETE /packs/<id>`.
+- **Character graft** (idea: wassname's constitutional_grafting): from her character sheet, her own model writes documents and in-character answers; two packs ("who she is", "how she talks") are trained on the *Base* version of her model with a spectral penalty and added onto the one she runs. Her test set picks the strongest strength that doesn't make her worse. Settings → Personality training → Character graft. API: `GET`/`POST /character`, `POST /character/graft`.
+- **Pack compression** (idea: GraftLLM's SkillPacks): each layer keeps only the rank it needs, attention layers more tightly than feed-forward ones (with a fallback to the uncompressed pack).
+- **MergeKit** (Setup checklist): Packs → Import from a fine-tune turns a fine-tuned model on Hugging Face into a pack (`mergekit-extract-lora`, its own environment). API: `POST /packs/import`.
+- **bitsandbytes' paged 8-bit AdamW** in both trainers (on top of 4-bit loading), with a fallback.
+- Tests: `test_packs_and_graft` (packs, strengths, migration, compression math, the graft's scripts and gates, MergeKit checks, the launcher in both llama.cpp syntaxes).
+
+**Removed**
+- The single adapter in `model.conf` (`LORA_FILE`): it becomes a pack by itself on the first start.
+
+**Changed**
+- Each personality training run adds a pack and switches the previous one off (it's kept); "Turn it off" switches personality packs off.
+- The Linux launcher loads every pack for the running model from `packs.list`, in the newest llama.cpp's `--lora-scaled FILE:SCALE,…` form or the older one.
+- GitHub Actions: checkout v5 and setup-python v6 (no more Node 20 warnings).
+
 ## 0.61.1
 
 **Changed**

@@ -13,6 +13,8 @@ SETTINGS_IN_BACKUP = ("personality.json", "memory-settings.json", "self-check.js
                       "offsite.json", "training.json", "sites.json", "starseed.json", "devices.json", "services.json", "immich.json",
                       "proxmox.json", "ntfy.json", "chat-bridges.json", "paperless-dates.json", "release-key.json",
                       "speed-tests.json", "backup.json", "crew.json",
+                      # 0.62: her packs and character sheet (the pack files themselves are large and stay on the server)
+                      "packs.json", "character.json",
                       # sign-ins: copied still encrypted, so they come back on this server (elsewhere: set them again)
                       "accounts.json")
 

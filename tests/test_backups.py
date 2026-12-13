@@ -19,6 +19,7 @@ ELSEWHERE = {  # .json names in the code that aren't files in the data folder
     "history.json", "refs.json", "library.json", "generator.json",   # inside the 3D / CAD / PCB workspaces
     "job.json",                                                 # each crew job's own folder (crew/<id>/)
     "secrets.json",                                             # only an ending matched in the code (…-secrets.json)
+    "adapter_config.json",                                      # inside a training run's adapter folder (0.62)
 }
 names = set()
 for f in glob.glob(os.path.join(ROOT, "server", "hub", "*.py")):

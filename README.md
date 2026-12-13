@@ -44,6 +44,10 @@ Android phone.
 Your projects, preferences and routines, shared across every device. She suggests what to remember, and you
 decide.
 
+**✨ Grow her own character**
+Train her personality from your thumbs-ups and corrections, graft who she is into the model itself, and wear
+packs (yours or from fine-tunes on Hugging Face), each at its own strength.
+
 **💬 Chat everywhere**
 Phone app, web chat, Windows app, avatar screens. Same chats, synced live. Search everything you've ever
 talked about, by words or by meaning.
