@@ -287,16 +287,31 @@ def fake_install(task=None):
 
 
 h.DEPS["starseed"]["install"] = fake_install
+# uv (which makes Starseed's Python) is faked too: whether this computer has it mustn't matter (GitHub's doesn't)
+real_uv = dict(h.DEPS["uv"])
+uv_state = {"have": False}
+
+
+def fake_uv_install(task=None):
+    calls.append("uv")
+    uv_state["have"] = True
+    return "uv (test)"
+
+
+h.DEPS["uv"]["check"] = lambda: (uv_state["have"], "uv (test)")
+h.DEPS["uv"]["install"] = fake_uv_install
 st, r = call(port, "POST", "/starseed/install", {"by": "test"})
 check(st == 200 and r["task"] and r["task"]["state"] == "running", "an update starts straight away", r)
 st, r2 = call(port, "POST", "/starseed/install", {})
-check(st == 200 and len(calls) <= 1, "pressing it twice doesn't start two installs")
+check(st == 200 and calls.count(1) <= 1, "pressing it twice doesn't start two installs", calls)
 for _ in range(50):
     r = call(port, "GET", "/starseed/install")[1]
     if r["task"] and r["task"]["state"] != "running":
         break
     time.sleep(0.1)
 check(r["installed"] == "0.7.0" and not r["update"] and r["task"]["state"] == "done", "and finishes", r)
+check(calls[:2] == ["uv", 1], "uv is installed first when it's missing", calls)
+calls[:] = [c for c in calls if c != "uv"]
 st, r = call(port, "POST", "/starseed/install", {}, key=sk)
 check(st == 403, "Starseed's own service key can't start installs", st)
 marker = os.path.join(h.MOVE["base"], h.STARSEED_MARKER)
@@ -306,6 +321,7 @@ h._starseed_marker_check()
 time.sleep(0.6)
 check(not os.path.exists(marker) and len(calls) == n + 1, "the setup's note installs Starseed once StellAI runs")
 h.DEPS["starseed"]["install"] = real_install
+h.DEPS["uv"].update(real_uv)
 ov = call(port, "GET", "/admin/overview")[1]
 check(ov["services"]["starseed"]["install"]["installed"] == "0.7.0", "the admin page shows Starseed's install")
 gh.shutdown()

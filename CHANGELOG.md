@@ -2,6 +2,11 @@
 
 Newest first. What's still open is in [TODO.md](TODO.md).
 
+## 0.61.1
+
+**Changed**
+- **Tests:** the Starseed install test brings its own pretend copy of uv (the tool that makes Starseed's Python), so it passes on computers without uv, like GitHub's. It now also checks that uv is installed first when it's missing.
+
 ## 0.61.0
 
 **Added**
