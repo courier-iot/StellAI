@@ -37,10 +37,6 @@ def save_arm_vision(link_id, **changes):
     return arm_vision(link_id)
 
 
-def _arm_link(name=""):
-    return find_device(name, "arm")
-
-
 def _joints_now(link):
     link.send("state", timeout=3)
     pos = (link.state or {}).get("joints") or {}

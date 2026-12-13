@@ -396,11 +396,6 @@ def training_plan(base=""):
     return plan
 
 
-def shutil_which(name):
-    import shutil
-    return shutil.which(name)
-
-
 def install_trainer(task=None):
     if not trainer_python():
         uv = uv_exe() or install_uv(task)
@@ -441,6 +436,33 @@ def _eval_ratio():
     if "error" in r or not r.get("total"):
         raise RuntimeError(r.get("error") or "the test set is empty")
     return r["passed"] / r["total"], r
+
+
+def _pump_trainer(cmd, env, cwd, job, paused, on_event):
+    """Runs a trainer to the end, handing each JSON progress line to on_event, and keeps a paused model paused (the
+    launcher gives up a pause after 40 quiet minutes). Stops it if the job is cancelled. (return code, last lines)."""
+    p = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, env=env, cwd=cwd)
+    TRAIN["proc"] = p
+    tail, last_touch = [], 0
+    for line in p.stdout:
+        tail = (tail + [line.rstrip()])[-30:]
+        if paused and time.time() - last_touch > 60:
+            last_touch = time.time()
+            try:
+                os.utime(os.path.join(_llm_dir(), ".pause-model"))
+            except OSError:
+                pass
+        if line.startswith("{"):
+            try:
+                ev = json.loads(line)
+            except ValueError:
+                continue
+            on_event(ev)
+        if job.get("cancel"):
+            p.terminate()
+    p.wait()
+    TRAIN["proc"] = None
+    return p.returncode, tail
 
 
 def _train_job(job):
@@ -497,35 +519,18 @@ def _train_job(job):
                    CUDA_VISIBLE_DEVICES=str(plan["gpu"]))      # the trainer only sees the card chosen for it
         def run_trainer(py, args):
             """Runs the trainer to the end. (return code, last lines, whether the model had loaded)."""
-            p = subprocess.Popen([py, script, json.dumps(args)], stdout=subprocess.PIPE,
-                                 stderr=subprocess.STDOUT, text=True, env=env, cwd=out_dir)
-            TRAIN["proc"] = p
-            tail, loaded, last_touch = [], False, 0
-            for line in p.stdout:
-                tail = (tail + [line.rstrip()])[-30:]
-                if paused and time.time() - last_touch > 60:   # the launcher gives up a pause after 40 quiet minutes
-                    last_touch = time.time()
-                    try:
-                        os.utime(os.path.join(_llm_dir(), ".pause-model"))
-                    except OSError:
-                        pass
-                if line.startswith("{"):
-                    try:
-                        ev = json.loads(line)
-                    except ValueError:
-                        continue
-                    if ev.get("stage") == "loaded":
-                        loaded = True
-                    if ev.get("stage") == "training":
-                        job.update(stage="training", text=f"training: step {ev['step']} of {ev['steps']}",
-                                   progress=ev["step"] / max(1, ev["steps"]), loss=ev.get("loss"))
-                    elif ev.get("text"):
-                        step(ev.get("stage", "training"), ev["text"])
-                if job.get("cancel"):
-                    p.terminate()
-            p.wait()
-            TRAIN["proc"] = None
-            return p.returncode, tail, loaded
+            loaded = []
+
+            def on(ev):
+                if ev.get("stage") == "loaded":
+                    loaded.append(1)
+                if ev.get("stage") == "training":
+                    job.update(stage="training", text=f"training: step {ev['step']} of {ev['steps']}",
+                               progress=ev["step"] / max(1, ev["steps"]), loss=ev.get("loss"))
+                elif ev.get("text"):
+                    step(ev.get("stage", "training"), ev["text"])
+            code, tail = _pump_trainer([py, script, json.dumps(args)], env, out_dir, job, paused, on)
+            return code, tail, bool(loaded)
 
         code, tail, loaded = run_trainer(py, args)
         if code != 0 and not job.get("cancel") and engine == "unsloth" and not loaded and trainer_python():
@@ -599,13 +604,7 @@ def training_start():
     if st["examples"] < TRAIN_MIN_EXAMPLES:
         raise ValueError(f"only {st['examples']} examples so far; at least {TRAIN_MIN_EXAMPLES} are needed (thumbs up on "
                          "replies you like, and corrections)")
-    with TRAIN["lock"]:
-        if TRAIN["job"] and not TRAIN["job"].get("finished"):
-            raise ValueError("a training run is already going")
-        job = {"id": uuid.uuid4().hex[:8], "started": _now_ms(), "stage": "starting", "text": "starting"}
-        TRAIN["job"] = job
-    threading.Thread(target=_train_job, args=(job,), daemon=True, name="training").start()
-    return job
+    return _start_train_job("personality", _train_job)
 
 
 def training_adapter_off():

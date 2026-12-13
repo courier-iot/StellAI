@@ -2,6 +2,17 @@
 
 Newest first. What's still open is in [TODO.md](TODO.md).
 
+## 0.62.1
+
+**Removed**
+- Two functions nothing used (`_arm_link`, `shutil_which`).
+
+**Changed**
+- **One trainer runner** (`_pump_trainer`) for personality training, the character graft and MergeKit imports, instead of three copies of the same loop; one job starter for all three.
+- **Jobs:** saving a job's result is one helper instead of four copies.
+- **Devices:** the arm tool and the device tool share find/pick/place/stop instead of each having a copy.
+- No change in behaviour; all 43 test files pass.
+
 ## 0.62.0
 
 **Added**

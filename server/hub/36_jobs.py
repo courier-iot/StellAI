@@ -284,6 +284,17 @@ def _job_chat(job):
     return cid
 
 
+def _job_record(job_id, result, ran=True, **extra):
+    """Saves a job's last result (and switches a one-time job off once it has really run)."""
+    items = jobs_list()
+    for j in items:
+        if j["id"] == job_id:
+            j.update(last_run=int(time.time() * 1000), last_result=result, **extra)
+            if ran and j.get("repeat") == "once":
+                j["enabled"] = False
+    _jobs_save(items)
+
+
 def run_job(jid, name="Stella", why=""):
     """Runs one job now (in this thread). Returns its result text."""
     items = jobs_list()
@@ -300,11 +311,7 @@ def run_job(jid, name="Stella", why=""):
         except Exception as e:   # noqa: BLE001
             seen, said, jpeg = False, "couldn't look: " + str(e)[:150], None
         if not seen:
-            items = jobs_list()
-            for j in items:
-                if j["id"] == job["id"]:
-                    j.update(last_run=int(time.time() * 1000), last_result="looked: " + said[:160])
-            _jobs_save(items)
+            _job_record(job["id"], "looked: " + said[:160], ran=False)
             JOBS["running"].discard(job["id"])
             return "looked: " + said
         why = (why + "; " if why else "") + said
@@ -317,13 +324,7 @@ def run_job(jid, name="Stella", why=""):
             except Exception as e:   # noqa: BLE001
                 result = "✗ " + str(e)[:200]
                 alert_add(f"{job['name']} didn't start", str(e)[:300], kind="job")
-            items = jobs_list()
-            for j in items:
-                if j["id"] == job["id"]:
-                    j.update(last_run=int(time.time() * 1000), last_result=result)
-                    if j.get("repeat") == "once":
-                        j["enabled"] = False
-            _jobs_save(items)
+            _job_record(job["id"], result)
             return result
         finally:
             JOBS["running"].discard(job["id"])
@@ -334,13 +335,7 @@ def run_job(jid, name="Stella", why=""):
             except Exception as e:   # noqa: BLE001
                 result = "✗ " + str(e)[:200]
                 alert_add(f"{job['name']} didn't work", str(e)[:300], kind="job")
-            items = jobs_list()
-            for j in items:
-                if j["id"] == job["id"]:
-                    j.update(last_run=int(time.time() * 1000), last_result=result)
-                    if j.get("repeat") == "once":
-                        j["enabled"] = False
-            _jobs_save(items)
+            _job_record(job["id"], result)
             return result
         finally:
             JOBS["running"].discard(job["id"])
@@ -358,13 +353,7 @@ def run_job(jid, name="Stella", why=""):
                     lambda ev: errors.append(ev.get("error")) if ev.get("type") == "done" and ev.get("error") else None)
         reply = next((m["text"] for m in reversed(_reply_messages(cid)) if m["role"] == "assistant"), "")
         result = ("✗ " + errors[0]) if errors else (reply.strip().splitlines() or [""])[0][:200]
-        items = jobs_list()
-        for j in items:
-            if j["id"] == job["id"]:
-                j.update(last_run=int(time.time() * 1000), last_result=result, conv_id=cid)
-                if j.get("repeat") == "once":
-                    j["enabled"] = False
-        _jobs_save(items)
+        _job_record(job["id"], result, conv_id=cid)
         if job.get("notify", True):
             try:
                 CHATS.add_reminder(f"{job['name']} is ready" + (": couldn't finish" if errors else ""),

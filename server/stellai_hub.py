@@ -13307,15 +13307,20 @@ def tool_arm(args):
     if action in ("grip", "open", "close"):
         v = args.get("value") if action == "grip" else action
         return arm_grip(link, "close" if v is None and action == "grip" else v), f"{name}: gripper {action}"
-    if action in ("find", "pick", "place"):
-        what = " ".join(str(args.get("what") or "").split())[:80]
-        if not what:
-            raise ValueError("what should I look for?")
-        return {"find": arm_find, "pick": arm_pick, "place": arm_place}[action](link, what)
+    if action in ("find", "pick", "place", "stop"):
+        return _seeing_or_stop(link, action, args)
+    raise ValueError("action: state, move, pose, home, save_pose, grip, open, close, find, pick, place, stop")
+
+
+def _seeing_or_stop(link, action, args):
+    """find / pick / place (with the arm's camera) and stop: the same for the arm tool and the device tool."""
     if action == "stop":
         estop("Stella")
         return {"stopped": True, "note": "Only a person can release the stop."}, "Stopped every device"
-    raise ValueError("action: state, move, pose, home, save_pose, grip, open, close, find, pick, place, stop")
+    what = " ".join(str(args.get("what") or "").split())[:80]
+    if not what:
+        raise ValueError("what should I look for?")
+    return {"find": arm_find, "pick": arm_pick, "place": arm_place}[action](link, what)
 
 
 def tool_device(args):
@@ -13344,14 +13349,8 @@ def tool_device(args):
         r = link.send("action", timeout=10, name=a["name"], params={k: params[k] for k in params if k in a["params"]})
         timeline_add("device", f"{link.info['name']}: {a['name']}", json.dumps(params)[:200])
         return {k: v for k, v in r.items() if k not in ("id",)}, f"{link.info['name']}: {a['name']}"
-    if action in ("find", "pick", "place"):
-        what = " ".join(str(args.get("what") or "").split())[:80]
-        if not what:
-            raise ValueError("what should I look for?")
-        return {"find": arm_find, "pick": arm_pick, "place": arm_place}[action](link, what)
-    if action == "stop":
-        estop("Stella")
-        return {"stopped": True, "note": "Only a person can release the stop."}, "Stopped every device"
+    if action in ("find", "pick", "place", "stop"):
+        return _seeing_or_stop(link, action, args)
     raise ValueError("action: list, state, run, stop")
 
 
@@ -13578,10 +13577,6 @@ def save_arm_vision(link_id, **changes):
             v[key] = val
     save_devices_settings(s)
     return arm_vision(link_id)
-
-
-def _arm_link(name=""):
-    return find_device(name, "arm")
 
 
 def _joints_now(link):
@@ -16626,6 +16621,17 @@ def _job_chat(job):
     return cid
 
 
+def _job_record(job_id, result, ran=True, **extra):
+    """Saves a job's last result (and switches a one-time job off once it has really run)."""
+    items = jobs_list()
+    for j in items:
+        if j["id"] == job_id:
+            j.update(last_run=int(time.time() * 1000), last_result=result, **extra)
+            if ran and j.get("repeat") == "once":
+                j["enabled"] = False
+    _jobs_save(items)
+
+
 def run_job(jid, name="Stella", why=""):
     """Runs one job now (in this thread). Returns its result text."""
     items = jobs_list()
@@ -16642,11 +16648,7 @@ def run_job(jid, name="Stella", why=""):
         except Exception as e:   # noqa: BLE001
             seen, said, jpeg = False, "couldn't look: " + str(e)[:150], None
         if not seen:
-            items = jobs_list()
-            for j in items:
-                if j["id"] == job["id"]:
-                    j.update(last_run=int(time.time() * 1000), last_result="looked: " + said[:160])
-            _jobs_save(items)
+            _job_record(job["id"], "looked: " + said[:160], ran=False)
             JOBS["running"].discard(job["id"])
             return "looked: " + said
         why = (why + "; " if why else "") + said
@@ -16659,13 +16661,7 @@ def run_job(jid, name="Stella", why=""):
             except Exception as e:   # noqa: BLE001
                 result = "✗ " + str(e)[:200]
                 alert_add(f"{job['name']} didn't start", str(e)[:300], kind="job")
-            items = jobs_list()
-            for j in items:
-                if j["id"] == job["id"]:
-                    j.update(last_run=int(time.time() * 1000), last_result=result)
-                    if j.get("repeat") == "once":
-                        j["enabled"] = False
-            _jobs_save(items)
+            _job_record(job["id"], result)
             return result
         finally:
             JOBS["running"].discard(job["id"])
@@ -16676,13 +16672,7 @@ def run_job(jid, name="Stella", why=""):
             except Exception as e:   # noqa: BLE001
                 result = "✗ " + str(e)[:200]
                 alert_add(f"{job['name']} didn't work", str(e)[:300], kind="job")
-            items = jobs_list()
-            for j in items:
-                if j["id"] == job["id"]:
-                    j.update(last_run=int(time.time() * 1000), last_result=result)
-                    if j.get("repeat") == "once":
-                        j["enabled"] = False
-            _jobs_save(items)
+            _job_record(job["id"], result)
             return result
         finally:
             JOBS["running"].discard(job["id"])
@@ -16700,13 +16690,7 @@ def run_job(jid, name="Stella", why=""):
                     lambda ev: errors.append(ev.get("error")) if ev.get("type") == "done" and ev.get("error") else None)
         reply = next((m["text"] for m in reversed(_reply_messages(cid)) if m["role"] == "assistant"), "")
         result = ("✗ " + errors[0]) if errors else (reply.strip().splitlines() or [""])[0][:200]
-        items = jobs_list()
-        for j in items:
-            if j["id"] == job["id"]:
-                j.update(last_run=int(time.time() * 1000), last_result=result, conv_id=cid)
-                if j.get("repeat") == "once":
-                    j["enabled"] = False
-        _jobs_save(items)
+        _job_record(job["id"], result, conv_id=cid)
         if job.get("notify", True):
             try:
                 CHATS.add_reminder(f"{job['name']} is ready" + (": couldn't finish" if errors else ""),
@@ -28820,11 +28804,6 @@ def training_plan(base=""):
     return plan
 
 
-def shutil_which(name):
-    import shutil
-    return shutil.which(name)
-
-
 def install_trainer(task=None):
     if not trainer_python():
         uv = uv_exe() or install_uv(task)
@@ -28865,6 +28844,33 @@ def _eval_ratio():
     if "error" in r or not r.get("total"):
         raise RuntimeError(r.get("error") or "the test set is empty")
     return r["passed"] / r["total"], r
+
+
+def _pump_trainer(cmd, env, cwd, job, paused, on_event):
+    """Runs a trainer to the end, handing each JSON progress line to on_event, and keeps a paused model paused (the
+    launcher gives up a pause after 40 quiet minutes). Stops it if the job is cancelled. (return code, last lines)."""
+    p = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, env=env, cwd=cwd)
+    TRAIN["proc"] = p
+    tail, last_touch = [], 0
+    for line in p.stdout:
+        tail = (tail + [line.rstrip()])[-30:]
+        if paused and time.time() - last_touch > 60:
+            last_touch = time.time()
+            try:
+                os.utime(os.path.join(_llm_dir(), ".pause-model"))
+            except OSError:
+                pass
+        if line.startswith("{"):
+            try:
+                ev = json.loads(line)
+            except ValueError:
+                continue
+            on_event(ev)
+        if job.get("cancel"):
+            p.terminate()
+    p.wait()
+    TRAIN["proc"] = None
+    return p.returncode, tail
 
 
 def _train_job(job):
@@ -28921,35 +28927,18 @@ def _train_job(job):
                    CUDA_VISIBLE_DEVICES=str(plan["gpu"]))      # the trainer only sees the card chosen for it
         def run_trainer(py, args):
             """Runs the trainer to the end. (return code, last lines, whether the model had loaded)."""
-            p = subprocess.Popen([py, script, json.dumps(args)], stdout=subprocess.PIPE,
-                                 stderr=subprocess.STDOUT, text=True, env=env, cwd=out_dir)
-            TRAIN["proc"] = p
-            tail, loaded, last_touch = [], False, 0
-            for line in p.stdout:
-                tail = (tail + [line.rstrip()])[-30:]
-                if paused and time.time() - last_touch > 60:   # the launcher gives up a pause after 40 quiet minutes
-                    last_touch = time.time()
-                    try:
-                        os.utime(os.path.join(_llm_dir(), ".pause-model"))
-                    except OSError:
-                        pass
-                if line.startswith("{"):
-                    try:
-                        ev = json.loads(line)
-                    except ValueError:
-                        continue
-                    if ev.get("stage") == "loaded":
-                        loaded = True
-                    if ev.get("stage") == "training":
-                        job.update(stage="training", text=f"training: step {ev['step']} of {ev['steps']}",
-                                   progress=ev["step"] / max(1, ev["steps"]), loss=ev.get("loss"))
-                    elif ev.get("text"):
-                        step(ev.get("stage", "training"), ev["text"])
-                if job.get("cancel"):
-                    p.terminate()
-            p.wait()
-            TRAIN["proc"] = None
-            return p.returncode, tail, loaded
+            loaded = []
+
+            def on(ev):
+                if ev.get("stage") == "loaded":
+                    loaded.append(1)
+                if ev.get("stage") == "training":
+                    job.update(stage="training", text=f"training: step {ev['step']} of {ev['steps']}",
+                               progress=ev["step"] / max(1, ev["steps"]), loss=ev.get("loss"))
+                elif ev.get("text"):
+                    step(ev.get("stage", "training"), ev["text"])
+            code, tail = _pump_trainer([py, script, json.dumps(args)], env, out_dir, job, paused, on)
+            return code, tail, bool(loaded)
 
         code, tail, loaded = run_trainer(py, args)
         if code != 0 and not job.get("cancel") and engine == "unsloth" and not loaded and trainer_python():
@@ -29023,13 +29012,7 @@ def training_start():
     if st["examples"] < TRAIN_MIN_EXAMPLES:
         raise ValueError(f"only {st['examples']} examples so far; at least {TRAIN_MIN_EXAMPLES} are needed (thumbs up on "
                          "replies you like, and corrections)")
-    with TRAIN["lock"]:
-        if TRAIN["job"] and not TRAIN["job"].get("finished"):
-            raise ValueError("a training run is already going")
-        job = {"id": uuid.uuid4().hex[:8], "started": _now_ms(), "stage": "starting", "text": "starting"}
-        TRAIN["job"] = job
-    threading.Thread(target=_train_job, args=(job,), daemon=True, name="training").start()
-    return job
+    return _start_train_job("personality", _train_job)
 
 
 def training_adapter_off():
@@ -29826,37 +29809,20 @@ def _graft_job(job):
                 "spectral": c["spectral"], "energy_attn": 0.90, "energy_mlp": 0.95}
         env = dict(os.environ, HF_HOME=training_dir("hf-cache"), PYTHONUNBUFFERED="1", TOKENIZERS_PARALLELISM="false",
                    CUDA_VISIBLE_DEVICES=str(plan["gpu"]))
-        p = subprocess.Popen([trainer_python(), script, json.dumps(args)], stdout=subprocess.PIPE,
-                             stderr=subprocess.STDOUT, text=True, env=env, cwd=out_dir)
-        TRAIN["proc"] = p
-        tail, packed, last_touch = [], {}, 0
-        for line in p.stdout:
-            tail = (tail + [line.rstrip()])[-30:]
-            if paused and time.time() - last_touch > 60:
-                last_touch = time.time()
-                try:
-                    os.utime(os.path.join(_llm_dir(), ".pause-model"))
-                except OSError:
-                    pass
-            if line.startswith("{"):
-                try:
-                    ev = json.loads(line)
-                except ValueError:
-                    continue
-                if ev.get("stage") == "training":
-                    half = 0 if ev.get("part") == "who she is" else 1
-                    job.update(stage="training", text=f"training {ev['part']}: step {ev['step']} of {ev['steps']}",
-                               progress=0.4 + 0.2 * half + 0.2 * ev["step"] / max(1, ev["steps"]), loss=ev.get("loss"))
-                elif ev.get("stage") == "saved":
-                    packed = ev.get("packed") or {}
-                elif ev.get("text"):
-                    step(ev.get("stage", "training"), ev["text"])
-            if job.get("cancel"):
-                p.terminate()
-        p.wait()
-        TRAIN["proc"] = None
+        packed = {}
+
+        def on(ev):
+            if ev.get("stage") == "training":
+                half = 0 if ev.get("part") == "who she is" else 1
+                job.update(stage="training", text=f"training {ev['part']}: step {ev['step']} of {ev['steps']}",
+                           progress=0.4 + 0.2 * half + 0.2 * ev["step"] / max(1, ev["steps"]), loss=ev.get("loss"))
+            elif ev.get("stage") == "saved":
+                packed.update(ev.get("packed") or {})
+            elif ev.get("text"):
+                step(ev.get("stage", "training"), ev["text"])
+        code, tail = _pump_trainer([trainer_python(), script, json.dumps(args)], env, out_dir, job, paused, on)
         cancelled()
-        if p.returncode != 0:
+        if code != 0:
             raise RuntimeError("the trainer stopped: " + " | ".join(tail[-4:])[:600])
         step("converting", "turning both packs into llama.cpp's format")
         files = {}
@@ -30008,20 +29974,12 @@ def _import_job(job):
     try:
         job.update(stage="extracting", text=f"working out what {job['model']} changed (downloads both models once; "
                                             "on the processor, this can take a while)")
-        p = subprocess.Popen([mergekit_exe(), "--model", job["model"], "--base-model", job["base"], "--out-path",
-                              os.path.join(out, "lora"), "--max-rank", str(job["rank"])],
-                             stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, env=env, cwd=out)
-        TRAIN["proc"] = p
-        tail = []
-        for line in p.stdout:
-            tail = (tail + [line.rstrip()])[-20:]
-            if job.get("cancel"):
-                p.terminate()
-        p.wait()
-        TRAIN["proc"] = None
+        code, tail = _pump_trainer([mergekit_exe(), "--model", job["model"], "--base-model", job["base"], "--out-path",
+                                    os.path.join(out, "lora"), "--max-rank", str(job["rank"])], env, out, job, False,
+                                   lambda ev: None)
         if job.get("cancel"):
             raise RuntimeError("cancelled")
-        if p.returncode != 0:
+        if code != 0:
             raise RuntimeError("MergeKit stopped: " + " | ".join(tail[-4:])[:500])
         job.update(stage="converting", text="turning it into llama.cpp's format")
         gguf = os.path.join(out, f"imported-{stamp}.gguf")

@@ -639,37 +639,20 @@ def _graft_job(job):
                 "spectral": c["spectral"], "energy_attn": 0.90, "energy_mlp": 0.95}
         env = dict(os.environ, HF_HOME=training_dir("hf-cache"), PYTHONUNBUFFERED="1", TOKENIZERS_PARALLELISM="false",
                    CUDA_VISIBLE_DEVICES=str(plan["gpu"]))
-        p = subprocess.Popen([trainer_python(), script, json.dumps(args)], stdout=subprocess.PIPE,
-                             stderr=subprocess.STDOUT, text=True, env=env, cwd=out_dir)
-        TRAIN["proc"] = p
-        tail, packed, last_touch = [], {}, 0
-        for line in p.stdout:
-            tail = (tail + [line.rstrip()])[-30:]
-            if paused and time.time() - last_touch > 60:
-                last_touch = time.time()
-                try:
-                    os.utime(os.path.join(_llm_dir(), ".pause-model"))
-                except OSError:
-                    pass
-            if line.startswith("{"):
-                try:
-                    ev = json.loads(line)
-                except ValueError:
-                    continue
-                if ev.get("stage") == "training":
-                    half = 0 if ev.get("part") == "who she is" else 1
-                    job.update(stage="training", text=f"training {ev['part']}: step {ev['step']} of {ev['steps']}",
-                               progress=0.4 + 0.2 * half + 0.2 * ev["step"] / max(1, ev["steps"]), loss=ev.get("loss"))
-                elif ev.get("stage") == "saved":
-                    packed = ev.get("packed") or {}
-                elif ev.get("text"):
-                    step(ev.get("stage", "training"), ev["text"])
-            if job.get("cancel"):
-                p.terminate()
-        p.wait()
-        TRAIN["proc"] = None
+        packed = {}
+
+        def on(ev):
+            if ev.get("stage") == "training":
+                half = 0 if ev.get("part") == "who she is" else 1
+                job.update(stage="training", text=f"training {ev['part']}: step {ev['step']} of {ev['steps']}",
+                           progress=0.4 + 0.2 * half + 0.2 * ev["step"] / max(1, ev["steps"]), loss=ev.get("loss"))
+            elif ev.get("stage") == "saved":
+                packed.update(ev.get("packed") or {})
+            elif ev.get("text"):
+                step(ev.get("stage", "training"), ev["text"])
+        code, tail = _pump_trainer([trainer_python(), script, json.dumps(args)], env, out_dir, job, paused, on)
         cancelled()
-        if p.returncode != 0:
+        if code != 0:
             raise RuntimeError("the trainer stopped: " + " | ".join(tail[-4:])[:600])
         step("converting", "turning both packs into llama.cpp's format")
         files = {}
@@ -821,20 +804,12 @@ def _import_job(job):
     try:
         job.update(stage="extracting", text=f"working out what {job['model']} changed (downloads both models once; "
                                             "on the processor, this can take a while)")
-        p = subprocess.Popen([mergekit_exe(), "--model", job["model"], "--base-model", job["base"], "--out-path",
-                              os.path.join(out, "lora"), "--max-rank", str(job["rank"])],
-                             stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, env=env, cwd=out)
-        TRAIN["proc"] = p
-        tail = []
-        for line in p.stdout:
-            tail = (tail + [line.rstrip()])[-20:]
-            if job.get("cancel"):
-                p.terminate()
-        p.wait()
-        TRAIN["proc"] = None
+        code, tail = _pump_trainer([mergekit_exe(), "--model", job["model"], "--base-model", job["base"], "--out-path",
+                                    os.path.join(out, "lora"), "--max-rank", str(job["rank"])], env, out, job, False,
+                                   lambda ev: None)
         if job.get("cancel"):
             raise RuntimeError("cancelled")
-        if p.returncode != 0:
+        if code != 0:
             raise RuntimeError("MergeKit stopped: " + " | ".join(tail[-4:])[:500])
         job.update(stage="converting", text="turning it into llama.cpp's format")
         gguf = os.path.join(out, f"imported-{stamp}.gguf")

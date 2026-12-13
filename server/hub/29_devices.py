@@ -627,15 +627,20 @@ def tool_arm(args):
     if action in ("grip", "open", "close"):
         v = args.get("value") if action == "grip" else action
         return arm_grip(link, "close" if v is None and action == "grip" else v), f"{name}: gripper {action}"
-    if action in ("find", "pick", "place"):
-        what = " ".join(str(args.get("what") or "").split())[:80]
-        if not what:
-            raise ValueError("what should I look for?")
-        return {"find": arm_find, "pick": arm_pick, "place": arm_place}[action](link, what)
+    if action in ("find", "pick", "place", "stop"):
+        return _seeing_or_stop(link, action, args)
+    raise ValueError("action: state, move, pose, home, save_pose, grip, open, close, find, pick, place, stop")
+
+
+def _seeing_or_stop(link, action, args):
+    """find / pick / place (with the arm's camera) and stop: the same for the arm tool and the device tool."""
     if action == "stop":
         estop("Stella")
         return {"stopped": True, "note": "Only a person can release the stop."}, "Stopped every device"
-    raise ValueError("action: state, move, pose, home, save_pose, grip, open, close, find, pick, place, stop")
+    what = " ".join(str(args.get("what") or "").split())[:80]
+    if not what:
+        raise ValueError("what should I look for?")
+    return {"find": arm_find, "pick": arm_pick, "place": arm_place}[action](link, what)
 
 
 def tool_device(args):
@@ -664,14 +669,8 @@ def tool_device(args):
         r = link.send("action", timeout=10, name=a["name"], params={k: params[k] for k in params if k in a["params"]})
         timeline_add("device", f"{link.info['name']}: {a['name']}", json.dumps(params)[:200])
         return {k: v for k, v in r.items() if k not in ("id",)}, f"{link.info['name']}: {a['name']}"
-    if action in ("find", "pick", "place"):
-        what = " ".join(str(args.get("what") or "").split())[:80]
-        if not what:
-            raise ValueError("what should I look for?")
-        return {"find": arm_find, "pick": arm_pick, "place": arm_place}[action](link, what)
-    if action == "stop":
-        estop("Stella")
-        return {"stopped": True, "note": "Only a person can release the stop."}, "Stopped every device"
+    if action in ("find", "pick", "place", "stop"):
+        return _seeing_or_stop(link, action, args)
     raise ValueError("action: list, state, run, stop")
 
 
