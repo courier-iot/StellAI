@@ -367,14 +367,26 @@ def lora_pairs(name):
     return out
 
 
-def spectral_penalty(pairs, scale):
-    """The biggest singular value of each pack's change (scale * B @ A), squared and averaged: small QR factors,
-    so it costs little. Keeps the graft from pushing any one direction too hard."""
+def spectral_penalty(pairs, scale, vecs):
+    """The biggest singular value of each pack's change (scale * B @ A), squared and averaged, estimated by power
+    iteration with a vector kept between steps (it sharpens as training goes). Squared, and with the vector held
+    fixed, it has a gradient everywhere, also at the start when B is all zeros (an SVD or QR there would give NaN)."""
     tot = 0.0
-    for A, B in pairs:
-        _, Rb = torch.linalg.qr(B.float())
-        _, Ra = torch.linalg.qr(A.float().T)
-        tot = tot + torch.linalg.matrix_norm(Rb @ Ra.T, ord=2) ** 2
+    for i, (A, B) in enumerate(pairs):
+        Af, Bf = A.float(), B.float()
+        with torch.no_grad():
+            v = vecs.get(i)
+            if v is None:
+                v = torch.randn(Af.shape[1], device=Af.device)
+                v = v / v.norm()
+            for _ in range(2):
+                w = Af.T @ (Bf.T @ (Bf @ (Af @ v)))
+                n = w.norm()
+                if not torch.isfinite(n) or n < 1e-12:      # (no change yet: keep the vector we have)
+                    break
+                v = w / n
+            vecs[i] = v
+        tot = tot + (Bf @ (Af @ v)).pow(2).sum()
     return (scale ** 2) * tot / max(1, len(pairs))
 
 
@@ -386,7 +398,7 @@ def train(name, items, epochs, lr, label):
     scaler = torch.cuda.amp.GradScaler(enabled=dtype == torch.float16)
     steps = math.ceil(len(items) * epochs / args["accum"])
     sched = torch.optim.lr_scheduler.LambdaLR(opt, lambda s: min(1.0, (s + 1) / 10) * max(0.0, 1 - s / max(1, steps)))
-    pairs, lam, scale = lora_pairs(name), float(args.get("spectral", 0.001)), 2.0
+    pairs, lam, scale, vecs = lora_pairs(name), float(args.get("spectral", 0.001)), 2.0, {}
     say(stage=label, text=f"{label}: {len(items)} piece(s), {opt_name}, spectral penalty {lam}")
     model.train()
     step, t0 = 0, time.time()
@@ -397,7 +409,7 @@ def train(name, items, epochs, lr, label):
                 out = model(input_ids=ids.to(0), labels=labels.to(0))
             loss = out.loss
             if (i + 1) % args["accum"] == 0 and lam > 0:
-                loss = loss + lam * spectral_penalty(pairs, scale)
+                loss = loss + lam * spectral_penalty(pairs, scale, vecs)
             scaler.scale(loss / args["accum"]).backward()
             if (i + 1) % args["accum"] == 0 or i == len(items) - 1:
                 scaler.unscale_(opt)

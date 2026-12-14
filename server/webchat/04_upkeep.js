@@ -71,7 +71,8 @@ async function openTraining() {
     <div id="tJob" class="sub" style="margin-top:10px">${job ? `${running ? "Now" : "Last run"}: ${esc(job.text)}${job.progress != null && running ? ` (${Math.round(job.progress * 100)}%)` : ""}` : ""}</div>
     ${mc.job ? `<p class="sub">Last model switch: ${esc(mc.job.text)}</p>` : ""}
     <p class="sub">Take this set elsewhere: <button class="ghost" id="expS">For Starseed (.txt)</button> <button class="ghost" id="expC">Chat format (.jsonl)</button> <button class="ghost" id="expP">Tone pairs (.jsonl)</button></p>
-    <div class="btns"><button id="peek">See examples</button><button id="close">Close</button>${running ? `<button id="cancel">Stop training</button>` : `<button class="primary" id="go" ${t.can_train && t.installed ? "" : "disabled"}>Save and train</button>`}</div>
+    ${job && job.kind === "selftest" && job.checks ? `<div class="list">${job.checks.map(c => `<div class="row"><span>${c.ok ? icon("check") : c.ok === null ? icon("dot") : icon("cross")}</span><span class="t"><b>${esc(c.check)}</b> <span class="sub">${esc(c.detail || "")}${c.peak_mb ? ` · ${c.peak_mb} MB` : ""}</span></span></div>`).join("")}</div>` : ""}
+    <div class="btns"><button id="peek">See examples</button><button id="stest" ${t.installed && !running ? "" : "disabled"} title="Every step training uses, on a tiny model, on this card: a minute or two">Test the trainer</button><button id="close">Close</button>${running ? `<button id="cancel">Stop training</button>` : `<button class="primary" id="go" ${t.can_train && t.installed ? "" : "disabled"}>Save and train</button>`}</div>
     ${t.installed ? "" : `<p class="sub">Install the trainer first: Settings → Setup checklist → Personality trainer (about 5 GB).</p>`}
     ${t.engine === "fast" && !t.fast_installed ? `<p class="sub">The faster trainer installs from Settings → Setup checklist → Faster personality trainer (Unsloth, about 6 GB). Until then the standard one is used.</p>` : ""}`);
   const save = () => api("/training", { method: "POST", json: { base: d.querySelector("#tBase").value.trim(), epochs: +d.querySelector("#tEp").value, rank: +d.querySelector("#tRank").value, include_all: d.querySelector("#tAll").checked, tone_pairs: d.querySelector("#tPairs").checked, engine: d.querySelector("#tEng").value } });
@@ -80,6 +81,7 @@ async function openTraining() {
     try {
       if (b.id === "go") { await save(); if (!(await confirmBox("Train now? Her model pauses while the graphics card trains (minutes to an hour); she's back as soon as it's done."))) return; await api("/training/start", { method: "POST", json: {} }); d.remove(); notice("Training started; you'll get an alert when it's checked."); }
       else if (b.id === "cancel") { await api("/training/cancel", { method: "POST", json: {} }); d.remove(); }
+      else if (b.id === "stest") { await api("/training/selftest", { method: "POST", json: {} }); d.remove(); notice("Testing the trainer: about a minute. Open Personality training again to see each check."); }
       else if (b.id === "packs") { d.remove(); openPacks(); }
       else if (b.id === "chara") { d.remove(); openCharacter(); }
       else if (b.id === "off") { await api("/training/off", { method: "POST", json: {} }); d.remove(); notice("Her trained personality is off; her model is reloading."); }

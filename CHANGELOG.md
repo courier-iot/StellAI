@@ -2,6 +2,17 @@
 
 Newest first. What's still open is in [TODO.md](TODO.md).
 
+## 0.63.0
+
+**Added**
+- **Test the trainer** (Settings → Personality training): every step training and the character graft use, on a tiny random model, on this server's card, in a minute or two. Covers the card, 4-bit loading, LoRA with the paged 8-bit optimizer, two packs with only the second learning plus the spectral penalty, compression, GGUF conversion, and Unsloth when chosen. Each check shows ok, skipped or failed and how much memory it used. API: `POST /training/selftest`.
+- **Backing up the big things:** her packs and Starseed's ladder (champion model, scores, exam) are mirrored to the backup's copy folder in `stellai-big/` after every nightly backup, copying only what changed. Options: every past ladder model, unfinished training runs. Mirror now / Restore them in Settings → Backups. API: `GET`/`POST /backups/big`, `POST /backups/big/restore`.
+- Tests: `test_big_backups_and_selftest`.
+
+**Changed**
+- **Fix (character graft):** the spectral penalty used a QR decomposition, whose gradient isn't defined while a new pack's B matrix is still all zeros, so the first steps of a graft could have produced NaN. It now uses power iteration, which has a gradient everywhere.
+- Saving the nightly backup's settings keeps the other settings in the same file.
+
 ## 0.62.1
 
 **Removed**

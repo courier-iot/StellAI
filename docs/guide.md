@@ -572,6 +572,17 @@ What the install does: It downloads the newest Starseed release (with its checks
 - Someone fine-tuned the same model she runs and shared it on Hugging Face? Packs → **Import from a fine-tune…** works out what they changed (MergeKit's `mergekit-extract-lora`, LGPL-3.0, run as its own program) and makes it a pack. It starts switched off at half strength, so you can try it.
 - Install MergeKit from the Setup checklist (about 3 GB). Both models download once; it runs on the processor, so a big model takes a while. The model it was made from should be the one she runs, or the pack won't fit.
 
+## Test the trainer (0.63)
+
+- Settings → Personality training → **Test the trainer** runs every step personality training and the character graft rely on, on a tiny model made from random numbers (nothing is downloaded), on this server's card, in a minute or two: the card, 4-bit loading, LoRA with the paged 8-bit optimizer, two packs at once with only the second learning (and the spectral penalty), compressing a pack, turning a pack into llama.cpp's format, and Unsloth if it's the chosen trainer.
+- Each check shows ok, skipped or failed, with what went wrong and how much of the card it used. Stella keeps running (it uses a few hundred MB). Run it after installing the trainer, after a driver update, or before a long graft.
+
+## Backing up the big things (0.63)
+
+- Her packs and Starseed's ladder (scores, the champion model, the exam and its questions, plus its training configs) take days to make. They're **mirrored** to the backup's "Also copy to" folder, in `stellai-big/`, after every nightly backup: one copy, and only files that changed are copied. Put that folder on another drive or a NAS: a copy on the same disk can't survive that disk.
+- Settings → Backups → *The big things*: switch it off, add every model that was ever on the ladder (not just the champion), or add the latest checkpoint of each unfinished training run (to resume on another machine). **Mirror now** runs it straight away.
+- **Restore them** copies the mirror back (only what's missing or different), then reloads her model so the packs are on again. Install Starseed first if it's a new machine.
+
 ## Model switches are checked
 
 - With a test set (3+ cases from thumbs up/down and corrections), switching models runs the test set on the new model and **switches back by itself** if it scores clearly worse (more than 10 points); an alert says what happened either way.

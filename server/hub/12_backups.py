@@ -21,8 +21,14 @@ def save_backup_config(data):
         c["copy_to"] = path
     if "keep" in data:
         c["keep"] = max(2, min(60, int(data["keep"])))
+    try:                       # (other settings in the same file, like the big-files mirror's, are kept)
+        with open(BACKUP["config"]) as f:
+            raw = json.load(f)
+    except (OSError, ValueError, TypeError):
+        raw = {}
+    raw.update(c)
     with open(BACKUP["config"], "w") as f:
-        json.dump(c, f)
+        json.dump(raw, f)
     return backups_status()
 
 
@@ -104,6 +110,11 @@ def backup_now():
                     os.remove(os.path.join(cfg["copy_to"], f))
             except OSError as e:
                 raise RuntimeError(f"backup saved here, but copying to {cfg['copy_to']} failed: {e}")
+            if big_settings()["big"]:
+                try:              # 0.63: packs and Starseed's ladder, mirrored (only what changed is copied)
+                    big_mirror()
+                except Exception as e:   # noqa: BLE001 - the nightly backup itself is fine; this shows on its own
+                    log(f"big backup failed: {e}")
         BACKUP["error"] = ""
         log(f"backup saved: {name} ({os.path.getsize(dest) // 1024} KB)")
         return dest

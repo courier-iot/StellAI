@@ -4590,8 +4590,14 @@ def save_backup_config(data):
         c["copy_to"] = path
     if "keep" in data:
         c["keep"] = max(2, min(60, int(data["keep"])))
+    try:                       # (other settings in the same file, like the big-files mirror's, are kept)
+        with open(BACKUP["config"]) as f:
+            raw = json.load(f)
+    except (OSError, ValueError, TypeError):
+        raw = {}
+    raw.update(c)
     with open(BACKUP["config"], "w") as f:
-        json.dump(c, f)
+        json.dump(raw, f)
     return backups_status()
 
 
@@ -4673,6 +4679,11 @@ def backup_now():
                     os.remove(os.path.join(cfg["copy_to"], f))
             except OSError as e:
                 raise RuntimeError(f"backup saved here, but copying to {cfg['copy_to']} failed: {e}")
+            if big_settings()["big"]:
+                try:              # 0.63: packs and Starseed's ladder, mirrored (only what changed is copied)
+                    big_mirror()
+                except Exception as e:   # noqa: BLE001 - the nightly backup itself is fine; this shows on its own
+                    log(f"big backup failed: {e}")
         BACKUP["error"] = ""
         log(f"backup saved: {name} ({os.path.getsize(dest) // 1024} KB)")
         return dest
@@ -4738,6 +4749,207 @@ def restore_backup(zip_path, cfg):
         f"; the previous chat database was kept as {cfg.db}.before-restore-{stamp}" if had_db else "")
 
 
+# ---- Backups of the big things (0.63) ------------------------------------------------------------------------------
+# The nightly zips hold settings, chats and memories (small, 14 kept). What takes days to make is big: her packs (the
+# trained personality, the character graft, imported ones) and Starseed's ladder with its champion model. Putting
+# those in every zip would fill a drive, so they're *mirrored* instead: one copy in <copy folder>/stellai-big/,
+# refreshed after each backup, copying only files that changed. It needs the "Also copy to" folder (on another drive,
+# so one dead disk can't take both); a copy on the same disk wouldn't protect anything.
+#
+#   stellai-big/packs/…              every pack file (packs.json is already in the nightly zips)
+#   stellai-big/starseed/ladder/…    scores, the champion (model + tokenizer), the exam and its questions
+#   stellai-big/starseed/configs/…   training configs
+#   (optional) every model ever on the ladder, and the latest checkpoint of each training run
+
+BIG_DIR_NAME = "stellai-big"
+BIG = {"last": None, "error": "", "running": False}
+
+
+def big_settings():
+    c = backup_config()
+    try:
+        with open(BACKUP["config"]) as f:
+            raw = json.load(f)
+    except (OSError, ValueError, TypeError):
+        raw = {}
+    return {"big": bool(raw.get("big", True)), "big_ladder_all": bool(raw.get("big_ladder_all", False)),
+            "big_runs": bool(raw.get("big_runs", False)), "copy_to": c["copy_to"]}
+
+
+def _starseed_folder():
+    try:
+        f = starseed_settings().get("folder") or starseed_dir()
+    except Exception:   # noqa: BLE001 - Starseed's part may be missing in a cut-down build
+        return ""
+    return f if f and os.path.isdir(f) else ""
+
+
+def big_sources(cfg=None):
+    """{relative path in the mirror: absolute source file} for everything big that's worth keeping."""
+    cfg = cfg or big_settings()
+    out = {}
+    try:
+        pd = packs_dir()
+    except Exception:   # noqa: BLE001
+        pd = ""
+    if pd and os.path.isdir(pd):
+        for f in sorted(os.listdir(pd)):
+            if f.endswith(".gguf") and os.path.isfile(os.path.join(pd, f)):
+                out["packs/" + f] = os.path.join(pd, f)
+    sf = _starseed_folder()
+    if sf:
+        for sub in ("ladder", "configs"):
+            root = os.path.join(sf, sub)
+            for dirpath, dirs, files in os.walk(root):
+                rel_dir = os.path.relpath(dirpath, sf).replace(os.sep, "/")
+                if rel_dir.startswith("ladder/_downloads"):
+                    continue
+                if rel_dir.startswith("ladder/models") and not cfg["big_ladder_all"]:
+                    continue
+                for f in files:
+                    if not f.endswith((".tmp", ".part")):
+                        out[f"starseed/{rel_dir}/{f}"] = os.path.join(dirpath, f)
+        if cfg["big_runs"]:
+            runs = os.path.join(sf, "runs")
+            if os.path.isdir(runs):
+                for r in sorted(os.listdir(runs)):
+                    for f in ("ckpt.pt", "tokenizer.json", "config.json"):
+                        p = os.path.join(runs, r, f)
+                        if os.path.isfile(p):
+                            out[f"starseed/runs/{r}/{f}"] = p
+    return out
+
+
+def _same(src, dst):
+    try:
+        a, b = os.stat(src), os.stat(dst)
+    except OSError:
+        return False
+    return a.st_size == b.st_size and int(a.st_mtime) == int(b.st_mtime)
+
+
+def big_mirror(dest_root=None):
+    """Brings the mirror up to date: copies what's new or changed, removes what's gone. Returns a summary."""
+    cfg = big_settings()
+    dest_root = dest_root or (os.path.join(cfg["copy_to"], BIG_DIR_NAME) if cfg["copy_to"] else "")
+    if not dest_root:
+        raise ValueError("set \"Also copy to\" (a folder on another drive) first")
+    if BIG["running"]:
+        raise RuntimeError("the big backup is already running")
+    BIG["running"] = True
+    try:
+        src = big_sources(cfg)
+        copied, size = 0, 0
+        for rel, path in src.items():
+            dst = os.path.join(dest_root, *rel.split("/"))
+            size += os.path.getsize(path)
+            if _same(path, dst):
+                continue
+            os.makedirs(os.path.dirname(dst), exist_ok=True)
+            shutil.copy2(path, dst + ".part")
+            os.replace(dst + ".part", dst)
+            copied += 1
+        removed = 0
+        keep = {os.path.normpath(os.path.join(dest_root, *rel.split("/"))) for rel in src}
+        for top in ("packs", "starseed"):
+            for dirpath, _, files in os.walk(os.path.join(dest_root, top), topdown=False):
+                for f in files:
+                    p = os.path.normpath(os.path.join(dirpath, f))
+                    if p not in keep:
+                        os.remove(p)
+                        removed += 1
+                if dirpath != os.path.join(dest_root, top) and not os.listdir(dirpath):
+                    os.rmdir(dirpath)
+        BIG.update(last={"time": _now_ms(), "files": len(src), "bytes": size, "copied": copied, "removed": removed,
+                         "folder": dest_root}, error="")
+        log(f"big backup: {len(src)} file(s), {size // 1048576} MB, {copied} copied, {removed} removed")
+        return BIG["last"]
+    except Exception as e:
+        BIG["error"] = str(e)[:300]
+        raise
+    finally:
+        BIG["running"] = False
+
+
+def big_status():
+    cfg = big_settings()
+    src = big_sources(cfg)
+    return {**cfg, "files": len(src), "bytes": sum(os.path.getsize(p) for p in src.values() if os.path.isfile(p)),
+            "last": BIG["last"], "error": BIG["error"], "running": BIG["running"],
+            "ready": bool(cfg["copy_to"]), "folder": os.path.join(cfg["copy_to"], BIG_DIR_NAME) if cfg["copy_to"] else ""}
+
+
+def save_big_settings(data):
+    try:
+        with open(BACKUP["config"]) as f:
+            raw = json.load(f)
+    except (OSError, ValueError, TypeError):
+        raw = {}
+    for k in ("big", "big_ladder_all", "big_runs"):
+        if k in data:
+            raw[k] = bool(data[k])
+    with open(BACKUP["config"], "w") as f:
+        json.dump(raw, f)
+    return big_status()
+
+
+def big_restore(src_root=None):
+    """Copies the mirror back: packs into the packs folder, Starseed's ladder/configs/runs into its folder (files
+    already there and identical are left alone). Her model reloads to pick the packs up."""
+    cfg = big_settings()
+    src_root = src_root or (os.path.join(cfg["copy_to"], BIG_DIR_NAME) if cfg["copy_to"] else "")
+    if not src_root or not os.path.isdir(src_root):
+        raise ValueError("no big backup found (set \"Also copy to\" to the folder that holds stellai-big)")
+    targets = {"packs": packs_dir(), "starseed": _starseed_folder()}
+    done = {"packs": 0, "starseed": 0}
+    for top, dest in targets.items():
+        root = os.path.join(src_root, top)
+        if not os.path.isdir(root):
+            continue
+        if not dest:
+            raise ValueError("Starseed isn't installed here yet: install it first, then restore")
+        for dirpath, _, files in os.walk(root):
+            for f in files:
+                s = os.path.join(dirpath, f)
+                d = os.path.join(dest, os.path.relpath(s, root))
+                if _same(s, d):
+                    continue
+                os.makedirs(os.path.dirname(d), exist_ok=True)
+                shutil.copy2(s, d + ".part")
+                os.replace(d + ".part", d)
+                done[top] += 1
+    if done["packs"]:
+        write_packs_list()
+        _reload_model()
+    timeline_add("backup", "Restored the big backup", f"{done['packs']} pack file(s), {done['starseed']} Starseed file(s)")
+    return done
+
+
+def _big_routes(routes, cfg, chats):
+    @routes.add("GET", "/backups/big")
+    def get_big(self, path, m):
+        return self.send_json(200, big_status())
+
+    @routes.add("POST", "/backups/big")   # {big, big_ladder_all, big_runs} to change settings; {run: true} to run it now
+    def post_big(self, path, m):
+        try:
+            data = json_body(self, 2000)
+            if data.get("run"):
+                big_mirror()
+                return self.send_json(200, big_status())
+            return self.send_json(200, save_big_settings(data))
+        except (ValueError, RuntimeError, OSError) as e:
+            return self.send_json(400, {"error": str(e)})
+
+    @routes.add("POST", "/backups/big/restore")
+    def post_big_restore(self, path, m):
+        try:
+            return self.send_json(200, big_restore())
+        except (ValueError, OSError) as e:
+            return self.send_json(400, {"error": str(e)})
+
+
+EXTRA_ROUTES.append(_big_routes)
 # ---- Server status and switching models ---------------------------------------------
 try:      # the model catalog shared with the setup (stellai_tune.py sits next to this file)
     import stellai_tune as TUNE
@@ -19028,7 +19240,8 @@ async function openTraining() {
     <div id="tJob" class="sub" style="margin-top:10px">${job ? `${running ? "Now" : "Last run"}: ${esc(job.text)}${job.progress != null && running ? ` (${Math.round(job.progress * 100)}%)` : ""}` : ""}</div>
     ${mc.job ? `<p class="sub">Last model switch: ${esc(mc.job.text)}</p>` : ""}
     <p class="sub">Take this set elsewhere: <button class="ghost" id="expS">For Starseed (.txt)</button> <button class="ghost" id="expC">Chat format (.jsonl)</button> <button class="ghost" id="expP">Tone pairs (.jsonl)</button></p>
-    <div class="btns"><button id="peek">See examples</button><button id="close">Close</button>${running ? `<button id="cancel">Stop training</button>` : `<button class="primary" id="go" ${t.can_train && t.installed ? "" : "disabled"}>Save and train</button>`}</div>
+    ${job && job.kind === "selftest" && job.checks ? `<div class="list">${job.checks.map(c => `<div class="row"><span>${c.ok ? icon("check") : c.ok === null ? icon("dot") : icon("cross")}</span><span class="t"><b>${esc(c.check)}</b> <span class="sub">${esc(c.detail || "")}${c.peak_mb ? ` · ${c.peak_mb} MB` : ""}</span></span></div>`).join("")}</div>` : ""}
+    <div class="btns"><button id="peek">See examples</button><button id="stest" ${t.installed && !running ? "" : "disabled"} title="Every step training uses, on a tiny model, on this card: a minute or two">Test the trainer</button><button id="close">Close</button>${running ? `<button id="cancel">Stop training</button>` : `<button class="primary" id="go" ${t.can_train && t.installed ? "" : "disabled"}>Save and train</button>`}</div>
     ${t.installed ? "" : `<p class="sub">Install the trainer first: Settings → Setup checklist → Personality trainer (about 5 GB).</p>`}
     ${t.engine === "fast" && !t.fast_installed ? `<p class="sub">The faster trainer installs from Settings → Setup checklist → Faster personality trainer (Unsloth, about 6 GB). Until then the standard one is used.</p>` : ""}`);
   const save = () => api("/training", { method: "POST", json: { base: d.querySelector("#tBase").value.trim(), epochs: +d.querySelector("#tEp").value, rank: +d.querySelector("#tRank").value, include_all: d.querySelector("#tAll").checked, tone_pairs: d.querySelector("#tPairs").checked, engine: d.querySelector("#tEng").value } });
@@ -19037,6 +19250,7 @@ async function openTraining() {
     try {
       if (b.id === "go") { await save(); if (!(await confirmBox("Train now? Her model pauses while the graphics card trains (minutes to an hour); she's back as soon as it's done."))) return; await api("/training/start", { method: "POST", json: {} }); d.remove(); notice("Training started; you'll get an alert when it's checked."); }
       else if (b.id === "cancel") { await api("/training/cancel", { method: "POST", json: {} }); d.remove(); }
+      else if (b.id === "stest") { await api("/training/selftest", { method: "POST", json: {} }); d.remove(); notice("Testing the trainer: about a minute. Open Personality training again to see each check."); }
       else if (b.id === "packs") { d.remove(); openPacks(); }
       else if (b.id === "chara") { d.remove(); openCharacter(); }
       else if (b.id === "off") { await api("/training/off", { method: "POST", json: {} }); d.remove(); notice("Her trained personality is off; her model is reloading."); }
@@ -19207,6 +19421,24 @@ async function openServer() {
     const busy = !st.loaded || models.some(m => m.download && m.download.state === "downloading");
     clearTimeout(timer); if (busy) timer = setTimeout(loadServer, 2500);
   }
+  // 0.63: her packs and Starseed's ladder, mirrored to the copy folder
+  async function loadBig() {
+    const el = d.querySelector("#bbig"); if (!el) return;
+    let g; try { g = await api("/backups/big"); } catch (e) { el.innerHTML = ""; return; }
+    const mb = n => (n / 1048576 >= 1024 ? (n / 1073741824).toFixed(1) + " GB" : Math.round(n / 1048576) + " MB");
+    el.innerHTML = `<h3 style="margin-top:14px">The big things</h3>
+      <p class="sub">Her packs and Starseed's ladder (with its champion model) take days to make. They're mirrored to the copy folder above, in <b>stellai-big</b>, after each backup: only what changed is copied. Now: ${g.files} file(s), ${mb(g.bytes)}.</p>
+      ${g.ready ? "" : `<p class="sub" style="color:var(--gold)">${icon("warn")}Set "Also copy to" (a folder on another drive) to protect them.</p>`}
+      ${chk("bgOn", "Mirror the big things", g.big)}${chk("bgAll", "Also every model ever on the ladder (not just the champion)", g.big_ladder_all)}${chk("bgRuns", "Also unfinished training runs (to resume elsewhere)", g.big_runs)}
+      <p class="sub">${g.last ? `Last: ${new Date(g.last.time).toLocaleString()} (${g.last.copied} copied)` : "Not mirrored yet"}${g.error ? ` · <span class="err">${esc(g.error)}</span>` : ""}</p>
+      <div class="btns"><button id="bgNow" ${g.ready ? "" : "disabled"}>Mirror now</button><button id="bgBack" ${g.ready ? "" : "disabled"}>Restore them</button></div>`;
+    ["bgOn", "bgAll", "bgRuns"].forEach((id, i) => { el.querySelector("#" + id).onchange = async ev => {
+      try { await api("/backups/big", { method: "POST", json: { [["big", "big_ladder_all", "big_runs"][i]]: ev.target.checked } }); loadBig(); } catch (er) { alertBox(er.message); } }; });
+    el.querySelector("#bgNow").onclick = async ev => { ev.target.disabled = true; ev.target.textContent = "Mirroring…";
+      try { await api("/backups/big", { method: "POST", json: { run: true } }); } catch (er) { alertBox(er.message); } loadBig(); };
+    el.querySelector("#bgBack").onclick = async () => { if (!(await confirmBox("Copy her packs and Starseed's ladder back from the copy folder? Files that are the same are left alone."))) return;
+      try { const r = await api("/backups/big/restore", { method: "POST", json: {} }); notice(`Restored ${r.packs} pack file(s) and ${r.starseed} Starseed file(s).`); loadBig(); } catch (er) { alertBox(er.message); } };
+  }
   async function loadBackups() {
     let b; try { b = await api("/backups"); } catch (e) { d.querySelector("#bk").innerHTML = `<p class="err">${esc(e.message)}</p>`; return; }
     d.querySelector("#bk").innerHTML = `<p class="sub">Every night the server saves your chats, memories, projects, photos and wake words. It keeps the last ${b.keep}.</p>
@@ -19215,7 +19447,9 @@ async function openServer() {
       <label class="sub" style="display:block;margin-top:10px">Also copy to (folder on the server, e.g. a USB drive)</label>
       <div style="display:flex;gap:8px"><input id="bcopy" value="${esc(b.copy_to || "")}" placeholder="/media/you/USB/stellai"><input id="bkeep" type="number" min="2" max="60" value="${b.keep}" style="width:80px" title="How many to keep"><button id="bsave">Save</button></div>
       <p class="sub">To restore: Linux: run stellai-restore.sh on the server. Windows: StellAI app → Restore a backup.</p>
+      <div id="bbig"></div>
       <div class="list">${(b.backups || []).slice(0, 14).map(f => `<div class="row"><span class="t sub">${esc(f.name)}</span><span class="sub">${Math.round(f.size / 1e6)} MB</span></div>`).join("")}</div>`;
+    loadBig();
     d.querySelector("#bnow").onclick = async e => { e.target.disabled = true; e.target.textContent = "Backing up…";
       try { await api("/backups", { method: "POST", json: {} }); } catch (err) { alertBox(err.message); } loadBackups(); };
     d.querySelector("#bsave").onclick = async () => {
@@ -29537,14 +29771,26 @@ def lora_pairs(name):
     return out
 
 
-def spectral_penalty(pairs, scale):
-    """The biggest singular value of each pack's change (scale * B @ A), squared and averaged: small QR factors,
-    so it costs little. Keeps the graft from pushing any one direction too hard."""
+def spectral_penalty(pairs, scale, vecs):
+    """The biggest singular value of each pack's change (scale * B @ A), squared and averaged, estimated by power
+    iteration with a vector kept between steps (it sharpens as training goes). Squared, and with the vector held
+    fixed, it has a gradient everywhere, also at the start when B is all zeros (an SVD or QR there would give NaN)."""
     tot = 0.0
-    for A, B in pairs:
-        _, Rb = torch.linalg.qr(B.float())
-        _, Ra = torch.linalg.qr(A.float().T)
-        tot = tot + torch.linalg.matrix_norm(Rb @ Ra.T, ord=2) ** 2
+    for i, (A, B) in enumerate(pairs):
+        Af, Bf = A.float(), B.float()
+        with torch.no_grad():
+            v = vecs.get(i)
+            if v is None:
+                v = torch.randn(Af.shape[1], device=Af.device)
+                v = v / v.norm()
+            for _ in range(2):
+                w = Af.T @ (Bf.T @ (Bf @ (Af @ v)))
+                n = w.norm()
+                if not torch.isfinite(n) or n < 1e-12:      # (no change yet: keep the vector we have)
+                    break
+                v = w / n
+            vecs[i] = v
+        tot = tot + (Bf @ (Af @ v)).pow(2).sum()
     return (scale ** 2) * tot / max(1, len(pairs))
 
 
@@ -29556,7 +29802,7 @@ def train(name, items, epochs, lr, label):
     scaler = torch.cuda.amp.GradScaler(enabled=dtype == torch.float16)
     steps = math.ceil(len(items) * epochs / args["accum"])
     sched = torch.optim.lr_scheduler.LambdaLR(opt, lambda s: min(1.0, (s + 1) / 10) * max(0.0, 1 - s / max(1, steps)))
-    pairs, lam, scale = lora_pairs(name), float(args.get("spectral", 0.001)), 2.0
+    pairs, lam, scale, vecs = lora_pairs(name), float(args.get("spectral", 0.001)), 2.0, {}
     say(stage=label, text=f"{label}: {len(items)} piece(s), {opt_name}, spectral penalty {lam}")
     model.train()
     step, t0 = 0, time.time()
@@ -29567,7 +29813,7 @@ def train(name, items, epochs, lr, label):
                 out = model(input_ids=ids.to(0), labels=labels.to(0))
             loss = out.loss
             if (i + 1) % args["accum"] == 0 and lam > 0:
-                loss = loss + lam * spectral_penalty(pairs, scale)
+                loss = loss + lam * spectral_penalty(pairs, scale, vecs)
             scaler.scale(loss / args["accum"]).backward()
             if (i + 1) % args["accum"] == 0 or i == len(items) - 1:
                 scaler.unscale_(opt)
@@ -30071,6 +30317,251 @@ def _packs_routes(routes, cfg, chats):
 
 
 EXTRA_ROUTES.append(_packs_routes)
+# ---- Test the trainer (0.63) ----------------------------------------------------------------------------------------
+# Every step personality training and the character graft rely on, done on a tiny model made from random numbers (no
+# download), on this server's card, in a minute or two: the card, 4-bit loading (bitsandbytes), LoRA with the paged
+# 8-bit optimizer, two packs at once with only the second learning, the spectral penalty, compression, and turning a
+# pack into llama.cpp's format. It uses a few hundred MB of the card, so Stella keeps running. A failure here costs a
+# minute instead of an hour of graft.
+
+TRAINER_SELFTEST = r'''
+import json, os, sys, time, subprocess
+args = json.loads(sys.argv[1])
+say = lambda **k: print(json.dumps(k), flush=True)
+tmp = args["tmp"]
+S = {}
+
+
+def check(name, fn):
+    t0 = time.time()
+    try:
+        import torch
+        if torch.cuda.is_available():
+            torch.cuda.reset_peak_memory_stats()
+    except Exception:
+        torch = None
+    try:
+        detail, ok = fn() or "", True
+    except SystemExit as e:
+        detail, ok = f"skipped: {e}", None
+    except Exception as e:
+        detail, ok = f"{type(e).__name__}: {e}"[:400], False
+    mem = None
+    if torch is not None and torch.cuda.is_available():
+        mem = round(torch.cuda.max_memory_allocated() / 1048576)
+    say(stage="check", check=name, ok=ok, detail=detail, seconds=round(time.time() - t0, 2), peak_mb=mem)
+
+
+def card():
+    import torch
+    if not torch.cuda.is_available():
+        raise RuntimeError("PyTorch sees no NVIDIA card (driver, or CUDA_VISIBLE_DEVICES)")
+    p = torch.cuda.get_device_properties(0)
+    S["dtype"] = torch.bfloat16 if torch.cuda.is_bf16_supported() else torch.float16
+    return f"{p.name}, {p.total_memory // 1048576} MB, PyTorch {torch.__version__}, {str(S['dtype'])[6:]}"
+
+
+def tiny():
+    import torch
+    from transformers import LlamaConfig, LlamaForCausalLM
+    torch.manual_seed(0)
+    cfg = LlamaConfig(vocab_size=1024, hidden_size=256, intermediate_size=512, num_hidden_layers=2,
+                      num_attention_heads=4, num_key_value_heads=2, max_position_embeddings=256,
+                      tie_word_embeddings=False)
+    LlamaForCausalLM(cfg).save_pretrained(os.path.join(tmp, "base"), safe_serialization=True)
+    return "a 2-layer Llama from random numbers (nothing downloaded)"
+
+
+def four_bit():
+    if "dtype" not in S:
+        raise SystemExit("needs the NVIDIA card")
+    from transformers import AutoModelForCausalLM, BitsAndBytesConfig
+    q = BitsAndBytesConfig(load_in_4bit=True, bnb_4bit_quant_type="nf4", bnb_4bit_compute_dtype=S["dtype"],
+                           bnb_4bit_use_double_quant=True)
+    S["model"] = AutoModelForCausalLM.from_pretrained(os.path.join(tmp, "base"), quantization_config=q,
+                                                      device_map={"": 0}, torch_dtype=S["dtype"])
+    return "loaded in 4-bit (bitsandbytes NF4)"
+
+
+def steps(m, params, n, extra=None):
+    import torch
+    import bitsandbytes as bnb
+    opt = bnb.optim.PagedAdamW8bit(params, lr=3e-3)
+    x = torch.randint(0, 1024, (2, 64), device=0)
+    first = last = None
+    for _ in range(n):
+        with torch.autocast("cuda", dtype=S["dtype"]):
+            loss = m(input_ids=x, labels=x).loss
+        total = loss + (extra() if extra else 0)
+        total.backward()
+        bad = [p for p in params if p.grad is not None and not torch.isfinite(p.grad).all()]
+        if bad:
+            raise RuntimeError("a gradient isn't a number")
+        opt.step()
+        opt.zero_grad()
+        first = first if first is not None else float(loss)
+        last = float(loss)
+    if not last < first:
+        raise RuntimeError(f"loss {first:.3f} → {last:.3f}: it didn't learn")
+    return first, last
+
+
+def lora():
+    if "model" not in S:
+        raise SystemExit("needs 4-bit loading")
+    from peft import LoraConfig, get_peft_model, prepare_model_for_kbit_training
+    m = prepare_model_for_kbit_training(S["model"], use_gradient_checkpointing=True)
+    S["cfg"] = lambda: LoraConfig(r=8, lora_alpha=16, lora_dropout=0.0, task_type="CAUSAL_LM",
+                                  target_modules=["q_proj", "k_proj", "v_proj", "o_proj", "gate_proj", "up_proj", "down_proj"])
+    m = get_peft_model(m, S["cfg"](), adapter_name="docs")
+    params = [p for p in m.parameters() if p.requires_grad]
+    for p in params:
+        p.data = p.data.float()
+    a, b = steps(m, params, 15)
+    S["peft"] = m
+    return f"LoRA on the 4-bit model with paged 8-bit AdamW: loss {a:.2f} → {b:.2f}"
+
+
+def two_packs():
+    if "peft" not in S:
+        raise SystemExit("needs LoRA")
+    m = S["peft"]
+    m.add_adapter("voice", S["cfg"]())
+    m.base_model.set_adapter(["docs", "voice"])
+    for n, p in m.named_parameters():
+        p.requires_grad = ".voice." in n and "lora_" in n
+    params = [p for p in m.parameters() if p.requires_grad]
+    for p in params:
+        p.data = p.data.float()
+    if not params:
+        raise RuntimeError("nothing left to learn")
+    pairs = [(mod.lora_A["voice"].weight, mod.lora_B["voice"].weight) for mod in m.modules()
+             if hasattr(mod, "lora_A") and "voice" in getattr(mod, "lora_A", {})]
+    vecs = {}
+    pen = lambda: 1e-3 * spectral_penalty(pairs, 2.0, vecs)
+    before = {n: p.detach().clone() for n, p in m.named_parameters() if ".docs." in n and "lora_" in n}
+    a, b = steps(m, params, 15, pen)
+    moved = [n for n, p in m.named_parameters() if n in before and not (p.detach() == before[n]).all()]
+    if moved:
+        raise RuntimeError(f"the first pack changed too ({len(moved)} weights)")
+    m.save_pretrained(os.path.join(tmp, "out", "docs"), selected_adapters=["docs"])
+    m.save_pretrained(os.path.join(tmp, "out", "voice"), selected_adapters=["voice"])
+    return f"two packs on at once, only the second learning, with the spectral penalty: loss {a:.2f} → {b:.2f}"
+
+
+def find_adapter(d):
+    for root, _, files in os.walk(d):
+        if "adapter_model.safetensors" in files:
+            return root
+    return ""
+
+
+def compress():
+    import torch
+    from safetensors.torch import load_file
+    ad = find_adapter(os.path.join(tmp, "out", "voice"))
+    if not ad:
+        raise SystemExit("needs the two packs")
+    t = load_file(os.path.join(ad, "adapter_model.safetensors"))
+    k = next(x for x in sorted(t) if ".lora_A." in x)
+    A, B = t[k].float().cuda(), t[k.replace(".lora_A.", ".lora_B.")].float().cuda()
+    full = 2.0 * B @ A
+    A2, B2, r = pack_compress_pair(A, B, 2.0, 1.0, torch.linalg)
+    err = float((B2 @ A2 / r - full).norm() / (full.norm() + 1e-12))
+    if err > 1e-3:
+        raise RuntimeError(f"compressing changed the pack (difference {err:.1e})")
+    A3, B3, r3 = pack_compress_pair(A, B, 2.0, 0.9, torch.linalg)
+    return f"exact at full rank; at 90% it keeps rank {r3} of {A.shape[0]}"
+
+
+def convert():
+    conv = args.get("convert") or ""
+    if not conv:
+        raise SystemExit("llama.cpp's converter isn't on this server")
+    ad = find_adapter(os.path.join(tmp, "out", "docs"))
+    if not ad:
+        raise SystemExit("needs the two packs")
+    out = os.path.join(tmp, "pack.gguf")
+    r = subprocess.run([sys.executable, conv, "--base", os.path.join(tmp, "base"), "--outfile", out, ad],
+                       capture_output=True, text=True, timeout=900)
+    if r.returncode != 0 or not os.path.isfile(out):
+        raise RuntimeError((r.stderr or r.stdout).strip().splitlines()[-1][:300] if (r.stderr or r.stdout) else "failed")
+    return f"a pack in llama.cpp's format ({os.path.getsize(out) // 1024} KB)"
+
+
+def unsloth():
+    if args.get("engine") != "unsloth":
+        raise SystemExit("the standard trainer is chosen (Unsloth is the fast one)")
+    import unsloth  # noqa: F401
+    return "Unsloth loads"
+''' + PACK_COMPRESS_SRC + r'''
+
+import torch
+''' + GRAFT_SCRIPT[GRAFT_SCRIPT.index("def spectral_penalty("):GRAFT_SCRIPT.index("def train(name, items")] + r'''
+
+for name, fn in (("the card", card), ("a tiny model", tiny), ("4-bit loading", four_bit),
+                 ("LoRA training", lora), ("two packs and the spectral penalty", two_packs),
+                 ("compressing a pack", compress), ("turning a pack into GGUF", convert), ("Unsloth", unsloth)):
+    check(name, fn)
+say(stage="done")
+'''
+
+
+def trainer_selftest_start():
+    if not trainer_python():
+        raise ValueError("install the personality trainer first (Settings → Setup checklist → Personality trainer)")
+    return _start_train_job("selftest", _selftest_job)
+
+
+def _selftest_job(job):
+    job["checks"] = []
+    tmp = training_dir("selftest")
+    shutil.rmtree(tmp, ignore_errors=True)
+    os.makedirs(tmp, exist_ok=True)
+    try:
+        script = os.path.join(tmp, "selftest.py")
+        with open(script, "w", encoding="utf-8") as f:
+            f.write(TRAINER_SELFTEST)
+        plan = training_plan(training_settings()["base"])
+        env = dict(os.environ, HF_HOME=training_dir("hf-cache"), PYTHONUNBUFFERED="1",
+                   TOKENIZERS_PARALLELISM="false", CUDA_VISIBLE_DEVICES=str(plan.get("gpu", 0)))
+        conv = os.path.join(llama_source_dir(), "convert_lora_to_gguf.py") if llama_source_dir() else ""
+        fast = training_settings().get("engine") == "fast" and fast_trainer_python()
+        py = fast_trainer_python() if fast else trainer_python()      # the environment training will really use
+        args = {"tmp": tmp, "convert": conv, "engine": "unsloth" if fast else "standard"}
+
+        def on(ev):
+            if ev.get("stage") == "check":
+                job["checks"].append({k: ev.get(k) for k in ("check", "ok", "detail", "seconds", "peak_mb")})
+                job.update(stage="testing", text=f"{ev['check']}: {'ok' if ev['ok'] else 'skipped' if ev['ok'] is None else 'failed'}",
+                           progress=len(job["checks"]) / 8)
+        code, tail = _pump_trainer([py, script, json.dumps(args)], env, tmp, job, False, on)
+        if job.get("cancel"):
+            raise RuntimeError("cancelled")
+        failed = [c["check"] for c in job["checks"] if c["ok"] is False]
+        if code != 0 and not job["checks"]:
+            raise RuntimeError("the test didn't start: " + " | ".join(tail[-4:])[:500])
+        ok = sum(1 for c in job["checks"] if c["ok"])
+        job.update(stage="done" if not failed else "failed",
+                   text=f"{ok} of {len(job['checks'])} checks passed" + (f"; failed: {', '.join(failed)}" if failed else ""))
+        log(f"trainer self-test: {job['text']}")
+    except Exception as e:   # noqa: BLE001
+        job.update(stage="failed", text=str(e)[:500])
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+        job["finished"] = _now_ms()
+
+
+def _selftest_routes(routes, cfg, chats):
+    @routes.add("POST", "/training/selftest")
+    def post_training_selftest(self, path, m):
+        try:
+            return self.send_json(200, trainer_selftest_start())
+        except ValueError as e:
+            return self.send_json(400, {"error": str(e)})
+
+
+EXTRA_ROUTES.append(_selftest_routes)
 # ---- Testing a new model before keeping it (0.43) ----------------------------------------------------------------
 # A newer model (or a new llama.cpp) can quietly get worse at what Stella does here: using her tools, your kind of
 # questions. With a test set (thumbs up/down and corrections become cases), switching models becomes:

@@ -43,6 +43,24 @@ async function openServer() {
     const busy = !st.loaded || models.some(m => m.download && m.download.state === "downloading");
     clearTimeout(timer); if (busy) timer = setTimeout(loadServer, 2500);
   }
+  // 0.63: her packs and Starseed's ladder, mirrored to the copy folder
+  async function loadBig() {
+    const el = d.querySelector("#bbig"); if (!el) return;
+    let g; try { g = await api("/backups/big"); } catch (e) { el.innerHTML = ""; return; }
+    const mb = n => (n / 1048576 >= 1024 ? (n / 1073741824).toFixed(1) + " GB" : Math.round(n / 1048576) + " MB");
+    el.innerHTML = `<h3 style="margin-top:14px">The big things</h3>
+      <p class="sub">Her packs and Starseed's ladder (with its champion model) take days to make. They're mirrored to the copy folder above, in <b>stellai-big</b>, after each backup: only what changed is copied. Now: ${g.files} file(s), ${mb(g.bytes)}.</p>
+      ${g.ready ? "" : `<p class="sub" style="color:var(--gold)">${icon("warn")}Set "Also copy to" (a folder on another drive) to protect them.</p>`}
+      ${chk("bgOn", "Mirror the big things", g.big)}${chk("bgAll", "Also every model ever on the ladder (not just the champion)", g.big_ladder_all)}${chk("bgRuns", "Also unfinished training runs (to resume elsewhere)", g.big_runs)}
+      <p class="sub">${g.last ? `Last: ${new Date(g.last.time).toLocaleString()} (${g.last.copied} copied)` : "Not mirrored yet"}${g.error ? ` · <span class="err">${esc(g.error)}</span>` : ""}</p>
+      <div class="btns"><button id="bgNow" ${g.ready ? "" : "disabled"}>Mirror now</button><button id="bgBack" ${g.ready ? "" : "disabled"}>Restore them</button></div>`;
+    ["bgOn", "bgAll", "bgRuns"].forEach((id, i) => { el.querySelector("#" + id).onchange = async ev => {
+      try { await api("/backups/big", { method: "POST", json: { [["big", "big_ladder_all", "big_runs"][i]]: ev.target.checked } }); loadBig(); } catch (er) { alertBox(er.message); } }; });
+    el.querySelector("#bgNow").onclick = async ev => { ev.target.disabled = true; ev.target.textContent = "Mirroring…";
+      try { await api("/backups/big", { method: "POST", json: { run: true } }); } catch (er) { alertBox(er.message); } loadBig(); };
+    el.querySelector("#bgBack").onclick = async () => { if (!(await confirmBox("Copy her packs and Starseed's ladder back from the copy folder? Files that are the same are left alone."))) return;
+      try { const r = await api("/backups/big/restore", { method: "POST", json: {} }); notice(`Restored ${r.packs} pack file(s) and ${r.starseed} Starseed file(s).`); loadBig(); } catch (er) { alertBox(er.message); } };
+  }
   async function loadBackups() {
     let b; try { b = await api("/backups"); } catch (e) { d.querySelector("#bk").innerHTML = `<p class="err">${esc(e.message)}</p>`; return; }
     d.querySelector("#bk").innerHTML = `<p class="sub">Every night the server saves your chats, memories, projects, photos and wake words. It keeps the last ${b.keep}.</p>
@@ -51,7 +69,9 @@ async function openServer() {
       <label class="sub" style="display:block;margin-top:10px">Also copy to (folder on the server, e.g. a USB drive)</label>
       <div style="display:flex;gap:8px"><input id="bcopy" value="${esc(b.copy_to || "")}" placeholder="/media/you/USB/stellai"><input id="bkeep" type="number" min="2" max="60" value="${b.keep}" style="width:80px" title="How many to keep"><button id="bsave">Save</button></div>
       <p class="sub">To restore: Linux: run stellai-restore.sh on the server. Windows: StellAI app → Restore a backup.</p>
+      <div id="bbig"></div>
       <div class="list">${(b.backups || []).slice(0, 14).map(f => `<div class="row"><span class="t sub">${esc(f.name)}</span><span class="sub">${Math.round(f.size / 1e6)} MB</span></div>`).join("")}</div>`;
+    loadBig();
     d.querySelector("#bnow").onclick = async e => { e.target.disabled = true; e.target.textContent = "Backing up…";
       try { await api("/backups", { method: "POST", json: {} }); } catch (err) { alertBox(err.message); } loadBackups(); };
     d.querySelector("#bsave").onclick = async () => {

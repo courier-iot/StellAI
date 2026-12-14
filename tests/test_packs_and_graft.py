@@ -173,7 +173,9 @@ check("PagedAdamW8bit" in g and "PagedAdamW8bit" in h.TRAIN_SCRIPT, "both traine
 check("load_in_4bit=True" in g and 'args["base"]' in g and 'args["instruct"]' in g, "the graft trains on the Base "
       "model in 4-bit, with her chat format from the Instruct one")
 check('set_adapter(["docs", "voice"])' in g and '".voice." in n' in g, "how-she-talks trains on top of who-she-is")
-check("spectral_penalty" in g and "matrix_norm" in g, "a spectral penalty keeps each pack's change small")
+pen = g[g.index("def spectral_penalty("):g.index("def train(")]
+check("vecs[i] = v" in pen and "qr(" not in pen and "svd" not in pen,
+      "a spectral penalty keeps each pack's change small, without a QR (no gradient when B starts at zero)")
 check("def pack_compress_pair" in g and "rank_pattern" in g and "lora_alpha=1" in g, "both packs are compressed "
       "per layer")
 check('args["energy_attn"]' in g and 'args["energy_mlp"]' in g, "attention and feed-forward layers get their own "

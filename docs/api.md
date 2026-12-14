@@ -11,6 +11,9 @@ This list is made by `python3 server/stellai_hub.py --list-routes`; the tests fa
 |---|---|---|
 | GET | `/sites` | API key |
 | POST | `/sites` | API key |
+| GET | `/backups/big` | API key |
+| POST | `/backups/big` | API key |
+| POST | `/backups/big/restore` | API key |
 | GET | `/auth/status` | no key |
 | POST | `/auth/login` | no key |
 | GET | `/auth/me` | API key |
@@ -134,6 +137,7 @@ This list is made by `python3 server/stellai_hub.py --list-routes`; the tests fa
 | GET | `/character` | API key |
 | POST | `/character` | API key |
 | POST | `/character/graft` | API key |
+| POST | `/training/selftest` | API key |
 | GET | `/server/model-check` | API key |
 | GET | `/backups/offsite` | API key |
 | POST | `/backups/offsite` | API key |
