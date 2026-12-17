@@ -70,12 +70,17 @@ def assemble_pc_helper():
     return text.replace('"""', "<3Q>")
 
 
+def assemble_portainer_setup():
+    """The one-command Docker and Portainer setup (0.66)."""
+    return open(os.path.join(HERE, "programs", "stellai-portainer.sh"), encoding="utf-8").read()
+
+
 def assemble_pc_setup():
     """The Linux setup script of the PC helper."""
     return open(os.path.join(HERE, "pc_helper", "stellai-pc-setup.sh"), encoding="utf-8").read()
 
 
-GENERATED = {"stellai_pc_helper.py": assemble_pc_helper, "stellai-pc-setup.sh": assemble_pc_setup, "webchat.html": assemble_webchat, "i18n.json": assemble_i18n, "legal.json": assemble_legal,
+GENERATED = {"stellai_pc_helper.py": assemble_pc_helper, "stellai-pc-setup.sh": assemble_pc_setup, "stellai-portainer.sh": assemble_portainer_setup, "webchat.html": assemble_webchat, "i18n.json": assemble_i18n, "legal.json": assemble_legal,
              "stellai-arm.ino": assemble_arm_firmware, "stellai-cam.ino": assemble_cam_firmware}
 
 
@@ -98,9 +103,9 @@ def build():
             raise SystemExit(f'{file} can\'t contain """ or \\N (it goes inside a Python r-string)')
         return f'{name} = r"""' + content + '"""  ' + marker
     src, n = EMBED.subn(embed, src)
-    if n != 8:
-        raise SystemExit("expected 8 EMBED lines (web chat, avatar, translations, legal, arm and camera firmware, PC helper "
-                         f"and its setup), found {n}")
+    if n != 9:
+        raise SystemExit("expected 9 EMBED lines (web chat, avatar, translations, legal, arm and camera firmware, PC helper "
+                         f"and its setup, Portainer setup), found {n}")
     first, rest = src.split("\n", 1)
     if not first.startswith("#!"):
         raise SystemExit("00_core.py must start with the #! line")

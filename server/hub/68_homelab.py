@@ -741,6 +741,137 @@ TOOL_GROUP_LABELS.update({"security_cameras": "what the security cameras saw (Fr
                           "graphs": "Grafana dashboards and alerts", "recipes": "recipes and the meal plan (Mealie)"})
 
 
+# ---- Homebox: where things are (0.66) ------------------------------------------------------------------------------------------------------------
+# Homebox 0.26 and newer, with an API key (Profile → API Keys). Places and things are both "entities" there; a thing's place is its parent.
+HOMEBOX_CHANGES = {"add", "move", "add_place"}
+
+
+def homebox(c, method, path, body=None):
+    key = re.sub(r"^bearer\s+", "", c["key"].strip(), flags=re.I)
+    return svc_http(method, c["url"] + "/api/v1" + path, body=body, headers={"Authorization": "Bearer " + key})
+
+
+def _homebox_search(c, q="", places=None, limit=25, parent=""):
+    args = {"page": 1, "pageSize": limit}
+    if q:
+        args["q"] = q
+    if places is not None:
+        args["isLocation"] = "true" if places else "false"
+    if parent:
+        args["parentIds"] = parent
+    return (homebox(c, "GET", "/entities?" + urllib.parse.urlencode(args)) or {}).get("items") or []
+
+
+def _homebox_where(c, e):
+    """'Garage › Shelf 2 › Red box' for a thing (the last step is the thing itself, so it's left off)."""
+    path = homebox(c, "GET", f"/entities/{e['id']}/path") or []
+    return " › ".join(str(p.get("name")) for p in path if p.get("id") != e["id"])
+
+
+def _homebox_things(c, want):
+    """Things by name: the words as said first, then without a plural s, then the longest word by itself."""
+    w = " ".join(str(want or "").split())
+    if not w:
+        raise ValueError("which thing?")
+    tries = [w] + ([w[:-1]] if len(w) > 3 and w.lower().endswith("s") else []) + \
+        ([max(w.split(), key=len)] if " " in w else [])
+    for t in dict.fromkeys(tries):
+        hits = _homebox_search(c, t, places=False)
+        if hits:
+            return sorted(hits, key=lambda e: (e["name"].lower() != w.lower(), not e["name"].lower().startswith(t.lower()), len(e["name"])))
+    return []
+
+
+def _homebox_one(c, want, places):
+    if places:
+        w = " ".join(str(want or "").split())
+        if not w:
+            raise ValueError("which place?")
+        hits = _homebox_search(c, w, places=True)
+    else:
+        hits = _homebox_things(c, want)
+    same = [e for e in hits if e["name"].lower() == str(want).strip().lower()] or hits
+    if not same:
+        if places:
+            raise ValueError(f"there's no place called “{want}”. Places: " + ", ".join(e["name"] for e in _homebox_search(c, "", True, 40)) +
+                             " (action=add_place makes a new one)")
+        raise ValueError(f"nothing called “{want}” is in Homebox")
+    if len(same) > 1:
+        raise ValueError("which one? " + "; ".join(f"{e['name']} ({_homebox_where(c, e) or 'no place'})" for e in same[:8]))
+    return same[0]
+
+
+def _homebox_type(c, place):
+    t = next((t for t in homebox(c, "GET", "/entity-types") or [] if bool(t.get("isLocation")) == place), None)
+    if not t:
+        raise RuntimeError("Homebox has no type for that yet; make one there first")
+    return t["id"]
+
+
+def tool_inventory(args):
+    action = str(args.get("action") or "find").lower()
+    c = svc_need("homebox")
+    if action == "find":
+        hits = _homebox_things(c, args.get("item"))
+        rows = [{"name": e["name"], "where": _homebox_where(c, e) or "no place set", "how_many": e.get("quantity"),
+                 **({"about": e["description"][:200]} if e.get("description") else {})} for e in hits[:6]]
+        return {"found": rows, "more": max(0, len(hits) - 6)}, "; ".join(f"{r['name']}: {r['where']}" for r in rows[:3]) or "It isn't in Homebox"
+    if action == "places":
+        rows = _homebox_search(c, "", True, 100)
+        return {"places": [{"name": e["name"], **({"inside": e["parent"]["name"]} if e.get("parent") else {})} for e in rows]}, f"{len(rows)} places"
+    if action == "list":
+        p = _homebox_one(c, args.get("place"), True)
+        rows = _homebox_search(c, "", None, 100, p["id"])
+        return {"place": p["name"], "things": [{"name": e["name"], "how_many": e.get("quantity"),
+                                                 **({"place": True} if (e.get("entityType") or {}).get("isLocation") else {})} for e in rows]}, \
+            f"{len(rows)} in {p['name']}"
+    if action not in HOMEBOX_CHANGES:
+        raise ValueError("action: find, list, places, add, move, add_place")
+    svc_may_change("homebox")
+    if action == "move":
+        e, p = _homebox_one(c, args.get("item"), False), _homebox_one(c, args.get("place"), True)
+        was = _homebox_where(c, e)
+        homebox(c, "PATCH", f"/entities/{e['id']}", {"id": e["id"], "parentId": p["id"]})
+        return {"moved": e["name"], "from": was, "to": p["name"]}, f"{e['name']} is in {p['name']} now"
+    name = " ".join(str(args.get("place") if action == "add_place" else args.get("item") or "").split())[:255]
+    if not name or name == "None":
+        raise ValueError("what is it called?")
+    inside = args.get("inside") if action == "add_place" else args.get("place")
+    parent = _homebox_one(c, inside, True) if inside else None
+    if action == "add_place" and any(e["name"].lower() == name.lower() and ((e.get("parent") or {}).get("id") == (parent or {}).get("id"))
+                                     for e in _homebox_search(c, name, True)):
+        raise ValueError(f"{name} is already there")
+    try:
+        n = float(args.get("quantity") or 1)
+    except (TypeError, ValueError):
+        raise ValueError("quantity: a number")
+    homebox(c, "POST", "/entities", {"name": name, "quantity": n, "description": str(args.get("notes") or "")[:1000],
+                                     "entityTypeId": _homebox_type(c, action == "add_place"), "tagIds": [],
+                                     **({"parentId": parent["id"]} if parent else {})})
+    return {"added": name, "place": (parent or {}).get("name")}, f"Added {name}" + (f" in {parent['name']}" if parent else "")
+
+
+service("homebox", "Homebox (where things are)", "\"Where's the soldering iron?\", \"what's on shelf 2?\", \"I put the drill in the garage.\"",
+        [{"name": "url", "label": "Address", "placeholder": "http://192.168.1.10:3100"},
+         {"name": "key", "label": "API key (Homebox: Profile → API Keys)", "secret": True},
+         {**LEVEL_FIELD, "options": ["without asking", "ask first", "look only"]}],
+        lambda c: {"things": (homebox(c, "GET", "/entities?page=1&pageSize=1&isLocation=false") or {}).get("total", 0)}, "docs/integrations.md#homebox")
+_svc_filter("homebox", "inventory")
+KID_TOOLS.add("inventory")
+CHANGING_TOOLS.add("inventory")
+svc_changes("homebox", "inventory", HOMEBOX_CHANGES)
+SERVER_TOOLS["inventory"] = (tool_inventory, _fn(
+    "inventory", "Where the household's things are (Homebox): action=find (item: where is it), list (place: what's in it), places, add (item, place, quantity, notes), "
+                 "move (item, place: when the user put it somewhere else), add_place (place, inside).",
+    {"action": _p("find | list | places | add | move | add_place"), "item": _p("The thing's name, e.g. soldering iron"),
+     "place": _p("The place's name, e.g. Garage"), "inside": _p("For add_place: the place it's in (optional)"),
+     "quantity": _p("How many", "number"), "notes": _p("For add: anything worth keeping")}, ["action"]))
+TOOL_GROUPS["inventory"] = ["inventory"]
+TOOL_TRIGGERS["inventory"] = re.compile(r"\b(where('?s| is| are| did)|homebox|inventory|shelf|drawer|garage|box|cupboard|attic|basement|toolbox|"
+                                        r"i (put|moved|left|keep|stored)|do (we|i) have|how many)\b", re.I)
+TOOL_GROUP_LABELS["inventory"] = "where the household's things are (Homebox)"
+
+
 # ---- finding programs on the home network ----------------------------------------------------------------------------------------------------
 # Only when you press the button, only this server's own home network (a /24), and only these programs' usual ports: one
 # harmless page each, no passwords tried.
@@ -752,6 +883,7 @@ HOMELAB_PORTS = {
     80: [("dns", "http", "/api/info/login", r'"dns"'), ("dns", "http", "/control/status", "AdGuard")],
     3000: [("grafana", "http", "/api/health", r'"database"'), ("dns", "http", "/control/status", "AdGuard"), ("forgejo", "http", "/api/v1/version", r'"version"')],
     9925: [("mealie", "http", "/api/app/about", r'"demoStatus"|"allowSignup"')],
+    3100: [("homebox", "http", "/api/v1/status", r'"allowRegistration"')],
     3001: [("uptime_kuma", "http", "/api/entry-page", r'"type"\s*:\s*"entryPage"')],
     8096: [("jellyfin", "http", "/System/Info/Public", r'"ServerName"')],
     4533: [("navidrome", "http", "/ping", r"^\.$")],

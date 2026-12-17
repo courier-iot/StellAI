@@ -47,7 +47,7 @@ for f in ["server/stellai_tune.py", "server/build_hub.py", "server/stellai_panel
 bash = shutil.which("bash")
 if bash:
     for f in ["server/stellai-setup.sh", "server/stellai-proxmox.sh", "server/stellai-display-setup.sh",
-              "server/pc_helper/stellai-pc-setup.sh"]:
+              "server/pc_helper/stellai-pc-setup.sh", "server/programs/stellai-portainer.sh"]:
         if os.path.exists(os.path.join(ROOT, f)):
             p = subprocess.run([bash, "-n", os.path.join(ROOT, f)], capture_output=True, text=True)
             check(p.returncode == 0, f"{f} parses", p.stderr)

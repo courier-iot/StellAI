@@ -95,11 +95,14 @@ build, checkers send work back until it's right, and nothing gets published with
 | | |
 |---|---|
 | **Home** | Home Assistant · MQTT · Zigbee2MQTT · ESPHome · Tasmota · Shelly |
-| **Media** | Jellyfin · Navidrome · Immich · ComfyUI · Mealie |
+| **Media** | Jellyfin · Navidrome · Immich · ComfyUI · Mealie · Homebox |
 | **Servers** | Proxmox · Uptime Kuma · Forgejo / Gitea · Paperless-ngx · Kiwix · Docker / Portainer · Pi-hole · AdGuard Home · Grafana |
 | **Making** | OctoPrint · Moonraker (Klipper) · arduino-cli · Blender · FreeCAD · KiCad |
 | **Messages** | ntfy · Matrix · Signal · your own email (IMAP) and calendars (CalDAV) |
 | **Robots and cameras** | ESP32 arms and cameras · LeRobot SO-100 / SO-101 · myCobot · xArm / Lite 6 · ROS 2 · Frigate |
+
+**Don't have one yet?** Ask "set up Mealie" and Stella installs it on your own Docker computer, connects it and looks after
+its backups and updates (Mealie and Homebox so far, more to come).
 
 And they work together: the printer tells you when it's done, a crashed service gets its Proxmox VM offered a
 restart, warranty dates in scanned receipts turn into reminders, and you can approve requests with a "yes" in

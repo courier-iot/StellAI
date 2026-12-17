@@ -16,6 +16,7 @@ SETTINGS_IN_BACKUP = ("personality.json", "memory-settings.json", "self-check.js
                       # 0.62: her packs and character sheet (the pack files themselves are large and stay on the server)
                       "packs.json", "character.json",
                       "pcs.json",        # 0.64: your computers and what she may do there
+                      "programs.json",   # 0.66: what she installed, where, and which version
                       "dns-timers.json", "homelab-wanted.json",   # 0.65: "block that site for an hour"; programs picked in the setup
                       # sign-ins: copied still encrypted, so they come back on this server (elsewhere: set them again)
                       "accounts.json")
@@ -27,6 +28,7 @@ NOT_IN_BACKUP = {
     "mail-secrets.json": "secret", "mcp-secrets.json": "secret", "mcp-oauth.json": "secret", "immich-secrets.json": "secret",
     "ntfy-secrets.json": "secret", "proxmox-secrets.json": "secret", "services-secrets.json": "secret",
     "offsite-secrets.json": "secret", "voiceprints.json": "secret", "starseed-secrets.json": "secret",
+    "programs-secrets.json": "secret",
     "github.json": "written into the backup without its token",
     "failover.json": "secret (the backup servers' keys)",
     # records that fill up again by themselves

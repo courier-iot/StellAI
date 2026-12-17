@@ -908,11 +908,11 @@ done
 
 # Screen 8 (Custom only, 0.65): programs you already run, for Stella to work with. Only noted here: their cards come first in
 # Settings → Integrations, where the address and key are tested. HOMELAB="frigate docker" answers ahead ("none" for none).
-HOMELAB_IDS="frigate docker dns grafana mealie proxmox uptime_kuma immich jellyfin navidrome paperless kiwix forgejo printer comfyui mqtt"
+HOMELAB_IDS="frigate docker dns grafana mealie homebox proxmox uptime_kuma immich jellyfin navidrome paperless kiwix forgejo printer comfyui mqtt"
 if [[ -z ${HOMELAB:-} && $EASY != 1 && $REUSE != 1 && $MODE != extras ]]; then
   ui_check HOMELAB "Programs you already run" "Tick the ones on your network that Stella should work with. Nothing is installed or changed: afterwards you connect each one in Settings > Integrations (which can also find them), and choose what she may do there. Not sure? Leave them off; they're always in Settings." \
     frigate "Frigate (security cameras)" off docker "Docker / Portainer" off dns "Pi-hole or AdGuard Home (ad blocking)" off \
-    grafana "Grafana (graphs and alerts)" off mealie "Mealie (recipes)" off proxmox "Proxmox VE" off uptime_kuma "Uptime Kuma" off \
+    grafana "Grafana (graphs and alerts)" off mealie "Mealie (recipes)" off homebox "Homebox (where things are)" off proxmox "Proxmox VE" off uptime_kuma "Uptime Kuma" off \
     immich "Immich (photos)" off jellyfin "Jellyfin (films and shows)" off navidrome "Navidrome (music)" off \
     paperless "Paperless-ngx (documents)" off kiwix "Kiwix (offline Wikipedia)" off forgejo "Forgejo / Gitea" off \
     printer "3D printer (OctoPrint or Moonraker)" off comfyui "ComfyUI (pictures)" off mqtt "MQTT devices" off

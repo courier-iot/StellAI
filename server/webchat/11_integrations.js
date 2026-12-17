@@ -6,6 +6,7 @@ async function openIntegrations() {
   const [nt, fw] = await Promise.all([get("/integrations/ntfy"), get("/firmware")]);
   const card = (title, body) => `<div style="border:1px solid var(--line);border-radius:12px;padding:10px 12px;margin:10px 0"><b>${title}</b>${body}</div>`;
   const d = dialog(`<h2>${icon("link")}Integrations</h2>
+    <div id="progCard"></div>
     ${card("Phone notifications (ntfy)", `<p class="sub">Alerts, requests for your OK and reminders ring on your phone even when the StellAI app is closed, without Google's push service. Install the ntfy app (F-Droid or your app store) and subscribe to the topic below.</p>
       <label style="display:flex;gap:8px;align-items:center"><input type="checkbox" id="ntOn" style="width:auto" ${nt.on ? "checked" : ""}>Send notifications</label>
       <label class="sub">Server</label><input id="ntSrv" value="${esc(nt.server || "https://ntfy.sh")}">
@@ -50,6 +51,7 @@ async function openIntegrations() {
     q("#svcCards").appendChild(c);
   }
   const again = () => { d.remove(); openIntegrations(); };
+  drawPrograms(q("#progCard"), again);
   q("#svcFind").oninput = e => { const w = e.target.value.trim().toLowerCase(); d.querySelectorAll("[data-sid]").forEach(c => { c.style.display = c.dataset.words.includes(w) ? "" : "none"; }); };
   const found = r => {
     if (!r || !q("#scanOut")) return;

@@ -1,0 +1,38 @@
+name: Programs check
+
+# "Set up Mealie" with the real programs (tests/e2e/programs.py): the one-command Docker and Portainer setup, then
+# installing, connecting, using, backing up, restoring, updating and removing Mealie and Homebox. Weekly, on request,
+# and when one of its files changes. It never blocks a release; a red run means "look before relying on it".
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "43 9 * * 2"
+  push:
+    branches: [main]
+    paths:
+      - "server/hub/68_programs.py"
+      - "server/hub/68_homelab.py"
+      - "server/programs/stellai-portainer.sh"
+      - "tests/e2e/programs.py"
+      - ".github/workflows/programs.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  programs:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - run: pip install cryptography
+      - name: Set up, use, back up, update and remove the real programs
+        run: python tests/e2e/programs.py
+      - name: What Docker has (if it failed)
+        if: failure()
+        run: |
+          docker ps -a
+          docker images

@@ -5,6 +5,7 @@ Outside services Stella can use. Each one is off until you set it up in the web 
 of card (Test and save, Forget) and the same health check. Keys and secrets are stored encrypted on the server,
 are left out of backups, and are never shown again after you save them.
 
+- [Programs Stella can set up](#programs-stella-can-set-up)
 - [Firmware: arduino-cli](#firmware-arduino-cli)
 - [Proxmox](#proxmox)
 - [Phone notifications: ntfy](#phone-notifications-ntfy)
@@ -25,8 +26,44 @@ are left out of backups, and are never shown again after you save them.
 - [Pi-hole and AdGuard Home](#pi-hole-and-adguard-home)
 - [Grafana](#grafana)
 - [Mealie](#mealie)
+- [Homebox](#homebox)
 - [How they work together](#how-they-work-together)
 - [Who may use what](#who-may-use-what)
+
+## Programs Stella can set up
+
+Ask "set up Mealie" or "set up Homebox", and she does it: she installs the program on your own Docker computer, makes a
+sign-in for it, connects herself and looks after it. Or use the buttons in Settings → Integrations → *Programs Stella can
+set up*. What you already run yourself is still connected with the cards further down that page.
+
+| Program | For | Needs about |
+|---|---|---|
+| Mealie | Recipes, the meal plan, the shopping list | 1 GB of memory |
+| Homebox | Where things are: tools, boxes, shelves, papers | 300 MB of memory |
+
+**Once, before the first one:** Settings → Integrations → **Set up Docker** shows one command for the Linux computer the
+programs should run on (it can be the server itself). It installs Docker from that system's own packages and Portainer if
+they're missing, makes Portainer's administrator with a new password (shown once, so keep it), and connects Stella. If you
+already have Portainer, connect it with the Docker card and an access token. On Windows, install Docker Desktop and
+Portainer yourself and connect it the same way.
+
+**What to expect:**
+
+- Only the programs in this table, each at one exact version tested with StellAI. She can't install anything else.
+- Installing, updating, restoring and removing always ask you first and say exactly what happens.
+- Every update, restore and removal makes a backup first. If a new version doesn't work, the old one comes back with your
+  data. A backup stops the program for a few seconds; the newest three are kept on Stella's server, in `program-backups`
+  in her data folder.
+- Removing keeps the program's data for next time, unless you say to delete it too.
+- The sign-in is made at random, stored encrypted, and shown only to you under **Show sign-in**. Stella never says it in a
+  chat.
+
+**Good to know:**
+
+- The program's page can be opened by anyone on your home network (it asks for the sign-in). Docker opens its ports itself,
+  past the `ufw` firewall, so don't forward them on your router. The pages use plain http.
+- Whoever has Portainer's password or token controls that computer's Docker, which is as good as being its administrator.
+- The backups in `program-backups` aren't part of StellAI's own backup, because they can be large. Copy that folder too.
 
 ## Firmware: arduino-cli
 
@@ -308,6 +345,15 @@ the office". Panels that only reuse another panel's data can't be read. A new al
 Make a token in your profile → *API Tokens*. "Show the chili recipe in the kitchen", "what's for dinner?", "put the
 ingredients on the shopping list", "save this recipe: https://…"
 
+## Homebox
+
+Needs Homebox 0.26 or newer and an API key (*Profile → API Keys*); if Stella set it up, it's connected already.
+
+- "Where's the soldering iron?"
+- "I put the drill on shelf 2"
+- "What's in the garage?"
+- "Add a box of M3 screws to the red toolbox"
+
 ## How they work together
 
 - **The printer tells you when it's done**: a finished or failed print sends an alert, with a picture from the
@@ -344,7 +390,8 @@ ingredients on the shopping list", "save this recipe: https://…"
 |---|---|---|---|---|---|
 | Proxmox, Forgejo, firmware, Paperless, Immich, ntfy | ✓ | | | | |
 | Frigate, Docker, Pi-hole / AdGuard, Grafana, your computers | ✓ | | | | |
-| Mealie | ✓ | ✓ | ✓ | | |
+| Mealie, Homebox | ✓ | ✓ | ✓ | | |
+| Setting up, updating and removing programs | ✓ | | | | |
 | Printer, ComfyUI, Uptime Kuma | ✓ | ✓ | | | |
 | Music and video, lights and switches (MQTT, Home Assistant), All devices | ✓ | ✓ | ✓ | ✓ | |
 | Offline library (Kiwix) | ✓ | ✓ | ✓ | | |

@@ -55,6 +55,26 @@ def routes_markdown():
     return "\n".join(rows)
 
 
+class CountingReader:
+    """A request's body as it arrives, counting how much of it was read."""
+
+    def __init__(self, f):
+        self.f, self.count = f, 0
+
+    def read(self, n=-1):
+        out = self.f.read(n)
+        self.count += len(out)
+        return out
+
+    def readinto(self, b):
+        n = self.f.readinto(b)
+        self.count += n or 0
+        return n
+
+    def __getattr__(self, name):
+        return getattr(self.f, name)
+
+
 def make_http_handler(cfg, chats):
     routes = Routes()
     for add_routes in EXTRA_ROUTES:     # web addresses of the parts added in 0.40.0 (18_… to 29_…, 39_…)
@@ -1022,6 +1042,28 @@ def make_http_handler(cfg, chats):
             self.wfile.write(data)
 
         def dispatch(self, method):
+            """Answers one request. What a route didn't read of the body is taken off the line afterwards (0.66): on a
+            connection that's used again, the leftover would be read as the start of the next request."""
+            line, self.rfile = self.rfile, CountingReader(self.rfile)
+            try:
+                return self.answer(method)
+            finally:
+                read, self.rfile = self.rfile.count, line
+                try:
+                    left = int(self.headers.get("Content-Length") or 0) - read
+                except ValueError:
+                    left = -1
+                if left < 0 or left > 100_000 or self.headers.get("Transfer-Encoding"):
+                    self.close_connection = True
+                elif left:
+                    try:
+                        self.connection.settimeout(5)
+                        self.rfile.read(left)
+                        self.connection.settimeout(self.timeout)
+                    except OSError:
+                        self.close_connection = True
+
+        def answer(self, method):
             path = urlparse(self.path).path
             if is_blocked(self.client_address[0]):     # too many wrong keys from there lately
                 return self.send_json(429, {"error": "too many wrong API keys from this address; try again later"})

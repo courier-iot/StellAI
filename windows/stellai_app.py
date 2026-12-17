@@ -103,7 +103,7 @@ def set_window_language(cfg):
     I18N_TEXTS.clear()
     I18N_TEXTS.update(getattr(stellai_hub, "I18N", {}).get(window_language(cfg), {}))
 HOMELAB_PROGRAMS = (("frigate", "Frigate"), ("docker", "Docker / Portainer"), ("dns", "Pi-hole / AdGuard Home"), ("grafana", "Grafana"),
-                    ("mealie", "Mealie"), ("proxmox", "Proxmox VE"), ("uptime_kuma", "Uptime Kuma"), ("immich", "Immich"),
+                    ("mealie", "Mealie"), ("homebox", "Homebox"), ("proxmox", "Proxmox VE"), ("uptime_kuma", "Uptime Kuma"), ("immich", "Immich"),
                     ("jellyfin", "Jellyfin"), ("navidrome", "Navidrome"), ("paperless", "Paperless-ngx"), ("kiwix", "Kiwix"),
                     ("forgejo", "Forgejo / Gitea"), ("printer", "OctoPrint / Moonraker"), ("comfyui", "ComfyUI"), ("mqtt", "MQTT"))
 SHOW_PORT = 48092   # a second launch asks the running app to show its window

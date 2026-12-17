@@ -184,6 +184,14 @@ This list is made by `python3 server/stellai_hub.py --list-routes`; the tests fa
 | POST | `/mocap/clips` | API key |
 | POST | `/mocap/play` | API key |
 | GET | `/gpu` | API key |
+| GET | `/programs` | API key |
+| GET | `/programs/hosts` | API key |
+| POST | `/programs/code` | API key |
+| GET | `/programs/setup.sh` | no key |
+| POST | `/programs/connect` | no key |
+| GET | `/programs/([a-z]{2,20})/plan` | API key |
+| GET | `/programs/([a-z]{2,20})/signin` | API key |
+| POST | `/programs/([a-z]{2,20})/(install|update|backup|restore|remove)` | API key |
 | GET | `/admin` | no key |
 | GET | `/admin/overview` | API key |
 | GET | `/admin/log` | API key |

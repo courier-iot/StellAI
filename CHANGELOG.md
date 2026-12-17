@@ -2,6 +2,23 @@
 
 Newest first. What's still open is in [TODO.md](TODO.md).
 
+## 0.66.0
+
+**Added**
+- **Programs Stella sets up when you ask** (docs/integrations.md): "set up Mealie" or "set up Homebox". She shows what goes where, and after your OK installs it through Portainer, makes a sign-in for it, connects herself and tells you when it's ready. Also as buttons in Settings → Integrations. Picking the programs you already run during setup stays as it was.
+  - Update, back up, put a backup back and remove, by asking or with the buttons. Each change makes a backup first; an update that doesn't work is taken back, with your data.
+  - Only programs from a tested list, at an exact version. It always asks, also when Docker is set to "without asking".
+- **Set up Docker** with one command: Docker and Portainer on a Linux computer, connected to Stella.
+- **Homebox:** "where's the soldering iron?", "I put the drill on shelf 2", "what's in the garage?". Also in the setup's list and in *Find programs on my network*.
+- **Programs check** on GitHub (weekly and on request): does all of this with the real Portainer, Mealie and Homebox.
+- Tests: `test_programs`.
+
+**Changed**
+- **Fix:** after some buttons in the web chat (*Add a computer*, for example), the next request could fail or the page show "Error 501". Data a button sent and the server didn't need was taken for the start of the next request.
+
+**Removed**
+- Nothing.
+
 ## 0.65.0
 
 **Added**

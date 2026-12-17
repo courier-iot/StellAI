@@ -26,6 +26,7 @@ Built and tested against stand-ins, not yet tried for real:
 
 - [ ] **Computers** (0.64): the helper on the Mint PC (reading buttons by name, the sign) and on a Windows PC; *Test her aim*
   with her real model, then decide on clicking by sight or a screen model such as Holo3.
+- [ ] **Programs Stella sets up** (0.66): the Programs check on GitHub green, then on the Mint PC: Set up Docker, "set up Mealie", "set up Homebox"
 - [ ] **Homelab programs** (0.65): Frigate, Portainer, Pi-hole 6 / AdGuard Home, Grafana and Mealie with the real programs;
   *Find programs on my network*.
 - [ ] **Integrations** (0.46–0.50): an ESP32 flash with arduino-cli; Proxmox on the DL380p (status, snapshot); ntfy on the
