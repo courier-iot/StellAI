@@ -60,6 +60,7 @@ def svc_save(sid, values):
             raise ValueError(f"{f['label']} is needed")
         conf[f["name"]] = v
     answer = s["test"](conf) or {}
+    keep = answer.pop("_keep", None) or {}         # something the test found out that belongs to the settings
     if s["store"]:
         s["store"][1](conf, answer)
         timeline_add("settings", f"Connected {s['label']}", "")
@@ -67,7 +68,7 @@ def svc_save(sid, values):
     plain = _read_json("services.json", {})
     secret = _read_json("services-secrets.json", {})
     plain[sid] = {f["name"]: conf[f["name"]] for f in s["fields"] if not f.get("secret")}
-    plain[sid]["_saved"] = _now_ms()
+    plain[sid].update(keep, _saved=_now_ms())
     secret[sid] = {f["name"]: conf[f["name"]] for f in s["fields"] if f.get("secret")}
     _write_json("services.json", plain)
     _write_json("services-secrets.json", secret, private=True)
@@ -84,8 +85,9 @@ def svc_forget(sid):
         _write_json(name, d, private=name.endswith("secrets.json"))
 
 
-def svc_http(method, url, headers=None, body=None, raw=False, timeout=30, form=None, auth=None):
-    """One HTTP call to a service; JSON in and out unless raw. Errors come back as plain sentences."""
+def svc_http(method, url, headers=None, body=None, raw=False, timeout=30, form=None, auth=None, cert=""):
+    """One HTTP call to a service; JSON in and out unless raw. Errors come back as plain sentences. cert: the one
+    self-signed certificate (PEM) this service is known by."""
     data = None
     h = {"User-Agent": "StellAI", "Accept": "application/json", **(headers or {})}
     if form is not None:
@@ -97,8 +99,14 @@ def svc_http(method, url, headers=None, body=None, raw=False, timeout=30, form=N
     if auth:
         h["Authorization"] = "Basic " + base64.b64encode(f"{auth[0]}:{auth[1]}".encode()).decode()
     req = urllib.request.Request(url, data=data, headers=h, method=method)
+    ctx = None
+    if cert:
+        import ssl as _s
+        ctx = _s.create_default_context(cadata=cert)
+        ctx.check_hostname = False               # it's this exact certificate or nothing, whatever name is in it
+        ctx.verify_flags = (ctx.verify_flags | _s.VERIFY_X509_PARTIAL_CHAIN) & ~getattr(_s, "VERIFY_X509_STRICT", 0)
     try:
-        with urllib.request.urlopen(req, timeout=timeout) as r:
+        with urllib.request.urlopen(req, timeout=timeout, context=ctx) as r:
             out = r.read(50_000_000)
             if raw:
                 return out, r.headers.get("Content-Type", "")
@@ -110,6 +118,55 @@ def svc_http(method, url, headers=None, body=None, raw=False, timeout=30, form=N
         raise RuntimeError(f"{urlparse(url).netloc} said {e.code} {detail[:160]}")
     except (urllib.error.URLError, OSError) as e:
         raise RuntimeError(f"can't reach {urlparse(url).netloc} ({getattr(e, 'reason', e)})")
+
+
+def svc_stream(handler, url, headers=None):
+    """Passes a song, film or recording through to the screen that asked, piece by piece (seeking works)."""
+    h = {"User-Agent": "StellAI", **(headers or {})}
+    if handler.headers.get("Range"):
+        h["Range"] = handler.headers["Range"]
+    try:
+        up = urllib.request.urlopen(urllib.request.Request(url, headers=h), timeout=30)
+    except urllib.error.HTTPError as e:
+        return handler.send_json(e.code, {"error": "the media server said no"})
+    except (urllib.error.URLError, OSError) as e:
+        return handler.send_json(502, {"error": str(e)})
+    with up:
+        handler.send_response(up.status)
+        for k in ("Content-Type", "Content-Length", "Content-Range", "Accept-Ranges"):
+            if up.headers.get(k):
+                handler.send_header(k, up.headers[k])
+        handler.end_headers()
+        try:
+            while True:
+                chunk = up.read(256 * 1024)
+                if not chunk:
+                    break
+                handler.wfile.write(chunk)
+        except (BrokenPipeError, ConnectionResetError):
+            pass
+
+
+# What Stella may do with a service that can change things (0.65): the same choice on each of their cards.
+SVC_LEVELS = ["ask first", "look only", "without asking"]
+LEVEL_FIELD = {"name": "level", "label": "What Stella may change", "options": SVC_LEVELS}
+
+
+def svc_level(sid):
+    v = svc_conf(sid).get("level")
+    return v if v in SVC_LEVELS else SVC_LEVELS[0]
+
+
+def svc_may_change(sid):
+    """Raises when the owner set this service to look only."""
+    if svc_level(sid) == "look only":
+        raise RuntimeError(f"{SERVICES[sid]['label']} is set to look only (Settings → Integrations)")
+
+
+def svc_changes(sid, tool, actions):
+    """These actions of a tool change something: they ask first, unless the service's card says otherwise."""
+    APPROVAL_CHECKS.append(lambda name, args: name == tool and str((args or {}).get("action") or "").lower() in actions and
+                           svc_level(sid) == "ask first")
 
 
 def multipart(fields, files):

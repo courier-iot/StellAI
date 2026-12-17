@@ -486,6 +486,10 @@ All tools live in `app/src/main/java/com/stellai/app/PhoneTools.kt`: add a defin
 - **Go back to the previous version** (app: Inbox & activity; web chat: Server): undoes the last update; that version is skipped until a newer one comes out. Linux also goes back by itself when a new version won't start.
 - **Report a problem**: bundles the health check, recent log and last build error (keys and tokens removed) into a Programmer chat where Stella looks for the cause.
 
+## Computers
+
+Stella can open and use programs on your own PCs: [docs/computers.md](computers.md).
+
 ## Security and devices
 
 - **A key per device** (web chat: Settings → Security and devices): each phone, tablet or screen can have its own key, so a lost one is turned off on its own. Tie a device to a person (a kid's tablet) and it's always them: it only sees and makes their own chats (private, never learned from) and can't change settings. Only a hash of each key is kept. The main key keeps working.

@@ -94,7 +94,7 @@ def _child_env():
     return env
 
 
-def _run(cmd, timeout):
+def _run_renderer(cmd, timeout):
     flags = 0x08000000 if os.name == "nt" else 0  # CREATE_NO_WINDOW: no console flashing up
     try:
         p = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout, env=_child_env(),
@@ -124,9 +124,9 @@ def render_schemdraw(code, out_png):
         with open(runner, "w") as f:
             f.write(SCHEMDRAW_RUNNER)
         if DIAGRAM_RUNNER_CMD:
-            _run(list(DIAGRAM_RUNNER_CMD) + [src, out_png], timeout=40)
+            _run_renderer(list(DIAGRAM_RUNNER_CMD) + [src, out_png], timeout=40)
         else:
-            _run([PY_FOR_DIAGRAMS, "-I", runner, src, out_png], timeout=40)
+            _run_renderer([PY_FOR_DIAGRAMS, "-I", runner, src, out_png], timeout=40)
 
 
 def mermaid_command():
@@ -146,7 +146,7 @@ def render_mermaid(source, out_png):
         if not mmdc:
             raise ValueError("Mermaid isn't installed on this server; draw block diagrams with "
                              "kind='schemdraw' (schemdraw.flow) instead")
-        _run([mmdc, "-i", src, "-o", out_png, "-b", "white", "-s", "2"], timeout=60)
+        _run_renderer([mmdc, "-i", src, "-o", out_png, "-b", "white", "-s", "2"], timeout=60)
 
 
 def _wave_segments(wave):

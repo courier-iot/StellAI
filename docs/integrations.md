@@ -20,6 +20,11 @@ are left out of backups, and are never shown again after you save them.
 - [Matrix and Signal](#matrix-and-signal)
 - [Robot arms: ROS 2 and LeRobot](#robot-arms-ros-2-and-lerobot)
 - [Mocap Trainer S](#mocap-trainer-s)
+- [Frigate](#frigate)
+- [Docker and Portainer](#docker-and-portainer)
+- [Pi-hole and AdGuard Home](#pi-hole-and-adguard-home)
+- [Grafana](#grafana)
+- [Mealie](#mealie)
 - [How they work together](#how-they-work-together)
 - [Who may use what](#who-may-use-what)
 
@@ -276,6 +281,33 @@ Your Mocap Trainer S app sends the movements it records straight to Stella's ava
 which moods they fit. Stella then plays them on every avatar screen and picks ones that match how she feels. The
 connection is described for the app's side in [mocap-link.md](mocap-link.md).
 
+## Frigate
+
+Enter Frigate's address with its own port 5000 (the one without a sign-in, inside your network). "What did the cameras see
+last night?", "show me the clips on the TV", "show the front door at 14:30", "are all cameras working?"
+
+## Docker and Portainer
+
+Choose **Portainer** and make an access token under *My account → Access tokens*. On port 9443 Portainer uses a
+certificate it made itself: the first test remembers it, and only that one is accepted afterwards. If you renew it, press
+**Test and save** again. *Docker API* (port 2375) works too, but has no password, so only use it behind a socket proxy.
+
+## Pi-hole and AdGuard Home
+
+Pi-hole needs version 6. "Pause ad blocking for 10 minutes" always ends by itself. "Block tiktok.com for an hour" blocks the
+site and everything under it, and is taken back after the hour. Devices may reach a site for a few minutes longer when they
+looked it up just before.
+
+## Grafana
+
+Make a service account with the **Viewer** role and a token for it. "How warm was the server today?", "show the CPU panel in
+the office". Panels that only reuse another panel's data can't be read. A new alert that fires reaches your phone.
+
+## Mealie
+
+Make a token in your profile → *API Tokens*. "Show the chili recipe in the kitchen", "what's for dinner?", "put the
+ingredients on the shopping list", "save this recipe: https://…"
+
 ## How they work together
 
 - **The printer tells you when it's done**: a finished or failed print sends an alert, with a picture from the
@@ -311,6 +343,8 @@ connection is described for the app's side in [mocap-link.md](mocap-link.md).
 | | Owner | Adult | Kid | Guest | Kiosk |
 |---|---|---|---|---|---|
 | Proxmox, Forgejo, firmware, Paperless, Immich, ntfy | ✓ | | | | |
+| Frigate, Docker, Pi-hole / AdGuard, Grafana, your computers | ✓ | | | | |
+| Mealie | ✓ | ✓ | ✓ | | |
 | Printer, ComfyUI, Uptime Kuma | ✓ | ✓ | | | |
 | Music and video, lights and switches (MQTT, Home Assistant), All devices | ✓ | ✓ | ✓ | ✓ | |
 | Offline library (Kiwix) | ✓ | ✓ | ✓ | | |

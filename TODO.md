@@ -5,16 +5,15 @@ Effort is a rough guide: **S** about an hour, **M** an afternoon, **L** a day or
 
 ## Up next
 
-- [ ] **Rich accessibility update** (L): wire Stella into more of the usual homelab programs, as integrations with
+- [ ] **Rich accessibility update, the rest** (L; Frigate, Docker/Portainer, Pi-hole/AdGuard, Grafana and Mealie came in 0.65): wire Stella into more of the usual homelab programs, as integrations with
   the same cards, health checks and permissions. Candidates (pick from these when we get there):
-  - **Cameras and security:** Frigate deeper (clips and recordings on the screens, "what happened on the driveway
-    last night?"), Scrypted, go2rtc streams on the avatar screens.
-  - **Servers and storage:** Portainer / Docker, TrueNAS, Unraid, Proxmox Backup Server, Syncthing, Nextcloud files.
-  - **Network:** Pi-hole or AdGuard Home ("block that site for an hour"), UniFi or OPNsense ("who's on the Wi-Fi?"),
+  - **Cameras and security:** Scrypted, go2rtc streams on the avatar screens.
+  - **Servers and storage:** TrueNAS, Unraid, Proxmox Backup Server, Syncthing, Nextcloud files.
+  - **Network:** UniFi or OPNsense ("who's on the Wi-Fi?"),
     WireGuard.
-  - **Monitoring:** Prometheus and Grafana (graphs on the screens), Netdata, Healthchecks.io, Gotify.
+  - **Monitoring:** Prometheus, Netdata, Healthchecks.io, Gotify.
   - **Media:** Sonarr, Radarr, Lidarr, Prowlarr, qBittorrent or Transmission, Audiobookshelf, Plex (beside Jellyfin).
-  - **Home life:** Mealie or Tandoor (recipes on the kitchen screen), Grocy (pantry and chores), Homebox (inventory:
+  - **Home life:** Tandoor, Grocy (pantry and chores), Homebox (inventory:
     "where's the soldering iron?"), Actual Budget or Firefly III, Vikunja, Joplin or Trilium notes, FreshRSS.
   - **Automation:** Node-RED and n8n (start a flow, or let a flow ask Stella), ESPHome dashboard, Zigbee2MQTT
     pairing ("pair a new sensor").
@@ -25,6 +24,10 @@ Effort is a rough guide: **S** about an hour, **M** an afternoon, **L** a day or
 
 Built and tested against stand-ins, not yet tried for real:
 
+- [ ] **Computers** (0.64): the helper on the Mint PC (reading buttons by name, the sign) and on a Windows PC; *Test her aim*
+  with her real model, then decide on clicking by sight or a screen model such as Holo3.
+- [ ] **Homelab programs** (0.65): Frigate, Portainer, Pi-hole 6 / AdGuard Home, Grafana and Mealie with the real programs;
+  *Find programs on my network*.
 - [ ] **Integrations** (0.46–0.50): an ESP32 flash with arduino-cli; Proxmox on the DL380p (status, snapshot); ntfy on the
   phone; Immich slideshow on a TV; OctoPrint or Moonraker; MQTT devices; Jellyfin/Navidrome on a screen; Matrix (and
   Pantalaimon) and Signal; Uptime Kuma, Paperless, Forgejo, Kiwix, ComfyUI on the T4.

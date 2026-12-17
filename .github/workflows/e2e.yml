@@ -19,7 +19,7 @@ jobs:
           python-version: "3.12"
       - name: Cache llama.cpp
         id: cache
-        uses: actions/cache@v4
+        uses: actions/cache@v5
         with:
           path: .e2e/llama.cpp/build/bin
           key: e2e-llama-${{ hashFiles('app/llama/LLAMA_VERSION') }}
@@ -28,7 +28,10 @@ jobs:
         run: |
           TAG=$(cat app/llama/LLAMA_VERSION)
           git clone --depth 1 --branch "$TAG" https://github.com/ggml-org/llama.cpp .e2e/llama.cpp
-          cmake -S .e2e/llama.cpp -B .e2e/llama.cpp/build -DGGML_NATIVE=OFF -DLLAMA_CURL=OFF -DCMAKE_BUILD_TYPE=Release
+          # Without llama.cpp's own web page (StellAI has its own): in a copy without history llama.cpp can't tell its
+          # build number, downloads the newest page instead of the matching one, and then stops when that doesn't fit
+          cmake -S .e2e/llama.cpp -B .e2e/llama.cpp/build -DGGML_NATIVE=OFF -DLLAMA_CURL=OFF -DCMAKE_BUILD_TYPE=Release \
+            -DLLAMA_BUILD_UI=OFF -DLLAMA_USE_PREBUILT_UI=OFF
           cmake --build .e2e/llama.cpp/build --target llama-server -j 4
       - name: Download the model (Qwen2.5-1.5B-Instruct, ~1 GB)
         run: |

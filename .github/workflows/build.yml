@@ -50,7 +50,7 @@ jobs:
       # (llama.cpp ~10–15 minutes, whisper.cpp ~3 minutes).
       - name: Cache on-phone brain (llama.cpp for Android)
         id: llama-cache
-        uses: actions/cache@v4
+        uses: actions/cache@v5
         with:
           path: .native/llama
           key: llama-android-${{ hashFiles('app/llama/build-llama-android.sh', 'app/llama/LLAMA_VERSION') }}
@@ -63,7 +63,7 @@ jobs:
 
       - name: Cache on-phone speech (whisper.cpp for Android)
         id: whisper-cache
-        uses: actions/cache@v4
+        uses: actions/cache@v5
         with:
           path: .native/whisper
           key: whisper-android-${{ hashFiles('app/llama/build-whisper-android.sh', 'app/llama/WHISPER_VERSION') }}

@@ -58,6 +58,38 @@ jobs:
           --distpath dist --workpath build
           windows/stellai_app.py
 
+      # The PC helper (0.64): its own small program, installed next to StellAI and also offered by itself for other PCs
+      - name: Try the PC helper on this Windows (Notepad; informational)
+        continue-on-error: true   # GitHub's virtual desktop can be flaky with GUIs; see the pc-helper-result download
+        run: python windows/test_pc_helper.py
+
+      - name: Build the PC helper (PyInstaller)
+        run: >
+          pyinstaller --noconfirm --clean --windowed --onefile --name StellAI-PC-Helper
+          --icon ${{ github.workspace }}/windows/stellai.ico
+          --collect-all uiautomation
+          --hidden-import comtypes.stream
+          --distpath dist/StellAI --workpath build-pc --specpath build-pc
+          server/pc_helper/stellai_pc_helper.py
+
+      - name: Check the packaged PC helper starts
+        shell: pwsh
+        run: |
+          $p = Start-Process -FilePath dist\StellAI\StellAI-PC-Helper.exe -ArgumentList "--check","--out","pc-helper-check.json" -PassThru
+          if (-not $p.WaitForExit(120000)) { $p.Kill(); throw "the PC helper hung" }
+          Get-Content pc-helper-check.json
+          $c = Get-Content pc-helper-check.json -Raw | ConvertFrom-Json
+          if (-not $c.read) { throw "the packaged helper can't use UI Automation: $($c.read_error)" }
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: pc-helper-result
+          path: |
+            pc-helper-result.json
+            pc-helper-check.json
+          if-no-files-found: ignore
+
       - name: Smoke test the packaged diagram renderer
         shell: pwsh
         run: |
@@ -132,7 +164,11 @@ jobs:
           else
             echo "No RELEASE_SIGNING_KEY secret: this Windows release isn't signed"
           fi
-          gh release create "windows-v$APP_VERSION" "$f" "$f.sha256" $sig \
+          # The PC helper for PCs without StellAI. Always a .zip: installed copies up to 0.63 update themselves with the
+          # first .exe they find in a release, so the installer must stay the only .exe here.
+          (cd StellAI && python -c "import zipfile; zipfile.ZipFile('../StellAI-PC-Helper.zip', 'w', zipfile.ZIP_DEFLATED).write('StellAI-PC-Helper.exe')")
+          sha256sum StellAI-PC-Helper.zip | cut -d' ' -f1 > StellAI-PC-Helper.zip.sha256
+          gh release create "windows-v$APP_VERSION" "$f" "$f.sha256" $sig StellAI-PC-Helper.zip StellAI-PC-Helper.zip.sha256 \
             --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease \
             --title "StellAI Server for Windows $APP_VERSION (preview)" \
             --notes "Built from ${GITHUB_SHA:0:7}. Installed copies update automatically. New install: download the .exe below (SmartScreen: More info → Run anyway)."

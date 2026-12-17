@@ -1913,7 +1913,7 @@ def latest_update(repo=UPDATE_REPO, get=http_json):
         if rel.get("draft") or not tag.startswith("windows-v"):
             continue
         assets = {a["name"]: a for a in rel.get("assets", [])}
-        exe = next((a for n, a in assets.items() if n.lower().endswith(".exe")), None)
+        exe = next((a for n, a in assets.items() if re.match(r"stellai-setup.*\.exe$", n, re.I)), None)
         sha = assets.get(exe["name"] + ".sha256") if exe else None
         if not exe or not sha:
             continue
@@ -1941,7 +1941,7 @@ def release_for(version, repo=UPDATE_REPO, get=http_json):
         if rel.get("tag_name") != f"windows-v{version}":
             continue
         assets = {a["name"]: a for a in rel.get("assets", [])}
-        exe = next((a for n, a in assets.items() if n.lower().endswith(".exe")), None)
+        exe = next((a for n, a in assets.items() if re.match(r"stellai-setup.*\.exe$", n, re.I)), None)
         sha = assets.get(exe["name"] + ".sha256") if exe else None
         if exe and sha:
             sig = assets.get(exe["name"] + ".sha256.sig")

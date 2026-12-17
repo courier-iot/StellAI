@@ -503,7 +503,7 @@ def tool_pcb_project(args):
                 "board_scripting": bool(find_kicad_python()), "inbox_folder": _inbox(),
                 "projects_you_can_import": [f for f in sorted(os.listdir(_inbox())) if f.lower().endswith(
                     (".zip", ".kicad_pcb")) or os.path.isdir(os.path.join(_inbox(), f))][:40],
-                "workspaces": PCB.list(), "active": _safe(lambda: PCB.name(""))}, "Checked PCB workspaces"
+                "workspaces": PCB.list(), "active": _cad_safe(lambda: PCB.name(""))}, "Checked PCB workspaces"
     if action == "new":
         name = PCB.start(args.get("name"), args)
         v, path = PCB.next(name)

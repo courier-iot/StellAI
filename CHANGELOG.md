@@ -2,6 +2,47 @@
 
 Newest first. What's still open is in [TODO.md](TODO.md).
 
+## 0.65.0
+
+**Added**
+- **Homelab programs, the first part of the rich accessibility update** (Settings → Integrations, docs/integrations.md). All optional, with a choice of what Stella may change (ask first, look only, without asking) on the ones that can change something:
+  - **Frigate:** "what happened on the driveway last night?", with clips and any recorded time on a screen.
+  - **Docker**, through Portainer or Docker's own API: what's running or unhealthy, logs, start, stop, restart. Portainer's self-made certificate is remembered, so only that one is accepted.
+  - **Pi-hole 6 or AdGuard Home:** numbers, a pause that always ends by itself, "block that site for an hour".
+  - **Grafana:** a panel's numbers, its chart on a screen, and an alert on your phone when one fires.
+  - **Mealie:** recipes on the kitchen screen, the meal plan, ingredients onto the shopping list.
+- **Programs you already run:** a screen in the Linux setup (Custom) and the Windows setup window. Your picks come first in Settings → Integrations. `HOMELAB="frigate docker"` answers ahead.
+- **Find programs on my network** and a search box in Settings → Integrations.
+- Tests: `test_homelab`, and a check that no function is defined twice across the hub's parts.
+
+**Changed**
+- **Fix:** pictures added to a project were described with the wrong instructions, so part numbers and labels were often missing. Add such a picture again to get the detailed description.
+- **Fix (building llama.cpp):** the weekly real-model check stopped because llama.cpp downloaded a newer version of its own web page than it could use. StellAI doesn't use that page, so the check, the Linux setup and the engine update leave it out now, as the phone app already did.
+- GitHub Actions: cache v5 (no more Node 20 warning from it).
+- **Fix:** the programs that draw diagrams run in their restricted environment again, with their clearer error messages.
+
+**Removed**
+- Nothing.
+
+## 0.64.0
+
+**Added**
+- **Computers** (Settings → Computers, docs/computers.md): Stella opens and uses programs on your own Windows and Linux (X11) PCs, through a small helper that runs under your login and connects out to the server.
+  - Directly (programs, files, commands), by name (UI Automation, AT-SPI), and by sight (her vision model says where to click; off until you switch it on).
+  - **Test her aim** measures clicking by sight on your own programs' real buttons, without clicking.
+  - Levels per PC: only look, ask first (the default), free. Commands, terminals, deleting, and buttons that send, buy or install always ask, and each OK is for that exact step.
+  - A red sign with STOP while she uses a PC; STOP in the web chat; the mouse in the top left corner.
+  - Password managers, password boxes, permission prompts and StellAI's own pages are off limits, enforced on the PC. Owner only.
+  - Short guides for common programs; add your own as a skill called `program-<name>`.
+- Windows: *StellAI PC helper* in the Start menu, **Let Stella use this PC** in the StellAI window, and `StellAI-PC-Helper.zip` in each Windows release.
+- Tests: `test_computers` (the real helper on a virtual screen) and `windows/test_pc_helper.py` (Notepad, on GitHub's Windows machine).
+
+**Changed**
+- The Windows updater only takes a release file named `StellAI-Setup…exe`.
+
+**Removed**
+- Nothing.
+
 ## 0.63.0
 
 **Added**

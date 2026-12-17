@@ -113,7 +113,7 @@ DEVICE_KEY_PREFIX = "sk-dev-"
 DEVICE_ROUTES = re.compile(r"^(/health|/prompts|/modes|/sync|/chats/[^/]+/reply|/replies/[0-9a-f]{12}/(answer|stop)|"
                            r"/transcribe|/tts|/avatar(/.*)?|/wakewords(/.*)?|/images/[0-9a-f]{16}\.jpg|"
                            r"/diagrams/[0-9a-f]{16}\.png|/reminders(/.*)?|/lists(/.*)?|/people/identify|/messages/[^/]+/rate|"
-                           r"/devices/me|/peripherals/stop|/auth/(me|logout|password)|"   # the emergency stop works from every phone and screen
+                           r"/devices/me|/peripherals/stop|/computers/stop|/auth/(me|logout|password)|"   # the emergency stop works from every phone and screen
                            # what Stella puts on a screen (0.48): a screen with a limited key can still show it
                            r"/screens|/screens/dashboard|/screens/camera/[^/]{1,80}\.jpg|/media/(art/)?(navidrome|jellyfin)/[\w-]{1,80}|"
                            r"/media/now|/printer/camera\.jpg|/screens/hello|/screens/look/[0-9a-f]{12}|/immich/asset/[0-9a-f-]{36}\.jpg|/paperless/\d{1,9}\.png)$")
@@ -202,7 +202,7 @@ def device_restricted(d):
 # reminders, other screens' pictures or media, and it can't change the avatar or the wake words.
 KIOSK_ROUTES = re.compile(r"^(/health|/prompts|/modes|/sync|/chats/[^/]+/reply|/replies/[0-9a-f]{12}/(answer|stop)|"
                           r"/transcribe|/tts|/images/[0-9a-f]{16}\.jpg|/diagrams/[0-9a-f]{16}\.png|/messages/[^/]+/rate|"
-                          r"/devices/me|/peripherals/stop|/auth/(me|logout))$")
+                          r"/devices/me|/peripherals/stop|/computers/stop|/auth/(me|logout))$")
 KIOSK_READ = re.compile(r"^(/avatar(/.*)?|/wakewords(/.*)?)$")
 
 

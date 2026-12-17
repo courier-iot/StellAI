@@ -561,29 +561,7 @@ def _media_routes(routes, cfg, chats):
             url, headers = _media_upstream(m.group(1), m.group(2), "audio=1" in (urlparse(self.path).query or ""))
         except RuntimeError as e:
             return self.send_json(404, {"error": str(e)})
-        h = {"User-Agent": "StellAI", **headers}
-        if self.headers.get("Range"):
-            h["Range"] = self.headers["Range"]
-        try:
-            up = urllib.request.urlopen(urllib.request.Request(url, headers=h), timeout=30)
-        except urllib.error.HTTPError as e:
-            return self.send_json(e.code, {"error": "the media server said no"})
-        except (urllib.error.URLError, OSError) as e:
-            return self.send_json(502, {"error": str(e)})
-        with up:
-            self.send_response(up.status)
-            for k in ("Content-Type", "Content-Length", "Content-Range", "Accept-Ranges"):
-                if up.headers.get(k):
-                    self.send_header(k, up.headers[k])
-            self.end_headers()
-            try:
-                while True:
-                    chunk = up.read(256 * 1024)
-                    if not chunk:
-                        break
-                    self.wfile.write(chunk)
-            except (BrokenPipeError, ConnectionResetError):
-                pass
+        return svc_stream(self, url, headers)
 
     @routes.add("GET", R(r"/media/art/(navidrome|jellyfin)/([\w-]{1,80})"))
     def get_art(self, path, m):

@@ -15,6 +15,8 @@ SETTINGS_IN_BACKUP = ("personality.json", "memory-settings.json", "self-check.js
                       "speed-tests.json", "backup.json", "crew.json",
                       # 0.62: her packs and character sheet (the pack files themselves are large and stay on the server)
                       "packs.json", "character.json",
+                      "pcs.json",        # 0.64: your computers and what she may do there
+                      "dns-timers.json", "homelab-wanted.json",   # 0.65: "block that site for an hour"; programs picked in the setup
                       # sign-ins: copied still encrypted, so they come back on this server (elsewhere: set them again)
                       "accounts.json")
 

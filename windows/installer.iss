@@ -38,6 +38,7 @@ Source: "..\dist\StellAI\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdi
 
 [Icons]
 Name: "{group}\StellAI Server"; Filename: "{app}\StellAI.exe"
+Name: "{group}\StellAI PC helper"; Filename: "{app}\StellAI-PC-Helper.exe"; Comment: "Let Stella use the programs on this PC when you ask her to"
 Name: "{group}\Uninstall StellAI"; Filename: "{uninstallexe}"
 Name: "{autodesktop}\StellAI Server"; Filename: "{app}\StellAI.exe"; Tasks: desktopicon
 
@@ -49,8 +50,12 @@ Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: 
 Filename: "{app}\StellAI.exe"; Description: "Start StellAI Server now"; Flags: nowait postinstall skipifsilent
 ; Automatic updates run the installer silently; start the app again afterwards
 Filename: "{app}\StellAI.exe"; Parameters: "--after-update"; Flags: nowait; Check: WizardSilent
+; The PC helper (0.64) goes on after an update; on a PC that isn't paired it ends again by itself
+Filename: "{app}\StellAI-PC-Helper.exe"; Parameters: "--quiet"; Flags: nowait
 
 [UninstallRun]
+Filename: "{sys}\taskkill.exe"; Parameters: "/f /im StellAI-PC-Helper.exe"; Flags: runhidden; RunOnceId: "StellAIPCKill"
+Filename: "{app}\StellAI-PC-Helper.exe"; Parameters: "--remove"; Flags: runhidden waituntilterminated; RunOnceId: "StellAIPCRemove"
 Filename: "{sys}\taskkill.exe"; Parameters: "/f /im StellAI.exe"; Flags: runhidden; RunOnceId: "StellAIKill"
 Filename: "{sys}\taskkill.exe"; Parameters: "/f /im llama-server.exe"; Flags: runhidden; RunOnceId: "StellAIKillLlama"
 Filename: "{sys}\taskkill.exe"; Parameters: "/f /im whisper-server.exe"; Flags: runhidden; RunOnceId: "StellAIKillWhisper"
@@ -74,6 +79,9 @@ procedure CurStepChanged(CurStep: TSetupStep);
 var
   Code: Integer;
 begin
+  { The PC helper runs by itself, so it's ended before its file is replaced }
+  if CurStep = ssInstall then
+    Exec(ExpandConstant('{sys}\taskkill.exe'), '/f /im StellAI-PC-Helper.exe', '', SW_HIDE, ewWaitUntilTerminated, Code);
   { Starseed (0.61): StellAI installs it itself on its next start (the same install as its Setup checklist) }
   if (CurStep = ssPostInstall) and WizardIsTaskSelected('starseed') then
   begin

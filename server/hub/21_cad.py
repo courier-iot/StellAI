@@ -454,7 +454,7 @@ def tool_cad_project(args):
                 "inbox_folder": _inbox(),
                 "files_you_can_import": [f for f in sorted(os.listdir(_inbox()))
                                          if f.rsplit(".", 1)[-1].lower() in CAD_FILE_EXTS][:40],
-                "workspaces": CAD.list(), "active": _safe(lambda: CAD.name(""))}, "Checked CAD workspaces"
+                "workspaces": CAD.list(), "active": _cad_safe(lambda: CAD.name(""))}, "Checked CAD workspaces"
     if action == "new":
         name = CAD.start(args.get("name"), args)
         v, path = CAD.next(name)
@@ -516,7 +516,7 @@ def tool_cad_project(args):
                      "clear_references")
 
 
-def _safe(fn):
+def _cad_safe(fn):
     try:
         return fn()
     except (ValueError, OSError):

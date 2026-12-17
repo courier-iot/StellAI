@@ -58,10 +58,13 @@ if len(sys.argv) == 4 and sys.argv[1] == "--schemdraw-runner":
         sys.exit(f"Error: {type(e).__name__}: {e}")
     sys.exit(0)
 
+import json
 import queue
 import socket
+import subprocess
 import threading
 import time
+import urllib.request
 import webbrowser
 import tkinter as tk
 from tkinter import messagebox, ttk
@@ -99,6 +102,10 @@ def T(text):
 def set_window_language(cfg):
     I18N_TEXTS.clear()
     I18N_TEXTS.update(getattr(stellai_hub, "I18N", {}).get(window_language(cfg), {}))
+HOMELAB_PROGRAMS = (("frigate", "Frigate"), ("docker", "Docker / Portainer"), ("dns", "Pi-hole / AdGuard Home"), ("grafana", "Grafana"),
+                    ("mealie", "Mealie"), ("proxmox", "Proxmox VE"), ("uptime_kuma", "Uptime Kuma"), ("immich", "Immich"),
+                    ("jellyfin", "Jellyfin"), ("navidrome", "Navidrome"), ("paperless", "Paperless-ngx"), ("kiwix", "Kiwix"),
+                    ("forgejo", "Forgejo / Gitea"), ("printer", "OctoPrint / Moonraker"), ("comfyui", "ComfyUI"), ("mqtt", "MQTT"))
 SHOW_PORT = 48092   # a second launch asks the running app to show its window
 
 
@@ -353,6 +360,18 @@ class App:
                                        "fits (a few minutes)"), variable=self.test_var,
                             style="Panel.TCheckbutton").pack(anchor="w")
 
+        # Programs you already run (0.65): noted here, connected afterwards in the web chat (Settings → Integrations)
+        lab = self.panel(self.setup_page, "Programs you already run")
+        self.label(lab, T("Tick the ones on your network that Stella should work with. Nothing is installed or changed: afterwards you "
+                          "connect each one in the web chat (Settings → Integrations) and choose what she may do there."),
+                   fg=MUTED, size=9, wraplength=680).pack(anchor="w")
+        grid, self.homelab_vars = tk.Frame(lab, bg=PANEL), {}
+        grid.pack(anchor="w", pady=(6, 0))
+        for i, (sid, text) in enumerate(HOMELAB_PROGRAMS):
+            self.homelab_vars[sid] = tk.BooleanVar(value=False)
+            ttk.Checkbutton(grid, text=text, variable=self.homelab_vars[sid], style="Panel.TCheckbutton").grid(
+                row=i // 4, column=i % 4, sticky="w", padx=(0, 14))
+
         self.summary_label = self.label(self.setup_page, "", fg=MUTED, size=9, wraplength=700)
         self.summary_label.pack(anchor="w", pady=(6, 0))
         self._update_summary()
@@ -491,6 +510,10 @@ class App:
 
     def _selected_plan(self):
         whisper, vision = self.whisper_var.get(), self.vision_var.get()
+        picked = [sid for sid, v in self.homelab_vars.items() if v.get()]
+        if picked:                  # the hub reads it once when it starts (68_homelab.py)
+            with open(self.cfg.p(".homelab-wanted"), "w", encoding="utf-8") as f:
+                f.write(" ".join(picked))
         if not ws.tune:
             return ws.plan(self.hw, self.model_var.get(), vision, whisper)
         url = self.custom_var.get().strip()
@@ -697,6 +720,7 @@ class App:
             self.cfg.set(client=None, moved=None)
             self.show_dashboard() if ws.is_installed(self.cfg) else self.show_setup()
         ttk.Button(row, text=T("Run Stella on this PC instead"), command=run_here).pack(side="left", padx=8)
+        ttk.Button(row, text=T("Let Stella use this PC"), command=self.pc_helper).pack(side="left")
 
     # ------------------------------------------------------------------ dashboard
     def show_dashboard(self):
@@ -724,6 +748,7 @@ class App:
             ttk.Button(btns, text=T("Avatar screen"), command=lambda: ws.open_avatar(self.cfg)).pack(side="left")
         ttk.Button(btns, text=T("Avatar files"), command=self.open_avatar_bin).pack(side="left", padx=(8, 0))
         ttk.Button(btns, text=T("Starseed"), command=self.starseed).pack(side="left", padx=(8, 0))
+        ttk.Button(btns, text=T("Let Stella use this PC"), command=self.pc_helper).pack(side="left", padx=(8, 0))
         backend = {"cuda": "NVIDIA CUDA", "vulkan": "Vulkan GPU", "cpu": "CPU"}.get(pl["backend"], pl["backend"])
         self.label(btns, f"running on {backend}", fg=MUTED, size=9).pack(side="left", padx=6)
 
@@ -937,6 +962,36 @@ class App:
             finally:
                 self._recovering = False
         threading.Thread(target=work, daemon=True).start()
+
+    # ------------------------------------------------------------------ the PC helper (0.64): programs on this PC
+    def pc_helper(self):
+        """Pairs and starts the PC helper that's installed next to StellAI (with this server, or the one this PC uses)."""
+        exe = os.path.join(os.path.dirname(sys.executable), "StellAI-PC-Helper.exe")
+        if not os.path.isfile(exe):
+            messagebox.showinfo("StellAI", "The PC helper isn't installed here; run the newest StellAI installer.")
+            return
+        client = self.cfg.get("client") or {}
+        if not client and not self.servers.web:
+            messagebox.showinfo("StellAI", "Start the server first.")
+            return
+        if not messagebox.askyesno("StellAI", "Let Stella open and use programs on this PC when you ask her to?\n\nShe asks you before "
+                                              "each task. A red sign with a STOP button shows the whole time, and password managers and "
+                                              "password boxes are off limits. Change or end it in the web chat: Settings → Computers."):
+            return
+        try:
+            if client:
+                server = f"http://{client['server']}:{ws.HUB_PORT}"
+                req = urllib.request.Request(server + "/computers/code", data=b"{}", method="POST",
+                                             headers={"Authorization": "Bearer " + client["key"], "Content-Type": "application/json"})
+                with urllib.request.urlopen(req, timeout=15) as r:
+                    code = json.loads(r.read())["code"]
+            else:
+                server, code = f"http://127.0.0.1:{ws.HUB_PORT}", stellai_hub.pc_code()
+        except Exception as e:
+            messagebox.showerror("StellAI", f"Couldn't get a code from the server: {e}")
+            return
+        subprocess.Popen([exe, "--pair", server, code, "--name", os.environ.get("COMPUTERNAME", "Windows PC")], close_fds=True)
+        self.log("The PC helper is being paired; see Settings → Computers in the web chat")
 
     # ------------------------------------------------------------------ Starseed (0.61): her own model
     def starseed(self):

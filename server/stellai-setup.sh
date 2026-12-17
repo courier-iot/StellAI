@@ -906,6 +906,21 @@ for ((i = 0; i < ${#x_items[@]}; i += 3)); do
 done
 [[ ${ANS[kicad]:-n} == y ]] && ANS[circuits]=y
 
+# Screen 8 (Custom only, 0.65): programs you already run, for Stella to work with. Only noted here: their cards come first in
+# Settings → Integrations, where the address and key are tested. HOMELAB="frigate docker" answers ahead ("none" for none).
+HOMELAB_IDS="frigate docker dns grafana mealie proxmox uptime_kuma immich jellyfin navidrome paperless kiwix forgejo printer comfyui mqtt"
+if [[ -z ${HOMELAB:-} && $EASY != 1 && $REUSE != 1 && $MODE != extras ]]; then
+  ui_check HOMELAB "Programs you already run" "Tick the ones on your network that Stella should work with. Nothing is installed or changed: afterwards you connect each one in Settings > Integrations (which can also find them), and choose what she may do there. Not sure? Leave them off; they're always in Settings." \
+    frigate "Frigate (security cameras)" off docker "Docker / Portainer" off dns "Pi-hole or AdGuard Home (ad blocking)" off \
+    grafana "Grafana (graphs and alerts)" off mealie "Mealie (recipes)" off proxmox "Proxmox VE" off uptime_kuma "Uptime Kuma" off \
+    immich "Immich (photos)" off jellyfin "Jellyfin (films and shows)" off navidrome "Navidrome (music)" off \
+    paperless "Paperless-ngx (documents)" off kiwix "Kiwix (offline Wikipedia)" off forgejo "Forgejo / Gitea" off \
+    printer "3D printer (OctoPrint or Moonraker)" off comfyui "ComfyUI (pictures)" off mqtt "MQTT devices" off
+fi
+HOMELAB_OK=""; for k in ${HOMELAB:-}; do
+  if [[ " $HOMELAB_IDS " == *" $k "* ]]; then HOMELAB_OK+="$k "; fi
+done
+
 if [[ $MODE == extras ]]; then
   X_TEXT=""; for k in tailscale searxng blender shapegen freecad kicad firewall service throttled; do [[ ${ANS[$k]:-n} == y ]] && X_TEXT+="$k "; done
   ask_yn go "Check and install these extras now (ones already installed are kept as they are)?
@@ -1053,7 +1068,7 @@ as_stella git -C "$LLM_DIR/llama.cpp" clean -xdfq -e build || true   # nothing l
 LLAMA_CMAKE_ARGS=()       # what worked, saved for the engine updater
 build_llama() {
   stella_sh "cd $(printf %q "$LLM_DIR/llama.cpp") && rm -rf build &&
-    cmake -B build -DCMAKE_BUILD_TYPE=Release -DGGML_NATIVE=ON -DLLAMA_CURL=ON $(printf '%q ' "$@") &&
+    cmake -B build -DCMAKE_BUILD_TYPE=Release -DGGML_NATIVE=ON -DLLAMA_CURL=ON -DLLAMA_BUILD_UI=OFF -DLLAMA_USE_PREBUILT_UI=OFF $(printf '%q ' "$@") &&
     cmake --build build --config Release -j$(nproc) --target llama-server llama-cli llama-bench" &&
     LLAMA_CMAKE_ARGS=("$@")
 }
@@ -1394,6 +1409,9 @@ for script in stellai-firewall.sh start-server-network.sh stellai-tune.sh stella
          stellai-restore.sh stellai-engine.sh stellai-starseed.sh; do
   install_companion "linux/$script" "$LLM_DIR/$script"
 done
+if [[ -n ${HOMELAB_OK:-} ]]; then          # StellAI reads it once when it starts (68_homelab.py)
+  stella_write "$LLM_DIR/.homelab-wanted" <<< "$HOMELAB_OK"
+fi
 # Starseed (0.61), her own model you train yourself: offered here, installed by StellAI itself once it runs (the
 # same install as the Setup checklist and the admin page). ANSWER_starseed=y|n answers ahead.
 if [[ -z $(ls -d "$LLM_DIR"/tools/starseed/starseed 2>/dev/null) ]] && \

@@ -103,6 +103,8 @@ def skills_list():
     """[{name, description, source, triggers, body}]: yours (they replace built-ins of the same name), then built-in."""
     out = {}
     for name, s in BUILT_IN_SKILLS.items():
+        if s.get("when") and not s["when"]():        # only offered once there's something to use it on
+            continue
         out[name] = {"name": name, "description": s["description"], "source": "built-in", "triggers": s["triggers"],
                      "body": s["body"]}
     try:

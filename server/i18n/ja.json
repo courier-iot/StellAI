@@ -675,5 +675,22 @@
  "planned": "計画済み",
  "cancelled": "キャンセル",
  "Larger jobs for Stella's helpers": "Stella の助手に任せる大きな仕事",
- "For jobs bigger than one answer, Stella plans the steps and hands them to simpler models that check each other's work. Anything she publishes asks you first.": "1回の回答より大きな仕事では、Stella が手順を計画し、お互いの作業を確認し合うシンプルなモデルに任せます。公開する前には必ず確認します。"
+ "For jobs bigger than one answer, Stella plans the steps and hands them to simpler models that check each other's work. Anything she publishes asks you first.": "1回の回答より大きな仕事では、Stella が手順を計画し、お互いの作業を確認し合うシンプルなモデルに任せます。公開する前には必ず確認します。",
+ "Computers": "パソコン",
+ "Add a computer": "パソコンを追加",
+ "STOP on every computer": "すべてのパソコンで停止",
+ "stopped": "停止中",
+ "in use by Stella": "ステラが使用中",
+ "What she may do": "ステラに許可すること",
+ "Only look: she sees what's open, and never acts": "見るだけ：開いているものを見るだけで、操作はしません",
+ "Ask first: one OK per task, and for each new program": "先に確認：作業ごと、新しいプログラムごとに許可を求めます",
+ "Free: ordinary steps without asking (risky ones still ask)": "自由：通常の操作は確認なし（危険な操作は確認します）",
+ "Let her continue": "続行を許可",
+ "Test her aim": "クリック精度をテスト",
+ "The code works once, for 15 minutes.": "コードは一度だけ、15分間有効です。",
+ "Find programs on my network": "ネットワーク上のプログラムを探す",
+ "Look now": "今すぐ探す",
+ "Use this address": "このアドレスを使う",
+ "What Stella may change": "ステラが変更できること",
+ "Let Stella use this PC": "ステラにこのPCの使用を許可"
 }

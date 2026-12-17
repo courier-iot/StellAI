@@ -675,5 +675,22 @@
  "planned": "已计划",
  "cancelled": "已取消",
  "Larger jobs for Stella's helpers": "交给 Stella 助手的大任务",
- "For jobs bigger than one answer, Stella plans the steps and hands them to simpler models that check each other's work. Anything she publishes asks you first.": "对于比一次回答更大的任务，Stella 会规划步骤，交给互相检查工作的简单模型。发布任何东西前都会先问你。"
+ "For jobs bigger than one answer, Stella plans the steps and hands them to simpler models that check each other's work. Anything she publishes asks you first.": "对于比一次回答更大的任务，Stella 会规划步骤，交给互相检查工作的简单模型。发布任何东西前都会先问你。",
+ "Computers": "电脑",
+ "Add a computer": "添加电脑",
+ "STOP on every computer": "在所有电脑上停止",
+ "stopped": "已停止",
+ "in use by Stella": "Stella 正在使用",
+ "What she may do": "她可以做什么",
+ "Only look: she sees what's open, and never acts": "仅查看：她能看到打开的内容，但从不操作",
+ "Ask first: one OK per task, and for each new program": "先询问：每项任务和每个新程序都需要您同意一次",
+ "Free: ordinary steps without asking (risky ones still ask)": "自由：普通步骤无需询问（有风险的仍会询问）",
+ "Let her continue": "让她继续",
+ "Test her aim": "测试她的点击准确度",
+ "The code works once, for 15 minutes.": "该代码仅可使用一次，15 分钟内有效。",
+ "Find programs on my network": "查找我网络上的程序",
+ "Look now": "立即查找",
+ "Use this address": "使用此地址",
+ "What Stella may change": "Stella 可以更改什么",
+ "Let Stella use this PC": "让 Stella 使用这台电脑"
 }

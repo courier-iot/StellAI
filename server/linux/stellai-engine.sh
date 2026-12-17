@@ -81,7 +81,8 @@ else
   rm -rf "$LLM_DIR/llama.cpp.new"
   if git clone -q --depth 1 --branch "b$L" "$LLAMA_REPO" "$LLM_DIR/llama.cpp.new" &&
      (cd "$LLM_DIR/llama.cpp.new" &&
-      cmake -B build -DCMAKE_BUILD_TYPE=Release -DGGML_NATIVE=ON -DLLAMA_CURL=ON "${LARGS[@]}" >/dev/null &&
+      cmake -B build -DCMAKE_BUILD_TYPE=Release -DGGML_NATIVE=ON -DLLAMA_CURL=ON \
+            -DLLAMA_BUILD_UI=OFF -DLLAMA_USE_PREBUILT_UI=OFF "${LARGS[@]}" >/dev/null &&
       cmake --build build --config Release -j"$JOBS" --target llama-server llama-cli llama-bench 2>&1 | tail -n 20) &&
      NEWV=$("$LLM_DIR/llama.cpp.new/build/bin/llama-server" --version 2>&1) &&
      "$LLM_DIR/llama.cpp.new/build/bin/llama-server" --help 2>&1 | grep -q -- "--api-key"; then

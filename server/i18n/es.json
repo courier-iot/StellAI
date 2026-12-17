@@ -675,5 +675,22 @@
  "planned": "planificado",
  "cancelled": "cancelado",
  "Larger jobs for Stella's helpers": "Trabajos más grandes para los ayudantes de Stella",
- "For jobs bigger than one answer, Stella plans the steps and hands them to simpler models that check each other's work. Anything she publishes asks you first.": "Para trabajos más grandes que una respuesta, Stella planifica los pasos y los reparte entre modelos más simples que revisan el trabajo de los otros. Todo lo que publique te lo pregunta antes."
+ "For jobs bigger than one answer, Stella plans the steps and hands them to simpler models that check each other's work. Anything she publishes asks you first.": "Para trabajos más grandes que una respuesta, Stella planifica los pasos y los reparte entre modelos más simples que revisan el trabajo de los otros. Todo lo que publique te lo pregunta antes.",
+ "Computers": "Ordenadores",
+ "Add a computer": "Añadir un ordenador",
+ "STOP on every computer": "PARAR en todos los ordenadores",
+ "stopped": "parada",
+ "in use by Stella": "Stella lo está usando",
+ "What she may do": "Qué puede hacer",
+ "Only look: she sees what's open, and never acts": "Solo mirar: ve lo que está abierto y nunca actúa",
+ "Ask first: one OK per task, and for each new program": "Preguntar antes: un permiso por tarea y por cada programa nuevo",
+ "Free: ordinary steps without asking (risky ones still ask)": "Libre: pasos normales sin preguntar (los arriesgados siguen preguntando)",
+ "Let her continue": "Dejarla continuar",
+ "Test her aim": "Probar su puntería",
+ "The code works once, for 15 minutes.": "El código sirve una vez, durante 15 minutos.",
+ "Find programs on my network": "Buscar programas en mi red",
+ "Look now": "Buscar ahora",
+ "Use this address": "Usar esta dirección",
+ "What Stella may change": "Qué puede cambiar Stella",
+ "Let Stella use this PC": "Dejar que Stella use este PC"
 }

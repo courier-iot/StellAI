@@ -77,6 +77,10 @@ Drive robot arms: a home-made ESP32 arm, a LeRobot SO-101, a myCobot, an xArm or
 emergency stop on every screen and safety sensors that freeze the arms when someone walks in. Give an arm a camera
 above the desk and a tiny one on its gripper, and she picks things up by sight: "put the red screwdriver in the box".
 
+**🖥️ Use your computer**
+Open programs, type, click, find files and run commands on your own Windows or Linux PC, with a red STOP sign on the
+screen and your OK for anything risky. [How it works](docs/computers.md).
+
 **⏰ Work while you're away**
 Reminders, morning briefings, background jobs, "in 20 minutes…", "every 15 minutes…", and "when the print
 finishes, turn the workshop lights off". For bigger jobs she runs a **crew** of simpler models: scouts research, makers
@@ -91,8 +95,8 @@ build, checkers send work back until it's right, and nothing gets published with
 | | |
 |---|---|
 | **Home** | Home Assistant · MQTT · Zigbee2MQTT · ESPHome · Tasmota · Shelly |
-| **Media** | Jellyfin · Navidrome · Immich · ComfyUI |
-| **Servers** | Proxmox · Uptime Kuma · Forgejo / Gitea · Paperless-ngx · Kiwix |
+| **Media** | Jellyfin · Navidrome · Immich · ComfyUI · Mealie |
+| **Servers** | Proxmox · Uptime Kuma · Forgejo / Gitea · Paperless-ngx · Kiwix · Docker / Portainer · Pi-hole · AdGuard Home · Grafana |
 | **Making** | OctoPrint · Moonraker (Klipper) · arduino-cli · Blender · FreeCAD · KiCad |
 | **Messages** | ntfy · Matrix · Signal · your own email (IMAP) and calendars (CalDAV) |
 | **Robots and cameras** | ESP32 arms and cameras · LeRobot SO-100 / SO-101 · myCobot · xArm / Lite 6 · ROS 2 · Frigate |

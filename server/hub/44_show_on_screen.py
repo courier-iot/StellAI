@@ -15,7 +15,7 @@ MAX_SHOW_SECONDS = 6 * 3600
 def _media_src(ref):
     """A chat picture or diagram ("image:<id>", "diagram:<id>", a bare id) as a path the screen can load."""
     ref = str(ref or "").strip().strip("[]")
-    if re.fullmatch(r"/(printer/camera\.jpg|paperless/\d{1,9}\.png|immich/asset/[0-9a-f-]{36}\.jpg|media/art/[\w-]{1,40}/[\w.-]{1,80})", ref):
+    if re.fullmatch(r"/(printer/camera\.jpg|paperless/\d{1,9}\.png|immich/asset/[0-9a-f-]{36}\.jpg|media/art/[\w-]{1,40}/[\w.-]{1,80}|frigate/snapshot/[\w.-]{3,60}\.jpg)", ref):
         return ref                                       # pictures this server passes on from a service (0.47)
     im = re.fullmatch(r"immich:([0-9a-f-]{36})", ref)
     if im:
@@ -85,7 +85,7 @@ def build_show(args):
         items = []
         for it in (args.get("items") or [])[:300]:
             src = str((it or {}).get("src") or "")
-            if not re.fullmatch(r"/media/(navidrome|jellyfin)/[\w-]{1,80}(\?audio=1)?", src):
+            if not re.fullmatch(r"/media/(navidrome|jellyfin)/[\w-]{1,80}(\?audio=1)?|/frigate/(clip/[\w.-]{3,60}|recording/[\w-]{1,60}/\d{9,11}-\d{9,11})\.mp4", src):
                 continue
             art = str(it.get("art") or "")
             try:

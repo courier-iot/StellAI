@@ -17,13 +17,17 @@ async function openIntegrations() {
     ${card("Firmware (arduino-cli)", `<p class="sub">Stella writes, compiles and flashes firmware for ESP32 and Arduino boards plugged into the server. Flashing always asks you first.</p>
       <div class="sub" data-notr>${fw.installed ? `arduino-cli ${esc(fw.version || "")} · ${(fw.sketches || []).length} sketch(es) · ${(fw.boards || []).map(b => esc(b.port + " " + b.name)).join(", ") || "no boards plugged in"}` : "Not installed yet."}</div>
       <div class="btns" style="justify-content:flex-start">${fw.installed ? "" : `<button class="ghost" id="fwInstall">Install arduino-cli</button>`}</div>`)}
+    ${card("Find programs on my network", `<p class="sub">Looks for programs Stella can work with on this home network, at their usual addresses. No passwords are tried. You choose what to connect.</p>
+      <div id="scanOut" class="sub"></div><div class="btns" style="justify-content:flex-start"><button class="ghost" id="scanGo">Look now</button></div>`)}
+    <input id="svcFind" placeholder="Search the programs below…">
     <div id="svcCards"></div>
     ${card("All devices", `<p class="sub">Home Assistant, MQTT and the robot arms in one list, each device once.</p><div id="allDevs"><button class="ghost" id="devShow">Show</button></div>`)}
     <div class="btns"><button id="close">Close</button></div>`);
   const q = s => d.querySelector(s);
   // the rest come from the server's list (0.47): one card each, the same way
-  const svc = await get("/integrations");
-  for (const x of (svc.services || []).filter(x => !x.card)) {   // ntfy has its own card above
+  const [svc, scan] = await Promise.all([get("/integrations"), get("/integrations/scan")]);
+  const rank = x => (scan.wanted || []).includes(x.id) ? 0 : x.configured ? 1 : 2;      // the setup's picks first, then what's connected
+  for (const x of (svc.services || []).filter(x => !x.card).sort((a, b) => rank(a) - rank(b))) {   // ntfy has its own card above
     const el = document.createElement("div");
     el.innerHTML = card(esc(T(x.label)) + (x.configured ? ` <span class="sub">· ${T("connected")}</span>` : ""), `<p class="sub">${esc(T(x.about))}</p>
       ${x.fields.map(f => `<label class="sub">${esc(T(f.label))}</label>` + (f.options
@@ -32,6 +36,7 @@ async function openIntegrations() {
       <div class="btns" style="justify-content:flex-start;flex-wrap:wrap"><button class="ghost" data-save>Test and save</button>${x.configured ? `<button class="ghost" data-forget>Forget</button>` : ""}
       ${x.id === "printer" ? `<button class="ghost" data-profile>Upload slicer profile (.ini)</button><input type="file" accept=".ini" hidden data-pfile>` : ""}</div>`);
     const c = el.firstElementChild;
+    c.dataset.sid = x.id; c.dataset.words = (T(x.label) + " " + x.label + " " + T(x.about)).toLowerCase();
     c.querySelector("[data-save]").onclick = async () => {
       const body = {}; c.querySelectorAll("[data-f]").forEach(i => { body[i.dataset.f] = i.value; });
       try { await api(`/integrations/${x.id}`, { method: "POST", json: body }); again(); } catch (e) { alertBox(e.message); }
@@ -45,6 +50,34 @@ async function openIntegrations() {
     q("#svcCards").appendChild(c);
   }
   const again = () => { d.remove(); openIntegrations(); };
+  q("#svcFind").oninput = e => { const w = e.target.value.trim().toLowerCase(); d.querySelectorAll("[data-sid]").forEach(c => { c.style.display = c.dataset.words.includes(w) ? "" : "none"; }); };
+  const found = r => {
+    if (!r || !q("#scanOut")) return;
+    q("#scanOut").innerHTML = r.found.length ? "" : esc(T("Nothing found. Programs at unusual addresses can still be connected below."));
+    for (const f of r.found) {
+      const row = document.createElement("div"); row.style.cssText = "display:flex;gap:8px;align-items:center;margin:4px 0;flex-wrap:wrap";
+      row.innerHTML = `<b>${esc(T(f.label))}</b> <span data-notr>${esc(f.url)}</span> ${f.configured ? `<span>· ${esc(T("connected"))}</span>` : `<button class="ghost">${esc(T("Use this address"))}</button>`}`;
+      if (row.querySelector("button")) row.querySelector("button").onclick = () => {
+        const c = d.querySelector(`[data-sid="${f.id}"]`); if (!c) return;
+        q("#svcFind").value = ""; q("#svcFind").oninput({ target: q("#svcFind") });
+        const u = c.querySelector('[data-f="url"]'), k = c.querySelector('[data-f="kind"]');
+        if (u) u.value = f.url;
+        if (k && f.kind) k.value = f.kind;
+        c.scrollIntoView({ behavior: "smooth", block: "center" });
+        const next = [...c.querySelectorAll("input")].find(i => !i.value && i !== u); if (next) next.focus({ preventScroll: true });
+      };
+      q("#scanOut").appendChild(row);
+    }
+  };
+  found(scan.last);
+  q("#scanGo").onclick = async e => {
+    e.target.disabled = true; q("#scanOut").textContent = T("Looking… this takes up to a minute.");
+    try {
+      await api("/integrations/scan", { method: "POST", json: {} });
+      for (let i = 0; i < 90 && d.isConnected; i++) { await new Promise(r => setTimeout(r, 1000)); const s = await get("/integrations/scan"); if (!s.running) { found(s.last); break; } }
+    } catch (er) { alertBox(er.message); }
+    e.target.disabled = false;
+  };
   q("#close").onclick = () => d.remove();
   const ntBody = extra => ({ on: q("#ntOn").checked, server: q("#ntSrv").value.trim(), topic: q("#ntTopic").value.trim(),
     detail: q("#ntShort").checked ? "short" : "full", ...(q("#ntTok").value ? { token: q("#ntTok").value } : {}), ...extra });

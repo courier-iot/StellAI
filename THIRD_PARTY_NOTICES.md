@@ -15,6 +15,7 @@ page. Where a licence limits use (non-commercial only, or not in some regions), 
 | Kotlin coroutines | the phone app | Apache 2.0 |
 | ZXing, zxing-android-embedded | QR codes for pairing | Apache 2.0 |
 | ONNX Runtime | wake word and voice ID on the phone | MIT |
+| uiautomation (yinkaisheng), comtypes | the PC helper on Windows: reading and pressing buttons by name | Apache 2.0, MIT |
 | Python `cryptography` | encrypted secrets and backups | Apache 2.0 or BSD |
 
 ## Downloaded by the setup or on first use

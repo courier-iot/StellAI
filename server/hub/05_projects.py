@@ -50,7 +50,7 @@ def _docx_text(data):
     return html.unescape(text)
 
 
-def describe_image(data, mime):
+def describe_project_image(data, mime):
     """Uses the vision add-on to turn an image into searchable text."""
     import base64
     b64 = base64.b64encode(data).decode()
@@ -74,7 +74,7 @@ def extract_text(name, data):
         return "doc", _docx_text(data), ""
     if ext in IMAGE_EXTS:
         try:
-            desc = describe_image(data, IMAGE_EXTS[ext])
+            desc = describe_project_image(data, IMAGE_EXTS[ext])
             return "image", f"(Image file. Description made when it was added:)\n{desc}", ""
         except (urllib.error.URLError, OSError, KeyError, ValueError) as e:
             return "image", "(Image file. No description: the vision add-on isn't available on the server.)", \

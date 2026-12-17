@@ -7,3 +7,4 @@ pypdf>=4
 certifi>=2024.2.2
 cryptography>=42
 pyserial>=3.5          # robot arms and other USB devices (0.45)
+uiautomation>=2.0.20    # the PC helper reads and presses buttons by name (0.64)
