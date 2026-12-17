@@ -34,7 +34,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
-VERSION = "0.66.1"
+VERSION = "0.67.0"
 HUB_PORT = 8092
 LAUNCHER = "start-server-network.sh"
 SERVICE_FILE = "/etc/systemd/system/stellai.service"

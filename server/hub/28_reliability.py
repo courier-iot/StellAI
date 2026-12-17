@@ -29,6 +29,7 @@ NOT_IN_BACKUP = {
     "ntfy-secrets.json": "secret", "proxmox-secrets.json": "secret", "services-secrets.json": "secret",
     "offsite-secrets.json": "secret", "voiceprints.json": "secret", "starseed-secrets.json": "secret",
     "programs-secrets.json": "secret",
+    "programs-found.json": "found again with one press",
     "github.json": "written into the backup without its token",
     "failover.json": "secret (the backup servers' keys)",
     # records that fill up again by themselves

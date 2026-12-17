@@ -45,7 +45,7 @@ import urllib.request
 import uuid
 import zlib
 
-VERSION = "1.0.0"
+VERSION = "1.0.1"
 WINDOWS = os.name == "nt"
 HOME = os.path.realpath(os.path.expanduser("~"))
 DATA = os.environ.get("STELLAI_PC_DIR") or (
@@ -496,37 +496,63 @@ class X11Desktop:
         self.x.XSync(self.d, 0)
         time.sleep(0.03)
 
+    KEY_PAUSE = 0.4         # how long programs get to notice that a key changed, or to read what was typed
+
     def type(self, text, stopped):
         lo, hi, per = ctypes.c_int(), ctypes.c_int(), ctypes.c_int()
         self.x.XDisplayKeycodes(self.d, ctypes.byref(lo), ctypes.byref(hi))
-        spare = 0
+        spare = []
         m = self.x.XGetKeyboardMapping(self.d, lo.value, hi.value - lo.value + 1, ctypes.byref(per))
-        for c in range(hi.value, lo.value - 1, -1):            # a key this keyboard doesn't use, for other letters (é, €, 字)
+        for c in range(hi.value, lo.value - 1, -1):            # keys this keyboard doesn't use, lent to other letters (é, €, 字)
             row = (c - lo.value) * per.value
             if not any(m[row + i] for i in range(per.value)):
-                spare = c
-                break
+                spare.append(c)
         self.x.XFree(ctypes.cast(m, self.P))
         shift = self.x.XKeysymToKeycode(self.d, self.MODS["shift"])
+
+        def symbol(ch):
+            return ord(ch) if ord(ch) < 0x100 else 0x01000000 | ord(ch)
+
+        def own_key(sym):                                      # (key, shift or not) on this keyboard, or None
+            code = self.x.XKeysymToKeycode(self.d, sym)
+            level = next((lv for lv in (0, 1) if code and self.x.XkbKeycodeToKeysym(self.d, code, 0, lv) == sym), None)
+            return None if level is None or code in spare else (code, level)
+        lent = {}
+
+        def lend(rest):
+            """Lends spare keys to the next letters that need one, all at once. A program looks a key up when it gets
+            round to it, which can be a good moment after it was pressed: a key only changes hands after a pause."""
+            if lent:
+                time.sleep(self.KEY_PAUSE)
+            lent.clear()
+            for ch in rest:
+                sym = symbol(ch)
+                if ch in "\n\t" or sym in lent or own_key(sym):
+                    continue
+                if len(lent) == len(spare):
+                    break
+                lent[sym] = spare[len(lent)]
+            for sym, code in lent.items():
+                self.x.XChangeKeyboardMapping(self.d, code, 2, (self.U * 2)(sym, sym), 1)
+            self.x.XSync(self.d, 0)
+            time.sleep(self.KEY_PAUSE)
+        used = False
         try:
-            for ch in text:
+            for i, ch in enumerate(text):
                 if stopped():
                     raise Refused("stopped")
                 if ch in "\n\t":
                     self.keys("enter" if ch == "\n" else "tab")
                     continue
-                o = ord(ch)
-                sym = o if o < 0x100 else 0x01000000 | o
-                code = self.x.XKeysymToKeycode(self.d, sym)
-                level = next((lv for lv in (0, 1) if code and self.x.XkbKeycodeToKeysym(self.d, code, 0, lv) == sym), None)
-                if level is None:
+                sym = symbol(ch)
+                key = (lent[sym], 0) if sym in lent else own_key(sym)
+                if key is None:
                     if not spare:
                         raise Refused(f"can't type {ch!r} on this keyboard")
-                    arr = (self.U * 2)(sym, sym)
-                    self.x.XChangeKeyboardMapping(self.d, spare, 2, arr, 1)
-                    self.x.XSync(self.d, 0)
-                    time.sleep(0.05)                           # programs need a moment to hear about the new key
-                    code, level = spare, 0
+                    used = True
+                    lend(text[i:])
+                    key = (lent[sym], 0)
+                code, level = key
                 if level:
                     self._key(shift, True)
                 self._key(code, True)
@@ -536,8 +562,10 @@ class X11Desktop:
                 self.x.XSync(self.d, 0)
                 time.sleep(0.008)
         finally:
-            if spare:
-                self.x.XChangeKeyboardMapping(self.d, spare, 2, (self.U * 2)(0, 0), 1)
+            if used:
+                time.sleep(self.KEY_PAUSE)
+                for code in spare:
+                    self.x.XChangeKeyboardMapping(self.d, code, 2, (self.U * 2)(0, 0), 1)
                 self.x.XSync(self.d, 0)
 
     # ---- things by name

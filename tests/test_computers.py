@@ -4,6 +4,7 @@ model are stand-ins. Without Xvfb or Chrome, the desktop is a stand-in too and o
 import importlib.util
 import os
 import shutil
+import signal
 import subprocess
 import sys
 import tempfile
@@ -231,7 +232,24 @@ check(r["ok"] and wait_title("Pressed save"), "a button is pressed for real", (r
 check(len(asked) == 1 and "test the pad" in asked[0][1], "after one OK that says what it's for", asked)
 check("is using this computer: test the pad" in helper.sign_text(), "the sign says so", helper.sign_text())
 r = use("computer", action="type", window="pressed", number=1, text="Hi Zoë, 5 € & \"ok\"")
-check(r["ok"] and wait_title("Typed: Hi Zoë, 5 € & \"ok\""), "typing, with letters this keyboard doesn't have", (r, title()))
+check(r["ok"] and wait_title("Typed: Hi Zoë, 5 € & \"ok\"", 12), "typing, with letters this keyboard doesn't have", (r, title()))
+if real:                                        # many of them, into a program that stalls for a moment now and then, as a busy one does
+    stall = threading.Event()
+
+    def stalls():
+        group = os.getpgid(procs[-1].pid)
+        while not stall.is_set():
+            os.killpg(group, signal.SIGSTOP)
+            time.sleep(0.2)
+            os.killpg(group, signal.SIGCONT)
+            time.sleep(0.15)
+    th = threading.Thread(target=stalls, daemon=True)
+    th.start()
+    for word in ("naïve café Łódź €5 žluťoučký kůň", "Ærø å ñ ß ø 字 ë ê ě"):
+        r = use("computer", action="type", window="typed", number=1, text=word)
+        check(r["ok"] and wait_title(word, 15), f"typing “{word}” into a program that stalls", (r.get("error"), title()))
+    stall.set()
+    th.join()
 r = use("computer", action="keys", window="typed", text="ctrl+s")
 check(r["ok"] and wait_title("Saved by key"), "a shortcut", (r, title()))
 check(len(asked) == 1, "no more questions for ordinary steps in the same task", asked)

@@ -909,13 +909,43 @@ done
 # Screen 8 (Custom only, 0.65): programs you already run, for Stella to work with. Only noted here: their cards come first in
 # Settings → Integrations, where the address and key are tested. HOMELAB="frigate docker" answers ahead ("none" for none).
 HOMELAB_IDS="frigate docker dns grafana mealie homebox proxmox uptime_kuma immich jellyfin navidrome paperless kiwix forgejo printer comfyui mqtt"
-if [[ -z ${HOMELAB:-} && $EASY != 1 && $REUSE != 1 && $MODE != extras ]]; then
-  ui_check HOMELAB "Programs you already run" "Tick the ones on your network that Stella should work with. Nothing is installed or changed: afterwards you connect each one in Settings > Integrations (which can also find them), and choose what she may do there. Not sure? Leave them off; they're always in Settings." \
-    frigate "Frigate (security cameras)" off docker "Docker / Portainer" off dns "Pi-hole or AdGuard Home (ad blocking)" off \
-    grafana "Grafana (graphs and alerts)" off mealie "Mealie (recipes)" off homebox "Homebox (where things are)" off proxmox "Proxmox VE" off uptime_kuma "Uptime Kuma" off \
-    immich "Immich (photos)" off jellyfin "Jellyfin (films and shows)" off navidrome "Navidrome (music)" off \
-    paperless "Paperless-ngx (documents)" off kiwix "Kiwix (offline Wikipedia)" off forgejo "Forgejo / Gitea" off \
-    printer "3D printer (OctoPrint or Moonraker)" off comfyui "ComfyUI (pictures)" off mqtt "MQTT devices" off
+# It looks first (0.67) and ticks what it finds: Easy looks on this computer only; Custom offers your home network too.
+# HOMELAB_SCAN=no, here or network answers ahead.
+if [[ -z ${HOMELAB:-} && $REUSE != 1 && $MODE != extras ]]; then
+  LOOK=${HOMELAB_SCAN:-}
+  if [[ -z $LOOK ]]; then
+    LOOK=here
+    [[ $EASY != 1 ]] && ask_yn findprograms "Look for programs you already run, so Stella can work with them?
+
+It checks this computer and your home network for programs like Jellyfin, Immich or Portainer, at their usual addresses. No passwords are tried, nothing is changed, and nothing leaves your home. It takes up to a minute." y && LOOK=network
+  fi
+  HOMELAB_FOUND=""
+  if [[ $LOOK != no ]] && FINDER=$(trusted_copy stellai_hub.py); then
+    say "Looking for programs you already run…"
+    FIND_DIR=$(mktemp -d); : > "$FIND_DIR/images"
+    if command -v docker >/dev/null; then
+      { docker ps --format '{{.Image}}' || sudo -n docker ps --format '{{.Image}}'; } > "$FIND_DIR/images" 2>/dev/null || true
+    fi
+    HOMELAB_FOUND=$(cd "$FIND_DIR" && timeout 120 python3 "$FINDER" --find-programs --images "$FIND_DIR/images" \
+                    $([[ $LOOK == here ]] && echo --here) 2>/dev/null | tr '\n' ' ') || true
+    rm -rf "$FIND_DIR"
+    echo "    Found: ${HOMELAB_FOUND:-nothing yet}"
+  fi
+  if [[ $EASY == 1 ]]; then HOMELAB=$HOMELAB_FOUND
+  else
+    h_items=(
+      frigate "Frigate (security cameras)" docker "Docker / Portainer" dns "Pi-hole or AdGuard Home (ad blocking)" \
+      grafana "Grafana (graphs and alerts)" mealie "Mealie (recipes)" homebox "Homebox (where things are)" proxmox "Proxmox VE" uptime_kuma "Uptime Kuma" \
+      immich "Immich (photos)" jellyfin "Jellyfin (films and shows)" navidrome "Navidrome (music)" \
+      paperless "Paperless-ngx (documents)" kiwix "Kiwix (offline Wikipedia)" forgejo "Forgejo / Gitea" \
+      printer "3D printer (OctoPrint or Moonraker)" comfyui "ComfyUI (pictures)" mqtt "MQTT devices")
+    h_rows=()
+    for ((i = 0; i < ${#h_items[@]}; i += 2)); do
+      [[ " $HOMELAB_FOUND " == *" ${h_items[$i]} "* ]] && st=on || st=off
+      h_rows+=("${h_items[$i]}" "${h_items[$((i + 1))]}" "$st")
+    done
+    ui_check HOMELAB "Programs you already run" "Tick the ones Stella should work with; the ones found just now are ticked already. Nothing is installed or changed: afterwards you connect each one in Settings > Integrations, and choose what she may do there. Not sure? Leave them off; they're always in Settings." "${h_rows[@]}"
+  fi
 fi
 HOMELAB_OK=""; for k in ${HOMELAB:-}; do
   if [[ " $HOMELAB_IDS " == *" $k "* ]]; then HOMELAB_OK+="$k "; fi

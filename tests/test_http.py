@@ -56,4 +56,8 @@ check(h.BUTTON_MARK.sub("", "✓ Timer started: 5m\n[[button:Cancel timer|cancel
 routes = [r[1] for r in web.RequestHandlerClass.routes.describe()]
 check(len(routes) == len(set((r[0], r[1]) for r in web.RequestHandlerClass.routes.describe())), "no address is listed twice")
 web.server_close()
+# an address mustn't be answered by an earlier, more general one ("Look now" was, from 0.65 to 0.66)
+R_ = web.RequestHandlerClass.routes
+lost = [f"{meth} {pat}" for meth, pat, acc, fn in R_.table if type(pat) is str and R_.find(meth, pat, acc)[0] is not fn]
+check(not lost, "every fixed address reaches its own answer", lost)
 done()

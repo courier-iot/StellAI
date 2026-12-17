@@ -655,6 +655,11 @@ object HubApi {
     // ---- 0.48: every integration, from the server's list ----------------------------------------------------------
     fun integrations(serverUrl: String, apiKey: String): JSONObject = getJson(serverUrl, apiKey, "/integrations")
 
+    /** 0.67: What do I have? {running, last: {found, unsupported, could_add, …}}; [programsLook] starts a new look. */
+    fun programsFound(serverUrl: String, apiKey: String): JSONObject = getJson(serverUrl, apiKey, "/integrations/scan")
+
+    fun programsLook(serverUrl: String, apiKey: String): JSONObject = postJson(serverUrl, apiKey, "/integrations/scan", JSONObject())
+
     /** Tests and saves one integration ({field: value}), or forgets it ({"forget": true}). */
     fun integrationSave(serverUrl: String, apiKey: String, id: String, body: JSONObject): JSONObject =
         postJson(serverUrl, apiKey, "/integrations/" + java.net.URLEncoder.encode(id, "UTF-8"), body)

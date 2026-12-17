@@ -6,7 +6,7 @@
 #
 # Each is optional, for whoever installs StellAI: a card in Settings → Integrations with the same Test and save. The ones
 # that can change something have "What Stella may change": ask first (the default), look only, or without asking.
-# "Find programs on my network" looks for the ones below and the older integrations on the home network's addresses.
+# "What do I have?" (69_what_runs.py) looks for the ones below and the older integrations.
 # The setup's Custom screens (Linux) and the setup window (Windows) ask which of these you have; those cards come first.
 
 
@@ -915,45 +915,33 @@ def _homelab_probe(host, port):
         socket.create_connection((host, port), timeout=0.6).close()
     except OSError:
         return None
-    import ssl as _s
-    ctx = _s.create_default_context()
-    ctx.check_hostname, ctx.verify_mode = False, _s.CERT_NONE      # only to see what it is; nothing secret is sent
     for sid, scheme, path, want in HOMELAB_PORTS[port]:
-        url = f"{scheme}://{host}" + ("" if (scheme, port) in (("http", 80), ("https", 443)) else f":{port}")
-        try:
-            req = urllib.request.Request(url + path, headers={"User-Agent": "StellAI"})
-            with urllib.request.urlopen(req, timeout=4, context=ctx if scheme == "https" else None) as r:
-                text, head = r.read(60_000).decode("utf-8", "replace"), str(r.headers)
-        except urllib.error.HTTPError as e:                          # "sign in first" still says which program it is
-            text, head = e.read(20_000).decode("utf-8", "replace"), str(e.headers)
-            if sid == "dns" and path == "/control/status" and e.code == 401 and "Pi-hole" not in text:
-                text += " AdGuard"
-        except (urllib.error.URLError, OSError, ValueError):
-            continue
-        if re.search(want, text.strip()) or re.search(want, head):
-            kind = {"dns": "AdGuard Home" if path.startswith("/control") else "Pi-hole", "docker": "Docker API" if port == 2375 else "Portainer"}.get(sid, "")
-            return {"id": sid, "label": SERVICES[sid]["label"] if sid in SERVICES else sid, "url": url, "kind": kind,
-                    "configured": svc_configured(sid) if sid in SERVICES else False}
+        r = _homelab_ask(host, port, sid, scheme, path, want, port)
+        if r:
+            return r
     return None
 
 
-def homelab_scan(task=None, hosts=None):
-    from concurrent.futures import ThreadPoolExecutor
-    net = _homelab_net()
-    hosts = hosts or (["127.0.0.1"] + [str(h) for h in net.hosts()] if net else ["127.0.0.1"])
-    jobs = [(h, p) for p in HOMELAB_PORTS for h in hosts]
-    found, done_ = [], 0
-    with ThreadPoolExecutor(max_workers=120) as ex:
-        for r in ex.map(lambda j: _homelab_probe(*j), jobs):
-            done_ += 1
-            if r and r["id"] in SERVICES and not any(f["url"] == r["url"] and f["id"] == r["id"] for f in found):
-                found.append(r)
-            if task and done_ % 200 == 0:
-                task_check(task, done_ / len(jobs), f"{len(found)} found")
-    found.sort(key=lambda f: (f["configured"], f["label"]))
-    with HOMELAB["lock"]:
-        HOMELAB["scan"] = {"at": _now_ms(), "network": str(net) if net else "", "found": found}
-    return HOMELAB["scan"], ", ".join(f["label"] for f in found) or "nothing found"
+def _homelab_ask(host, port, sid, scheme, path, want, usual):
+    """One page of one program at one address; what it is, or None. usual: the port this page normally has."""
+    import ssl as _s
+    ctx = _s.create_default_context()
+    ctx.check_hostname, ctx.verify_mode = False, _s.CERT_NONE      # only to see what it is; nothing secret is sent
+    url = f"{scheme}://{host}" + ("" if (scheme, port) in (("http", 80), ("https", 443)) else f":{port}")
+    try:
+        req = urllib.request.Request(url + path, headers={"User-Agent": "StellAI"})
+        with urllib.request.urlopen(req, timeout=4, context=ctx if scheme == "https" else None) as r:
+            text, head = r.read(60_000).decode("utf-8", "replace"), str(r.headers)
+    except urllib.error.HTTPError as e:                          # "sign in first" still says which program it is
+        text, head = e.read(20_000).decode("utf-8", "replace"), str(e.headers)
+        if sid == "dns" and path == "/control/status" and e.code == 401 and "Pi-hole" not in text:
+            text += " AdGuard"
+    except Exception:   # noqa: BLE001 - whatever answers there, however oddly, it isn't this program
+        return None
+    if not (re.search(want, text.strip()) or re.search(want, head)):
+        return None
+    kind = {"dns": "AdGuard Home" if path.startswith("/control") else "Pi-hole", "docker": "Docker API" if usual == 2375 else "Portainer"}.get(sid, "")
+    return {"id": sid, "url": url, "kind": kind}
 
 
 def homelab_wanted():
@@ -975,8 +963,8 @@ def _homelab_marker(cfg=None):
     _write_json("homelab-wanted.json", {"wanted": list(dict.fromkeys(old + ids))})
     names = [SERVICES[i]["label"] for i in homelab_wanted()]
     if names:
-        alert_add("Connect your programs", f"You picked {', '.join(names)} in the setup. Settings → Integrations: they're at the top, and "
-                                           "“Find programs on my network” fills in their addresses.", kind="info")
+        alert_add("Connect your programs", f"From the setup: {', '.join(names)}. Settings → Integrations: they're at the top, and "
+                                           "“What do I have?” fills in their addresses.", kind="info")
 
 
 EXTRA_STARTUP.append(_homelab_marker)
@@ -985,13 +973,15 @@ EXTRA_STARTUP.append(_homelab_marker)
 def _homelab_routes(routes, cfg, chats):
     @routes.add("POST", "/integrations/scan")            # looks on the home network; GET shows what it found
     def post_scan(self, path, m):
-        t = task_start("Looking for programs on your network", homelab_scan, kind="scan")
+        if not feature_on("what_runs"):
+            return self.send_json(400, {"error": "“What do I have?” is switched off (Settings → Features)"})
+        t = task_start("Looking at what you have", homelab_scan, kind="scan")
         return self.send_json(200, {"task": t["id"]})
 
     @routes.add("GET", "/integrations/scan")
     def get_scan(self, path, m):
         busy = any(t.get("kind") == "scan" and t.get("state") == "running" for t in TASKS["items"].values())
-        return self.send_json(200, {"running": busy, "last": HOMELAB["scan"], "wanted": homelab_wanted()})
+        return self.send_json(200, {"running": busy, "on": feature_on("what_runs"), "last": found_last(), "wanted": homelab_wanted()})
 
     @routes.add("GET", R(r"/frigate/clip/([\w.-]{3,60})\.mp4"))
     def get_frigate_clip(self, path, m):

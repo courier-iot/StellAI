@@ -6,6 +6,7 @@ of card (Test and save, Forget) and the same health check. Keys and secrets are 
 are left out of backups, and are never shown again after you save them.
 
 - [Programs Stella can set up](#programs-stella-can-set-up)
+- [What do I have?](#what-do-i-have)
 - [Firmware: arduino-cli](#firmware-arduino-cli)
 - [Proxmox](#proxmox)
 - [Phone notifications: ntfy](#phone-notifications-ntfy)
@@ -64,6 +65,29 @@ Portainer yourself and connect it the same way.
   past the `ufw` firewall, so don't forward them on your router. The pages use plain http.
 - Whoever has Portainer's password or token controls that computer's Docker, which is as good as being its administrator.
 - The backups in `program-backups` aren't part of StellAI's own backup, because they can be large. Copy that folder too.
+
+## What do I have?
+
+Settings → Integrations → **What do I have? → Look now**, or ask "what's running here?" or "what could I add?". Stella looks
+in three places and sorts what she finds into *ready to connect*, *connected*, *found, but she can't work with them yet* and
+*worth adding*, with whether it would fit on your computer.
+
+| Where | What it finds |
+|---|---|
+| Your home network | About 30 common programs, each at its usual port |
+| Docker, once Portainer is connected | The same programs at any port, stopped ones too, and the names of your other containers |
+| PCs with the StellAI helper that are on | How many programs each has, and the well-known ones by name |
+
+- It looks when you press the button or ask, never by itself. Asking again within an hour uses the last look.
+- It opens one ordinary page of each program. No passwords are tried and nothing is changed.
+- The list stays on your server.
+- *Worth adding* goes by rough needs. Free memory and disk space are only known for the computer StellAI runs on; for another
+  one it goes by its total memory.
+- It can't find programs that only answer on their own computer, or ones at unusual ports outside Docker.
+
+**During the setup** it looks first and ticks what it finds. The Linux *Custom* setup asks whether to look on your home network
+too, and *Easy* looks only on the computer itself. The Windows window looks on that PC and has a button for the network.
+`HOMELAB_SCAN=no`, `here` or `network` answers ahead.
 
 ## Firmware: arduino-cli
 
@@ -391,7 +415,7 @@ Needs Homebox 0.26 or newer and an API key (*Profile → API Keys*); if Stella s
 | Proxmox, Forgejo, firmware, Paperless, Immich, ntfy | ✓ | | | | |
 | Frigate, Docker, Pi-hole / AdGuard, Grafana, your computers | ✓ | | | | |
 | Mealie, Homebox | ✓ | ✓ | ✓ | | |
-| Setting up, updating and removing programs | ✓ | | | | |
+| What do I have?; setting up, updating and removing programs | ✓ | | | | |
 | Printer, ComfyUI, Uptime Kuma | ✓ | ✓ | | | |
 | Music and video, lights and switches (MQTT, Home Assistant), All devices | ✓ | ✓ | ✓ | ✓ | |
 | Offline library (Kiwix) | ✓ | ✓ | ✓ | | |

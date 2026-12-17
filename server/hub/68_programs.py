@@ -200,11 +200,11 @@ def _ptr_stream(c, method, path, src=None, dest=None):
         raise RuntimeError(f"the connection to Docker broke off ({getattr(e, 'reason', e)})")
 
 
-def _prog_hosts(c):
+def _prog_hosts(c, make=True):
     """The Docker computers Portainer knows, each with the address its programs can be reached at."""
     out = []
     known = _ptr(c, "GET", "/endpoints") or []
-    if not known:                                 # a new Portainer doesn't know its own computer until somebody clicks "Get started"
+    if not known and make:                                 # a new Portainer doesn't know its own computer until somebody clicks "Get started"
         mark = os.urandom(12).hex()
         form = "".join(f'--{mark}\r\nContent-Disposition: form-data; name="{k}"\r\n\r\n{v}\r\n' for k, v in
                        (("Name", "local"), ("EndpointCreationType", "1"), ("ContainerEngine", "docker"))) + f"--{mark}--\r\n"
@@ -463,6 +463,10 @@ def program_plan(pid, host=""):
     mem = (info.get("MemTotal") or 0) / 2**20
     if mem and mem < p["memory_mb"] + 400:
         raise RuntimeError(f"{h['name']} has {mem:.0f} MB of memory; {p['label']} needs about {p['memory_mb']} MB free")
+    if _found_is_here(h["addr"]) and not old.get("data_kept"):
+        fit = found_fit(p["memory_mb"], FOUND_ADD.get(pid, (0, 1))[1], h)
+        if fit["verdict"] == "no":
+            raise RuntimeError(f"{p['label']} doesn't fit on {h['name']} right now: {fit['why']}")
     stack = "stella-" + pid
     half = bool(old) and not old.get("data_kept")         # a setup that was cut off (the server restarted): cleared away first
     if not half and any(str(s.get("Name")) == stack and s.get("EndpointId") == h["id"] for s in _ptr(c, "GET", "/stacks") or []) or not half and \

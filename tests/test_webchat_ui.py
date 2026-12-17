@@ -100,7 +100,7 @@ with sync_playwright() as p:
                        ("#secBtn", "Security and devices"), ("#trainBtn", "Personality training"),
                        ("#dataBtn", "Backups off-site"), ("#probBtn", "Problems"), ("#hwBtn", "Hardware"),
                        ("#scrBtn", "Screens"), ("#crewBtn", "Crew host address"), ("#sitesBtn", "Recent visits"),
-                       ("#seedBtn", "Recent replies"), ("#pcBtn", "Add a computer"), ("#intBtn", "Find programs on my network")):
+                       ("#seedBtn", "Recent replies"), ("#pcBtn", "Add a computer"), ("#intBtn", "What do I have?")):
         pg.keyboard.press("Escape")
         pg.evaluate("document.querySelectorAll('.overlay').forEach(o => o.remove())")
         pg.click("#openSettings")

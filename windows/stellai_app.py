@@ -371,6 +371,13 @@ class App:
             self.homelab_vars[sid] = tk.BooleanVar(value=False)
             ttk.Checkbutton(grid, text=text, variable=self.homelab_vars[sid], style="Panel.TCheckbutton").grid(
                 row=i // 4, column=i % 4, sticky="w", padx=(0, 14))
+        look = tk.Frame(lab, bg=PANEL)
+        look.pack(anchor="w", pady=(6, 0))
+        self.find_btn = ttk.Button(look, text=T("Look on my home network"), command=lambda: self._find_programs(False))
+        self.find_btn.pack(side="left")
+        self.find_label = self.label(look, "", fg=MUTED, size=9, wraplength=480)
+        self.find_label.pack(side="left", padx=8)
+        self._find_programs(True)                   # this PC, by itself; the network only when you press the button
 
         self.summary_label = self.label(self.setup_page, "", fg=MUTED, size=9, wraplength=700)
         self.summary_label.pack(anchor="w", pady=(6, 0))
@@ -388,6 +395,29 @@ class App:
         self.prog.pack(fill="x", pady=(8, 2))
         self.prog_label = self.label(self.setup_page, "Files go to " + self.cfg.root, fg=MUTED, size=9)
         self.prog_label.pack(anchor="w")
+
+    def _find_programs(self, here):
+        """Ticks the programs that already run here (or on the home network); no passwords are tried (0.67)."""
+        btn, lab, names = self.find_btn, self.find_label, dict(HOMELAB_PROGRAMS)
+        btn.configure(state="disabled")
+        lab.configure(text=T("Looking… this takes up to a minute."))
+
+        def show(ids):
+            if not lab.winfo_exists():              # you moved on in the meantime
+                return
+            btn.configure(state="normal")
+            for sid in ids:
+                self.homelab_vars[sid].set(True)
+            lab.configure(text=T("Found and ticked:") + " " + ", ".join(names[i] for i in ids) if ids else
+                          T("Nothing found on this PC.") if here else T("Nothing found."))
+
+        def work():
+            try:
+                ids = [i for i in names if i in stellai_hub.find_programs(here=here)]
+            except Exception:   # noqa: BLE001 - only a convenience: you can always tick them yourself
+                ids = []
+            self.q.put(("call", lambda: show(ids)))
+        threading.Thread(target=work, daemon=True, name="find-programs").start()
 
     # ---- the catalog screens: cards, memory, model, context, helper ----------------------------------------------
     def _tuned_setup(self, hw, prev):

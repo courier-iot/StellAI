@@ -792,6 +792,8 @@ def _computers_routes(routes, cfg, chats):
     @routes.add("GET", "/pc/poll")                           # the helper waits here for the next step
     def get_pc_poll(self, path, m):
         pid = _pc_of(self)
+        if pid:
+            _pc_link(pid)["ip"] = self.client_address[0]
         return self.send_json(200, pc_poll(pid)) if pid else self.send_json(403, {"error": "only for the PC helper"})
 
     @routes.add("GET", "/pc/watch")                          # …and here for STOP

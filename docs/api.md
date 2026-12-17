@@ -162,7 +162,7 @@ This list is made by `python3 server/stellai_hub.py --list-routes`; the tests fa
 | GET | `/support` | API key |
 | POST | `/support/report` | API key |
 | GET | `/integrations` | API key |
-| POST | `/integrations/(?!ntfy$)([a-z_]{2,20})` | API key |
+| POST | `/integrations/(?!(?:ntfy|scan)$)([a-z_]{2,20})` | API key |
 | GET | `/home/devices` | API key |
 | GET | `/people/permissions` | API key |
 | GET | `/stats/prompt` | API key |

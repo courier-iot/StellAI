@@ -2,6 +2,24 @@
 
 Newest first. What's still open is in [TODO.md](TODO.md).
 
+## 0.67.0
+
+**Added**
+- **What do I have?** (Settings → Integrations, docs/integrations.md): one look at your home network, Docker and the PCs with the helper. It shows what's ready to connect, what's connected, what Stella can't work with yet, and what's worth adding and would fit. Or ask her: "what's running here?", "what could I add?".
+- The same list in the phone app (Settings → Integrations), and a switch for it in Settings → Features.
+- **The setup looks first:** programs you already run are ticked for you. The Linux Custom setup asks before looking on the home network; Easy looks only on the computer itself. The Windows window has a *Look on my home network* button.
+- She recognises about 15 more programs by name, such as Home Assistant, Plex, Sonarr, Radarr, qBittorrent, Node-RED and Nextcloud.
+- Before setting up a program on her own computer, Stella checks the free memory and disk space.
+- Tests: `test_what_runs`.
+
+**Changed**
+- **Fix (PC helper 1.0.1, Linux):** letters your keyboard doesn't have, such as é, ł or €, could come out as other letters in a program that was a moment behind. Update the helper from Settings → Computers. This was also the failed test on GitHub for 0.66.1.
+- **Fix:** the *Look now* button of *Find programs on my network* never worked (since 0.65); it answered "no such integration".
+- A program found both at the server's own address and on the network is listed once.
+
+**Removed**
+- The *Find programs on my network* card; *What do I have?* replaces it.
+
 ## 0.66.1
 
 **Added**

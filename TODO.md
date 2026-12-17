@@ -22,13 +22,16 @@ Effort is a rough guide: **S** about an hour, **M** an afternoon, **L** a day or
 
 ## Check on real hardware
 
+**Rule for new features (owner, 2026-12-17):** check first during the install, show it in Settings (web chat and phone app), and let people
+just ask for it, typed or by voice. Still missing: the buttons of *Programs Stella can set up* in the phone app (asking her works).
+
 Built and tested against stand-ins, not yet tried for real:
 
 - [ ] **Computers** (0.64): the helper on the Mint PC (reading buttons by name, the sign) and on a Windows PC; *Test her aim*
   with her real model, then decide on clicking by sight or a screen model such as Holo3.
 - [ ] **Programs Stella sets up** (0.66): the Programs check on GitHub green, then on the Mint PC: Set up Docker, "set up Mealie", "set up Homebox"
 - [ ] **Homelab programs** (0.65): Frigate, Portainer, Pi-hole 6 / AdGuard Home, Grafana and Mealie with the real programs;
-  *Find programs on my network*.
+  *What do I have?* (0.67) on the home network, with Portainer connected and a PC helper running.
 - [ ] **Integrations** (0.46–0.50): an ESP32 flash with arduino-cli; Proxmox on the DL380p (status, snapshot); ntfy on the
   phone; Immich slideshow on a TV; OctoPrint or Moonraker; MQTT devices; Jellyfin/Navidrome on a screen; Matrix (and
   Pantalaimon) and Signal; Uptime Kuma, Paperless, Forgejo, Kiwix, ComfyUI on the T4.

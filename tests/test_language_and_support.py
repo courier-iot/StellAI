@@ -41,7 +41,7 @@ tiers = " ".join(t[2] + " " + t[3] for t in tune.TIERS)
 # the integration cards' labels come from the server's list (0.50): translated where they're shown
 import stellai_hub as _hub   # noqa: E402
 cards = " ".join([s["label"] + " " + s["about"] + " " + " ".join(f["label"] for f in s["fields"]) for s in _hub.SERVICES.values()] +
-                 [p["about"] for p in _hub.PROGRAM_LIST.values()])
+                 [p["about"] for p in _hub.PROGRAM_LIST.values()] + [x[2] for x in _hub.FOUND_ADD.values()])
 missing = [k for k in keys if not k.startswith("_") and k not in web and k not in app and k not in panel and k not in tiers
            and k not in cards]
 check(not missing, "every translated text is used somewhere", missing[:10])

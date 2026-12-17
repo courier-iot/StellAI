@@ -130,7 +130,7 @@ if RUN_AS:
 env = {"PATH": FAKES + ":/usr/local/bin:/usr/bin:/bin", "HOME": HOME, "USER": os.environ.get("STELLAI_SETUP_TEST_USER") or
        os.environ.get("USER", "tester"), "STELLAI_HOME": STELLA, "PLAIN_UI": "1", "ROLE": "both", "MODEL_CHOICE": "1",
        "ANSWER_go": "y", "ANSWER_reuse": "y", "PIP_NO_INDEX": "1", "PIP_DISABLE_PIP_VERSION_CHECK": "1", "LANG": "C.UTF-8",
-       "WHISPER_NAME": "ggml-base.en.bin", "npm_config_offline": "true", "EASY": "0"}
+       "WHISPER_NAME": "ggml-base.en.bin", "npm_config_offline": "true", "EASY": "0", "HOMELAB_SCAN": "no"}
 setup = os.path.join(SERVER, "stellai-setup.sh")
 
 
@@ -228,6 +228,17 @@ check("What to expect on this computer" in out and ("Great" in out or "Good" in 
       "and says plainly what to expect from this hardware", out[:2500])
 mc = open(os.path.join(STELLA, "model.conf")).read()
 check('LANGUAGE="en"' in mc, "English stays the language by default", mc)
+# it looks at what already runs on this computer (0.67): Docker's images, in Easy without a question
+open(LOG, "w").close()
+fake("docker", log + """
+if [ "$1" = ps ]; then printf 'jellyfin/jellyfin:10\\npostgres:16\\nghcr.io/immich-app/immich-server:v2\\n'; fi
+""")
+code, out = run(drop=("ANSWER_reuse", "MODEL_CHOICE", "EASY", "WHISPER_NAME", "HOMELAB_SCAN"))
+m = os.path.join(STELLA, ".homelab-wanted")
+check(code == 0 and os.path.exists(m) and {"immich", "jellyfin"} <= set(open(m).read().split()), "Easy notes the programs that already run here", out[-1200:])
+check("Look for programs you already run" not in out, "and asks nothing about it")
+code, out = run(drop=("ANSWER_reuse", "MODEL_CHOICE", "HOMELAB_SCAN"), extra={"ANSWER_reuse": "n", "MODEL_CHOICE": "1", "ANSWER_findprograms": "n"})
+check(code == 0 and "[x] Jellyfin (films and shows)" in out and "[ ] Mealie (recipes)" in out, "Custom: what's found is ticked already", out[-1500:])
 open(LOG, "w").close()
 code, out = run(drop=("ANSWER_reuse", "MODEL_CHOICE", "EASY", "WHISPER_NAME"), extra={"LANG": "es_ES.UTF-8"})
 mc = open(os.path.join(STELLA, "model.conf")).read()

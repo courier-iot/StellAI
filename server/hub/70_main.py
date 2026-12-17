@@ -149,6 +149,9 @@ def main():
     if "--list-routes" in sys.argv:   # every web address the hub answers (kept in docs/api.md)
         print(routes_markdown())
         return
+    if "--find-programs" in sys.argv:   # the setups: what already runs here or on the network (69_what_runs.py)
+        print("\n".join(find_programs_cli(sys.argv)))
+        return
     if "--write-shape-script" in sys.argv:   # used by stellai-setup.sh to test the photo-to-3D install
         out = sys.argv[sys.argv.index("--write-shape-script") + 1]
         with open(out, "w", encoding="utf-8") as f:

@@ -23,6 +23,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
@@ -52,6 +53,22 @@ fun IntegrationsSettings() {
     LaunchedEffect(Unit) { load() }
     Text(tr("Outside services Stella can use. Keys are tested before they're saved, stored encrypted on the server, and never shown again."),
         style = MaterialTheme.typography.bodySmall)
+    WhatDoIHave(onUse = { found ->
+        // the address goes into that program's card, which opens
+        val services = list ?: JSONArray()
+        for (i in 0 until services.length()) {
+            val x = services.getJSONObject(i)
+            if (x.optString("id") != found.optString("id")) continue
+            val fields = x.optJSONArray("fields") ?: JSONArray()
+            for (j in 0 until fields.length()) {
+                val f = fields.getJSONObject(j)
+                val name = f.optString("name")
+                if ((name == "url" || name == "kind") && found.optString(name).isNotBlank()) f.put("value", found.optString(name))
+            }
+            status = ""
+            open = x.optString("id")
+        }
+    })
     val items = list
     if (items != null) {
         for (i in 0 until items.length()) {
@@ -147,4 +164,73 @@ private fun ServiceCard(x: JSONObject, onDone: (String) -> Unit) {
             }
         }
     }
+}
+
+/** What do I have? (0.67): programs that already run at home, from the server's look at the network, Docker and the PCs. */
+@Composable
+private fun WhatDoIHave(onUse: (JSONObject) -> Unit) {
+    val s = App.instance.settings
+    val scope = rememberCoroutineScope()
+    var state by remember { mutableStateOf<JSONObject?>(null) }
+    var busy by remember { mutableStateOf(false) }
+    var problem by remember { mutableStateOf("") }
+    fun refresh(look: Boolean) {
+        scope.launch {
+            busy = look
+            problem = ""
+            try {
+                if (look) withContext(Dispatchers.IO) { HubApi.programsLook(s.serverUrl, s.apiKey) }
+                var now = withContext(Dispatchers.IO) { HubApi.programsFound(s.serverUrl, s.apiKey) }
+                while (now.optBoolean("running")) {
+                    busy = true
+                    delay(1500)
+                    now = withContext(Dispatchers.IO) { HubApi.programsFound(s.serverUrl, s.apiKey) }
+                }
+                state = now
+            } catch (e: Exception) {
+                problem = App.instance.engine.friendlyError(e)
+            }
+            busy = false
+        }
+    }
+    LaunchedEffect(Unit) { refresh(false) }
+    val now = state
+    if (now != null && now.has("on") && !now.optBoolean("on")) return
+    val small = MaterialTheme.typography.bodySmall
+    Column(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Text(tr("What do I have?"), fontWeight = FontWeight.Bold)
+        OutlinedButton(enabled = !busy, onClick = { refresh(true) }) { Text(tr("Look now")) }
+        if (busy) Text(tr("Looking… this takes up to a minute."), style = small)
+        if (problem.isNotBlank()) Text(problem, style = small)
+        val last = now?.optJSONObject("last")
+        if (last != null) {
+            val found = rowsOf(last, "found")
+            val ready = found.filter { !it.optBoolean("configured") }
+            if (ready.isNotEmpty()) Text(tr("Ready to connect"), fontWeight = FontWeight.Bold, style = small)
+            for (r in ready) {
+                TextButton(onClick = { onUse(r) }) { Text(tr(r.optString("label")) + "  ·  " + placeOf(r)) }
+            }
+            FoundLines(tr("Connected"), found.filter { it.optBoolean("configured") }.map { tr(it.optString("label")) + "  ·  " + placeOf(it) })
+            FoundLines(tr("Found, but Stella can't work with them yet"),
+                rowsOf(last, "unsupported").map { it.optString("label") + "  ·  " + placeOf(it) })
+            FoundLines(tr("Worth adding"), rowsOf(last, "could_add").map {
+                val fit = when (it.optString("verdict")) { "fits" -> tr("Fits"); "tight" -> tr("Tight"); else -> tr("Doesn't fit") }
+                it.optString("label") + ": " + tr(it.optString("about")) + "  ·  " + fit
+            })
+        }
+    }
+}
+
+private fun rowsOf(o: JSONObject, key: String): List<JSONObject> {
+    val a = o.optJSONArray(key) ?: return emptyList()
+    return (0 until a.length()).map { a.getJSONObject(it) }
+}
+
+private fun placeOf(r: JSONObject): String = r.optString("url").ifBlank { r.optString("where").ifBlank { r.optString("host") } }
+
+@Composable
+private fun FoundLines(title: String, lines: List<String>) {
+    if (lines.isEmpty()) return
+    Text(title, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.bodySmall)
+    for (line in lines) Text(line, style = MaterialTheme.typography.bodySmall)
 }
