@@ -160,6 +160,7 @@ class World:
     def __init__(self):
         self.dir = tempfile.mkdtemp(prefix="fake-docker-")
         self.volumes, self.stacks, self.containers, self.calls = {}, {}, {}, []
+        self.started = False
         self.broken, self.missing, self.pruned = set(), set(), False            # versions that crash; images that don't exist
         self.n = 0
         self.lock = threading.RLock()
@@ -207,7 +208,7 @@ class World:
                                     "vol": vol, "kind": "mealie" if "mealie" in image else "homebox", "port": int(re.search(r'ports: \["(\d+):', text).group(1)),
                                     "env": {"HBOX_SIGNUP": "true" if 'REGISTRATION: "true"' in text else "false"}, "text": text}
         self.start(c)
-        s["Status"] = 1
+        threading.Timer(0.6, lambda: s.update(Status=1)).start()      # it answers before Portainer is finished
 
     def serve(self, key="ptr-token-12345"):
         w = self
@@ -222,8 +223,15 @@ class World:
                     return self.inside(m, p, q, raw)
 
             def inside(self, m, p, q, raw):
+                if "%2f" in self.path.partition("?")[0].lower():
+                    return self.reply(403, {"message": "Access denied to resource"})                     # as the real one does
+                if p == "/endpoints" and m == "POST":            # the "Get started" button; until then it knows no computer
+                    if b'name="EndpointCreationType"\r\n\r\n1\r\n' not in raw or b'name="Name"' not in raw:
+                        return self.reply(400, {"message": "Invalid request payload"})
+                    w.started = True
                 if p == "/endpoints":
-                    return self.reply(200, [{"Id": 3, "Name": "mint", "Type": 1, "URL": "unix:///var/run/docker.sock"}])
+                    e = {"Id": 3, "Name": "mint", "Type": 1, "URL": "unix:///var/run/docker.sock"}
+                    return self.reply(200, e if m == "POST" else [e] if w.started else [])
                 if p == "/stacks":
                     return self.reply(200, [{"Id": k, "Name": s["Name"], "EndpointId": 3} for k, s in w.stacks.items()])
                 if p == "/stacks/create/standalone/string":
@@ -244,9 +252,11 @@ class World:
                         del w.stacks[s["Id"]]
                         return self.reply(204)
                     if m == "PUT":
+                        if s["Status"] == 3:
+                            return self.reply(409, {"message": "Unable to update stack", "details": "Stack deployment is already in progress"})
                         b = json.loads(raw)
-                        s.update(Env=b["Env"], file=b["StackFileContent"])
-                        w.deploy(s)
+                        s.update(Env=b["Env"], file=b["StackFileContent"], Status=3)
+                        threading.Timer(0.3, lambda: w.later(s)).start()
                     return self.reply(200, {k: v for k, v in s.items() if k != "file"})
                 p = p.replace("/endpoints/3/docker", "", 1)
                 if p == "/info":

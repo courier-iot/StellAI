@@ -49,6 +49,7 @@ def do(**a):
     t0 = time.time()
     r, s = use("home_programs", **a)
     if not r.get("task"):
+        print(f"{time.time() - t0:6.1f} s  {a}: refused: {r.get('error') or s}", flush=True)
         return {"state": "refused", **r}
     while h.TASKS["items"][r["task"]]["state"] == "running":
         time.sleep(0.5)
@@ -77,7 +78,11 @@ try:
     for k, v in OLDER.items():
         h.PROGRAM_LIST[k]["version"] = v
     for k in OLDER:
-        check(do(action="install", program=k)["state"] == "done", f"{k} set up")
+        t = do(action="install", program=k)
+        check(t["state"] == "done", f"{k} set up", t.get("error"))
+        if t["state"] != "done":
+            print(subprocess.run([*SUDO, "docker", "logs", "--tail", "40", "portainer"], capture_output=True, text=True).stderr[-3000:])
+            done()                                  # the rest needs it
     check(use("inventory", action="add_place", place="Shelf 2", inside="Garage")[0].get("ok"), "a place in Homebox")
     check(use("inventory", action="add", item="Soldering iron", place="Shelf 2")[0].get("ok"), "a thing in it")
     check(where("soldering iron") == "Soldering iron: Garage › Shelf 2", "where's the soldering iron?", where("soldering iron"))

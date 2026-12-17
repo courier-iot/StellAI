@@ -2,6 +2,20 @@
 
 Newest first. What's still open is in [TODO.md](TODO.md).
 
+## 0.66.1
+
+**Added**
+- Nothing.
+
+**Changed**
+- **Fix:** *Set up Docker* said "Done", but Portainer didn't know its own computer yet, so "set up Mealie" had nothing to install onto. The setup adds it now and stops with the reason if that fails. If you already ran it with 0.66.0, don't run it again: Stella adds it herself the next time you ask.
+- **Fix:** Stella waits until Portainer has finished a change before making the next one (it refuses two at once).
+- **Fix:** putting a backup back failed on the real Portainer.
+- The *Programs check* on GitHub says why when an installation is refused.
+
+**Removed**
+- Nothing.
+
 ## 0.66.0
 
 **Added**

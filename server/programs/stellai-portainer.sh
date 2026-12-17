@@ -85,10 +85,10 @@ JWT=$(body Username admin Password "$PASS" | pt -X POST -H 'Content-Type: applic
 [[ -n $JWT ]] || die "Couldn't sign in to the new Portainer."
 KEY=$(body password "$PASS" description StellAI | pt -X POST -H "Authorization: Bearer $JWT" -H 'Content-Type: application/json' --data-binary @- "$P/users/1/tokens" | json rawAPIKey)
 [[ -n $KEY ]] || die "Portainer didn't give an access token."
-for _ in $(seq 1 30); do             # this computer's Docker shows up in Portainer a moment later
-  [[ $(pt -H "X-API-Key: $KEY" "$P/endpoints" | python3 -c 'import json,sys; print(len(json.load(sys.stdin)))' 2>/dev/null || echo 0) -gt 0 ]] && break
-  sleep 1
-done
+# A new Portainer doesn't know its own computer yet (its first page has a "Get started" button for that)
+MADE=$(pt --max-time 60 -X POST -H "X-API-Key: $KEY" --form-string "Name=$(hostname)" --form-string EndpointCreationType=1 \
+  --form-string ContainerEngine=docker "$P/endpoints")
+[[ -n $(echo "$MADE" | json Id) ]] || die "Portainer couldn't add this computer's Docker: ${MADE:0:300}"
 # once more without the password file (it's only needed the first time)
 $SUDO docker rm -f portainer >/dev/null
 start "$IMAGE"

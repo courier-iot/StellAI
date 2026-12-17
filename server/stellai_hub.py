@@ -37364,10 +37364,10 @@ JWT=$(body Username admin Password "$PASS" | pt -X POST -H 'Content-Type: applic
 [[ -n $JWT ]] || die "Couldn't sign in to the new Portainer."
 KEY=$(body password "$PASS" description StellAI | pt -X POST -H "Authorization: Bearer $JWT" -H 'Content-Type: application/json' --data-binary @- "$P/users/1/tokens" | json rawAPIKey)
 [[ -n $KEY ]] || die "Portainer didn't give an access token."
-for _ in $(seq 1 30); do             # this computer's Docker shows up in Portainer a moment later
-  [[ $(pt -H "X-API-Key: $KEY" "$P/endpoints" | python3 -c 'import json,sys; print(len(json.load(sys.stdin)))' 2>/dev/null || echo 0) -gt 0 ]] && break
-  sleep 1
-done
+# A new Portainer doesn't know its own computer yet (its first page has a "Get started" button for that)
+MADE=$(pt --max-time 60 -X POST -H "X-API-Key: $KEY" --form-string "Name=$(hostname)" --form-string EndpointCreationType=1 \
+  --form-string ContainerEngine=docker "$P/endpoints")
+[[ -n $(echo "$MADE" | json Id) ]] || die "Portainer couldn't add this computer's Docker: ${MADE:0:300}"
 # once more without the password file (it's only needed the first time)
 $SUDO docker rm -f portainer >/dev/null
 start "$IMAGE"
@@ -37577,7 +37577,14 @@ def _ptr_stream(c, method, path, src=None, dest=None):
 def _prog_hosts(c):
     """The Docker computers Portainer knows, each with the address its programs can be reached at."""
     out = []
-    for e in _ptr(c, "GET", "/endpoints") or []:
+    known = _ptr(c, "GET", "/endpoints") or []
+    if not known:                                 # a new Portainer doesn't know its own computer until somebody clicks "Get started"
+        mark = os.urandom(12).hex()
+        form = "".join(f'--{mark}\r\nContent-Disposition: form-data; name="{k}"\r\n\r\n{v}\r\n' for k, v in
+                       (("Name", "local"), ("EndpointCreationType", "1"), ("ContainerEngine", "docker"))) + f"--{mark}--\r\n"
+        known = [svc_http("POST", c["url"] + "/api/endpoints", form=(form.encode(), "multipart/form-data; boundary=" + mark),
+                          headers={"X-API-Key": c.get("key", "")}, timeout=60, cert=c.get("cert", ""))]
+    for e in known:
         if e.get("Type") not in (1, 2, 4):
             continue
         addr = str(e.get("PublicURL") or "").split(":")[0]
@@ -37653,9 +37660,10 @@ def _prog_wait(c, pid, rec, task=None, span=(0.2, 0.8), gone=""):
         if task:
             f = min(1, (time.time() - t0) / 240)
             task_check(task, span[0] + (span[1] - span[0]) * f, f"Downloading and starting {p['label']}…")
+        st = _ptr(c, "GET", f"/stacks/{rec['stack_id']}") or {}
         x = _prog_container(c, rec)
-        if x and x["Id"] == gone:
-            x = None
+        if x and (x["Id"] == gone or st.get("Status") == 3 and x.get("State") == "running"):
+            x = None                                        # 3: Portainer is still deploying, and refuses the next change until it's done
         if x and x.get("Image") == image and x.get("State") == "running":
             try:
                 d = svc_http("GET", rec["base"] + path, timeout=5)
@@ -37669,7 +37677,6 @@ def _prog_wait(c, pid, rec, task=None, span=(0.2, 0.8), gone=""):
                 raise RuntimeError(f"{p['label']} keeps stopping. Its log ends with: {_prog_log(rec, x)}")
         else:
             unhappy = 0
-        st = _ptr(c, "GET", f"/stacks/{rec['stack_id']}") or {}
         if st.get("Status") == 4:                           # Portainer 2.36+: deploying failed
             why = next((str(s.get("Message") or s.get("message")) for s in reversed(st.get("DeploymentStatus") or []) if s.get("Message") or s.get("message")), "")
             raise RuntimeError("Docker couldn't start it: " + (why[:300] or "look at the stack in Portainer"))
@@ -37770,7 +37777,7 @@ def _prog_put_back(c, pid, rec, file):
 def _prog_pull(c, rec, image):
     """Makes sure an image is there (the put-back container needs it before the stack does)."""
     try:
-        _ptr(c, "GET", _dk(rec["env"], f"/images/{urllib.parse.quote(image, safe='')}/json"))
+        _ptr(c, "GET", _dk(rec["env"], f"/images/{urllib.parse.quote(image, safe='/:@')}/json"))
     except RuntimeError as e:
         if " said 404" not in str(e):
             raise
@@ -37785,6 +37792,10 @@ def _prog_pull(c, rec, image):
 def _prog_drop_stack(c, rec):
     if rec.get("stack_id"):
         try:
+            for _ in range(60):                             # one that's still being deployed would come back after it's removed
+                if (_ptr(c, "GET", f"/stacks/{rec['stack_id']}") or {}).get("Status") != 3:
+                    break
+                time.sleep(2)
             _ptr(c, "DELETE", f"/stacks/{rec['stack_id']}?endpointId={rec['env']}", timeout=180)
         except RuntimeError as e:
             if " said 404" not in str(e):

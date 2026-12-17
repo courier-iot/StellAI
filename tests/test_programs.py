@@ -17,8 +17,8 @@ import fake_portainer   # noqa: E402
 h, web, tmp, port = start_hub()
 w = fake_portainer.World()
 B = w.serve()
-for p in h.PROGRAM_LIST.values():             # ports nothing else here uses
-    p["port"] += 20000 + os.getpid() % 500 * 20
+for i, p in enumerate(h.PROGRAM_LIST.values()):         # ports nothing else here uses (from 32768 on, Linux lends them to anyone)
+    p["port"] = 20000 + os.getpid() % 250 * 50 + i * 25
 real_sleep = time.sleep
 h.time = type("T", (), {**{k: getattr(time, k) for k in dir(time) if not k.startswith("__")}, "sleep": staticmethod(lambda s: real_sleep(min(s, 0.1)))})
 

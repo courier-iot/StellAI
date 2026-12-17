@@ -144,9 +144,13 @@ h.printer_snapshot = lambda: b"\xff\xd8SNAP"
 n = len(SENT)
 h._printer_watch(time.time())
 h._printer_watch(time.time())
-wait(n + 1, "a finished print is told")
-check(SENT[-1]["message"].startswith("Print finished: benchy.gcode") and SENT[-1].get("base64_attachments"),
-      "with the camera picture", SENT[-1].get("message"))
+told = []
+for _ in range(100):                           # a late message from the part above can come in between
+    told = [x for x in SENT[n:] if x["message"].startswith("Print finished: benchy.gcode")]
+    if told:
+        break
+    time.sleep(0.05)
+check(len(told) == 1 and told[0].get("base64_attachments"), "a finished print is told, with the camera picture", SENT[n:])
 for k, v in real.items():
     setattr(h, k, v)
 
