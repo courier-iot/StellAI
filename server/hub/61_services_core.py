@@ -236,7 +236,7 @@ def _services_routes(routes, cfg, chats):
         return self.send_json(200, {"services": services_list()})
 
     # {field: value, …} or {"forget": true}; ntfy keeps its own (65_ntfy: topic, which events, short notifications)
-    @routes.add("POST", R(r"/integrations/(?!(?:ntfy|scan)$)([a-z_]{2,20})"))
+    @routes.add("POST", R(r"/integrations/(?!(?:ntfy|scan|membrane)$)([a-z_]{2,20})"))
     def post_integration(self, path, m):
         sid = m.group(1)
         if sid not in SERVICES:

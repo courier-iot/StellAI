@@ -162,7 +162,7 @@ This list is made by `python3 server/stellai_hub.py --list-routes`; the tests fa
 | GET | `/support` | API key |
 | POST | `/support/report` | API key |
 | GET | `/integrations` | API key |
-| POST | `/integrations/(?!(?:ntfy|scan)$)([a-z_]{2,20})` | API key |
+| POST | `/integrations/(?!(?:ntfy|scan|membrane)$)([a-z_]{2,20})` | API key |
 | GET | `/home/devices` | API key |
 | GET | `/people/permissions` | API key |
 | GET | `/stats/prompt` | API key |
@@ -217,6 +217,10 @@ This list is made by `python3 server/stellai_hub.py --list-routes`; the tests fa
 | GET | `/media/(navidrome|jellyfin)/([\w-]{1,80})` | API key |
 | GET | `/media/art/(navidrome|jellyfin)/([\w-]{1,80})` | API key |
 | POST | `/media/now` | API key |
+| GET | `/api/identity` | no key |
+| POST | `/api/integration/inbox` | no key |
+| GET | `/integrations/membrane` | API key |
+| POST | `/integrations/membrane` | API key |
 | GET | `/starseed` | API key |
 | POST | `/starseed` | API key |
 | POST | `/starseed/restart` | API key |

@@ -13,7 +13,7 @@ android {
         minSdk = 26
         targetSdk = 35
         versionCode = 98
-        versionName = "0.67.0"
+        versionName = "0.68.0"
 
         // ONNX Runtime (wake word) ships native code; phones only need ARM.
         ndk {

@@ -18,6 +18,7 @@ SETTINGS_IN_BACKUP = ("personality.json", "memory-settings.json", "self-check.js
                       "pcs.json",        # 0.64: your computers and what she may do there
                       "programs.json",   # 0.66: what she installed, where, and which version
                       "dns-timers.json", "homelab-wanted.json",   # 0.65: "block that site for an hour"; programs picked in the setup
+                      "membrane.json",   # 0.68: Stellar Membrane handoff (its token is kept out, in membrane-secrets.json)
                       # sign-ins: copied still encrypted, so they come back on this server (elsewhere: set them again)
                       "accounts.json")
 
@@ -27,6 +28,7 @@ NOT_IN_BACKUP = {
     # passwords, tokens and voiceprints stay on this server (they're encrypted with its own key anyway)
     "mail-secrets.json": "secret", "mcp-secrets.json": "secret", "mcp-oauth.json": "secret", "immich-secrets.json": "secret",
     "ntfy-secrets.json": "secret", "proxmox-secrets.json": "secret", "services-secrets.json": "secret",
+    "membrane-secrets.json": "secret",
     "offsite-secrets.json": "secret", "voiceprints.json": "secret", "starseed-secrets.json": "secret",
     "programs-secrets.json": "secret",
     "programs-found.json": "found again with one press",

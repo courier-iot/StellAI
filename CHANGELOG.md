@@ -2,6 +2,17 @@
 
 Newest first. What's still open is in [TODO.md](TODO.md).
 
+## 0.68.0
+
+**Added**
+- **Stellar Membrane handoff.** If the security monitor is running on this machine (or you point StellAI at it in Settings → Integrations), Stella can check the network's security and, with your OK, ask Membrane to run a scan ("is my network safe?", "check the ESP bulb for a default login"). Membrane's serious alerts arrive in your inbox and on your phone. Co-located setups pair themselves using Membrane's own token.
+
+**Removed**
+- Nothing
+
+**Changed**
+- Nothing
+
 ## 0.67.0
 
 **Added**
